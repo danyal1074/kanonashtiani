@@ -1,5 +1,8 @@
 // بذر سؤالات استاندارد فصل‌به‌فصل برای تمام ۱۲ کتاب درسی (ریاضی و علوم چهارم تا نهم) همراه با اشکال SVG
 import crypto from 'node:crypto';
+import { buildMathQuestions } from './qb-seed-math.js';
+import { buildScience456Questions } from './qb-seed-science-456.js';
+import { buildScience789Questions } from './qb-seed-science-789.js';
 
 function hashQ(q) {
   return crypto.createHash('sha256').update(`${q.book_id}:${q.external_id}:${q.stem}`).digest('hex');
@@ -159,7 +162,13 @@ export function seedBuiltinQuestions(database) {
   const insSrc = database.prepare('INSERT INTO question_sources (question_id, edition_id, chapter_id, page_number, is_primary) VALUES (?,?,?,?,1)');
 
   let inserted = 0;
-  for (const q of BUILTIN_QUESTIONS) {
+  const ALL_QUESTIONS = [
+    ...BUILTIN_QUESTIONS,
+    ...buildMathQuestions({ SC, TF, NUM }),
+    ...buildScience456Questions({ SC, TF, NUM }),
+    ...buildScience789Questions({ SC, TF, NUM }),
+  ];
+  for (const q of ALL_QUESTIONS) {
     if (hasQ.get(q.book_id, q.external_id)) continue;
     const ed = getEd.get(q.book_id);
     if (!ed) continue;

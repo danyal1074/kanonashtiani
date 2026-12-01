@@ -1032,6 +1032,20 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
     }
     seedBuiltinQuestions(database);
   },
+  // Additive counselor scope migration: existing accounts keep grade-wide access.
+  (database) => {
+    database.exec(`ALTER TABLE users ADD COLUMN counselor_class_scope INTEGER NOT NULL DEFAULT 0 CHECK(counselor_class_scope IN (0,1));
+      CREATE TABLE counselor_classes (
+        counselor_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+        PRIMARY KEY(counselor_id,class_id)
+      );
+      CREATE INDEX ix_counselor_classes_class ON counselor_classes(class_id);`);
+  },
+  // نسخه ۲۶: تکمیل بانک سؤال جامع فصل‌به‌فصل برای تمام ۱۳۰ فصل ۱۲ کتاب درسی
+  (database) => {
+    seedBuiltinQuestions(database);
+  },
 ];
 
 export function migrate(database = db) {
