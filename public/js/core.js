@@ -151,31 +151,54 @@ export function formData(form) {
 export async function busy(btn, fn) {
   if (btn?.disabled) return;
   const old = btn?.innerHTML;
-  if (btn) { btn.disabled = true; btn.innerHTML = '⏳ لطفاً صبر کنید…'; }
-  try { return await fn(); } catch (e) { toast(e.message, 'err'); } finally { if (btn && btn.isConnected) { btn.disabled = false; btn.innerHTML = old; } }
+  if (btn) { btn.disabled = true; btn.classList.add('is-busy'); btn.innerHTML = '<span class="btn-spin" aria-hidden="true"></span> در حال انجام…'; }
+  try { return await fn(); } catch (e) { toast(e.message, 'err'); } finally { if (btn && btn.isConnected) { btn.disabled = false; btn.classList.remove('is-busy'); btn.innerHTML = old; } }
 }
 
-export function toast(msg, type = '', ms = 3200) {
+export function toast(msg, type = '', ms = 3400) {
   let box = $('.toasts');
   if (!box) { box = document.createElement('div'); box.className = 'toasts'; document.body.append(box); }
   const t = document.createElement('div');
   t.className = `toast ${type}`;
   t.setAttribute('role', type === 'err' ? 'alert' : 'status');
-  t.innerHTML = `${icon(type === 'ok' ? 'check-circle' : type === 'err' ? 'alert' : 'info', { size: 18 })} <span>${esc(String(msg).trim())}</span>`;
+  t.innerHTML = `${icon(type === 'ok' ? 'check-circle' : type === 'err' ? 'alert' : 'info', { size: 18 })} <span class="toast-msg">${esc(String(msg).trim())}</span><button type="button" class="toast-x" aria-label="بستن اعلان">${icon('x', { size: 14 })}</button>`;
+  const dismiss = () => {
+    if (t.classList.contains('is-leaving')) return;
+    t.classList.add('is-leaving');
+    setTimeout(() => t.remove(), 220);
+  };
+  t.querySelector('.toast-x').onclick = dismiss;
   box.append(t);
-  setTimeout(() => { t.style.transition = 'opacity .3s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, ms);
+  setTimeout(dismiss, ms);
 }
 
 export function modal({ title, body, wide = false, actions = [], onOpen }) {
   return new Promise((resolve) => {
+    const trigger = document.activeElement;
     const back = document.createElement('div');
     back.className = 'modal-back';
     back.innerHTML = `<div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(String(title).replace(/<[^>]+>/g, '').trim())}"><div class="modal-head"><h3>${String(title).trim()}</h3><button class="icon-btn x" data-close aria-label="بستن">${icon('x')}</button></div>
       <div class="modal-body">${body}</div>${actions.length ? `<div class="modal-foot">${actions.map((a, i) => `<button class="btn ${a.cls || ''}" data-act="${i}">${String(a.label).trim()}</button>`).join('')}</div>` : ''}</div>`;
     document.body.append(back);
-    const close = (v) => { back.remove(); document.removeEventListener('keydown', onKey); resolve(v); };
+    let closed = false;
+    const isTop = () => [...document.querySelectorAll('.modal-back')].at(-1) === back;
+    const close = (value) => {
+      if (closed) return;
+      closed = true;
+      const restoreFocus = isTop();
+      back.remove();
+      document.removeEventListener('keydown', onKey);
+      if (restoreFocus && trigger instanceof HTMLElement && trigger.isConnected) {
+        trigger.focus({ preventScroll: true });
+      }
+      resolve(value);
+    };
     const onKey = (e) => {
-      if (e.key === 'Escape') return close(null);
+      if (!isTop()) return;
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault();
+        return close(null);
+      }
       if (e.key !== 'Tab') return;
       // فوکوس کیبورد داخل پنجره می‌ماند
       const items = [...back.querySelectorAll('a[href],button:not([disabled]),input:not([type=hidden]):not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter((x) => x.offsetParent);
@@ -202,6 +225,7 @@ export function modal({ title, body, wide = false, actions = [], onOpen }) {
 export const confirmBox = (msg, label = 'بله', cls = 'red') => modal({ title: 'تأیید', body: `<p style="margin:0">${msg}</p>`, actions: [{ label: 'انصراف', cls: 'ghost', value: false }, { label, cls, value: true }] });
 
 export function confetti(n = 120) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const box = document.createElement('div');
   box.className = 'confetti';
   const colors = ['#0B5F66', '#2BAFA9', '#F2B33D', '#F7C866', '#22A867', '#74CBC3'];
@@ -273,6 +297,17 @@ export function kpiCard(ic, tone, value, label, sub = '', href = '') {
 export const PALETTE = ['#0B5F66', '#F2B33D', '#2BAFA9', '#22A867', '#2C5A7A', '#D8262F'];
 function niceMax(v) { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p; }
 const shortNum = (v) => (v >= 1e9 ? fa(+(v / 1e9).toFixed(1)) + ' میلیارد' : v >= 1e6 ? fa(+(v / 1e6).toFixed(1)) + ' م' : v >= 1e3 ? fa(+(v / 1e3).toFixed(0)) + ' هزار' : fa(Math.round(v)));
+function chartData(rows, series, format) {
+  if (!rows.length) return '';
+  const headings = series.map(item => `<th scope="col">${esc(item.name)}</th>`).join('');
+  const entries = rows.map(row => `<tr><th scope="row">${esc(row.label)}</th>${series.map((_, index) => {
+    const value = row.values[index];
+    return `<td>${value == null ? '—' : esc(format(value))}</td>`;
+  }).join('')}</tr>`).join('');
+  return `<details class="rs-chart-data"><summary>جدول داده‌های نمودار</summary>
+    <div class="table-wrap"><table class="table"><thead><tr><th scope="col">عنوان</th>${headings}</tr></thead><tbody>${entries}</tbody></table></div>
+  </details>`;
+}
 // data: [{label, values:[..]}]  series: [{name,color}]
 // نمودارها راست‌به‌چپ: محور مقادیر در سمت راست و ترتیب داده‌ها از راست به چپ
 export function barChart(data, series, { height = 220, stacked = false, fmt = shortNum } = {}) {
@@ -281,7 +316,7 @@ export function barChart(data, series, { height = 220, stacked = false, fmt = sh
   const cw = (W - padR - padL) / data.length;
   const bw = stacked ? Math.min(46, cw * 0.55) : Math.min(26, (cw * 0.7) / series.length);
   const y = (v) => H - padB - (v / max) * (H - padB - padT);
-  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">`;
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="نمودار میله‌ای">`;
   for (let i = 0; i <= 4; i++) { const v = (max / 4) * i; s += `<line x1="${padL}" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="#E7E2D6" stroke-dasharray="${i ? '4 4' : ''}"/><text x="${W - padR + 8}" y="${y(v) + 4}" text-anchor="start">${fmt(v)}</text>`; }
   data.forEach((d, i) => {
     const cx = W - padR - cw * i - cw / 2;
@@ -293,7 +328,7 @@ export function barChart(data, series, { height = 220, stacked = false, fmt = sh
     }
     s += `<text x="${cx}" y="${H - 8}" text-anchor="middle" style="font-weight:700;fill:#2D4446">${esc(d.label)}</text>`;
   });
-  return s + '</svg>' + legend(series);
+  return s + '</svg>' + legend(series) + chartData(data, series, fmt);
 }
 export function lineChart(labels, series, { height = 220, max = null, fmt = (v) => fa(Math.round(v)) } = {}) {
   const W = 600, H = height, padR = 44, padB = 30, padT = 14, padL = 16;
@@ -301,7 +336,7 @@ export function lineChart(labels, series, { height = 220, max = null, fmt = (v) 
   const x = (i) => (labels.length === 1 ? (W - padR + padL) / 2 : W - padR - (i * (W - padL - padR)) / (labels.length - 1));
   const y = (v) => H - padB - (v / M) * (H - padB - padT);
   const uid = Math.random().toString(36).slice(2, 7);
-  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img"><defs>${series.map((se, k) => `<linearGradient id="lg${uid}${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${se.color}" stop-opacity=".28"/><stop offset="1" stop-color="${se.color}" stop-opacity="0"/></linearGradient>`).join('')}</defs>`;
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="نمودار روند"><defs>${series.map((se, k) => `<linearGradient id="lg${uid}${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${se.color}" stop-opacity=".28"/><stop offset="1" stop-color="${se.color}" stop-opacity="0"/></linearGradient>`).join('')}</defs>`;
   for (let i = 0; i <= 4; i++) { const v = (M / 4) * i; s += `<line x1="${padL}" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="#E7E2D6" stroke-dasharray="${i ? '4 4' : ''}"/><text x="${W - padR + 8}" y="${y(v) + 4}" text-anchor="start">${fmt(v)}</text>`; }
   labels.forEach((l, i) => { s += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" style="font-weight:700;fill:#2D4446">${esc(l)}</text>`; });
   series.forEach((se, k) => {
@@ -311,7 +346,8 @@ export function lineChart(labels, series, { height = 220, max = null, fmt = (v) 
     s += `<polyline points="${pts}" fill="none" stroke="${se.color}" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>`;
     se.values.forEach((v, i) => { s += `<circle cx="${x(i)}" cy="${y(v)}" r="5" fill="#fff" stroke="${se.color}" stroke-width="3"><title>${esc(labels[i])}: ${fmt(v)}</title></circle>`; });
   });
-  return s + '</svg>' + (series.length > 1 ? legend(series) : '');
+  return s + '</svg>' + (series.length > 1 ? legend(series) : '') +
+    chartData(labels.map((label, index) => ({ label, values: series.map(item => item.values[index]) })), series, fmt);
 }
 export function donut(parts, { size = 150, label = '', sub = '' } = {}) {
   const total = parts.reduce((a, p) => a + p.value, 0) || 1, r = 52, c = 2 * Math.PI * r;

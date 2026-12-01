@@ -9,6 +9,8 @@ import { messagesView, announcementsView, accountView } from './common.js';
 import { openScanner, printSheet, MAX_Q } from './omr.js';
 import * as UI from './teacher-ui.js';
 import { lookModules } from './look.js';
+import { questionBankView, qbBookDetailView } from './qb-teacher.js';
+import { counselorViews } from './counselor.js';
 
 export const { nav, bottomNav } = UI;
 
@@ -410,6 +412,10 @@ async function plans(el) {
   let classId = classes[0]?.id, week = null;
   setHead('برنامه پومودوروی هفتگی', 'تعیین تعداد پومودوروی هر درس برای هفته و بررسی اجرای آن');
   if (!classes.length) { el.innerHTML = `<div class="card">${empty('users', 'کلاسی به شما اختصاص داده نشده')}</div>`; return; }
+  const planRow = ({ subject, target }, index) => `<div class="row">
+    <span class="grow">${subject ? subjIcon(subject) : icon('book', { size: 16 })} <input class="input" data-ps="${index}" value="${esc(subject)}" placeholder="نام درس" aria-label="نام درس ردیف ${fa(index + 1)}" style="display:inline-block;width:calc(100% - 30px)"></span>
+    <input class="input" type="number" min="0" max="30" data-pt="${index}" value="${target}" aria-label="تعداد پومودورو برای ${esc(subject || 'درس ردیف ' + fa(index + 1))}" style="width:80px">
+  </div>`;
   const load = async () => {
     const d = await api(`/api/teacher/study-plans?class_id=${classId}${week ? `&week=${week}` : ''}`);
     week = d.week_start;
@@ -419,14 +425,22 @@ async function plans(el) {
     el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="row wrap"><div class="chips">${classes.map((c) => `<button class="chip ${c.id === classId ? 'on' : ''}" data-cls="${c.id}">کلاس ${clsLabel(c)}</button>`).join('')}</div><span class="grow"></span>
       <div class="row"><button class="btn ghost sm" id="prevW">→ هفته قبل</button><b class="small">هفته ${jdate(week, { year: false })}</b><button class="btn ghost sm" id="nextW" ${isCurrent ? 'disabled' : ''}>هفته بعد ←</button></div></div></div>
       <div class="grid c3"><div class="card"><div class="card-title"><span class="ib sun">${icon('target', { size: 18 })}</span>برنامه هفته (${fa(total)} پومودورو)</div>
-        <div class="stack" id="planItems">${items.map((p, i) => `<div class="row"><span class="grow">${subjIcon(p.subject)} <input class="input" data-ps="${i}" value="${esc(p.subject)}" style="display:inline-block;width:calc(100% - 30px)"></span><input class="input" type="number" min="0" max="30" data-pt="${i}" value="${p.target}" style="width:80px"></div>`).join('')}</div>
+        <div class="stack" id="planItems">${items.map(planRow).join('')}</div>
         <div class="row" style="margin-top:12px"><button class="btn ghost sm" id="addP">${icon('plus', { size: 16 })} درس</button><span class="grow"></span><button class="btn" id="saveP">${icon('check', { size: 16 })} ذخیره برنامه</button></div>
         <div class="tiny muted" style="margin-top:8px">در پایان هفته، دانش‌آموزانی که برنامه را کامل اجرا نکنند ۱۰ امتیاز منفی می‌گیرند.</div></div>
       <div class="card span2"><div class="card-title"><span class="ib">${icon('search', { size: 18 })}</span>بررسی هفتگی اجرای برنامه</div><div class="table-wrap" style="max-height:520px"><table class="table"><thead><tr><th>دانش‌آموز</th>${d.plan.map((p) => `<th>${esc(p.subject)}</th>`).join('')}<th style="min-width:140px">پیشرفت</th></tr></thead><tbody>
         ${d.students.sort((a, b) => b.rate - a.rate).map((s) => `<tr><td>${esc(s.full_name)}</td>${d.plan.map((p) => `<td class="${(s.done[p.subject] || 0) >= p.target ? 'pos' : ''}">${fa(s.done[p.subject] || 0)} از ${fa(p.target)}</td>`).join('')}<td><div class="row">${progress(s.rate, s.rate >= 100 ? 'green sm' : 'orange sm')}<b class="small">${pct(s.rate)}</b></div></td></tr>`).join('')}</tbody></table></div></div></div>`;
     const read = () => $$('[data-ps]', el).map((inp, i) => ({ subject: inp.value.trim(), target: Number(en($(`[data-pt="${i}"]`, el).value)) || 0 }));
-    $('#addP', el).onclick = () => { const it = read(); it.push({ subject: '', target: 1 }); d.plan = it.filter((x) => x.subject || x.target); items.splice(0, items.length, ...it); $('#planItems', el).insertAdjacentHTML('beforeend', `<div class="row"><span class="grow">${icon('book', { size: 16 })} <input class="input" data-ps="${it.length - 1}" placeholder="نام درس" style="display:inline-block;width:calc(100% - 30px)"></span><input class="input" type="number" min="0" max="30" data-pt="${it.length - 1}" value="1" style="width:80px"></div>`); };
-    $('#saveP', el).onclick = (e) => busy(e.target, async () => { await post('/api/teacher/study-plans', { class_id: classId, week, items: read() }); toast('برنامه هفته ذخیره شد', 'ok'); load(); });
+    $('#addP', el).onclick = () => {
+      const index = $$('[data-ps]', el).length;
+      $('#planItems', el).insertAdjacentHTML('beforeend', planRow({ subject: '', target: 1 }, index));
+      $(`[data-ps="${index}"]`, el).focus();
+    };
+    $('#saveP', el).onclick = (e) => busy(e.currentTarget, async () => {
+      await post('/api/teacher/study-plans', { class_id: classId, week, items: read() });
+      toast('برنامه هفته ذخیره شد', 'ok');
+      await load();
+    });
     $('#prevW', el).onclick = () => { week = addDays(week, -7); load(); };
     $('#nextW', el).onclick = () => { week = addDays(week, 7); load(); };
   };
@@ -506,8 +520,31 @@ async function materials(el) {
   });
 }
 
+async function teacherCounselorHub(el, _p, me) {
+  if (!me.is_counselor) { el.innerHTML = empty('lock', 'دسترسی مشاور برای حساب شما فعال نشده است'); return; }
+  const TABS = [
+    ['dashboard', 'داشبورد مشاور'],
+    ['studentsView', 'دانش‌آموزان'],
+    ['studyView', 'پومودورو و مطالعه'],
+    ['plansView', 'برنامه مطالعاتی'],
+    ['sessionsView', 'جلسات مشاوره'],
+    ['reportsView', 'گزارش‌های تحلیلی'],
+  ];
+  let tab = 'dashboard';
+  el.innerHTML = `<div class="chips" id="tcTabs" style="margin-bottom:14px">${TABS.map(([k, l]) => `<button type="button" class="chip ${k === tab ? 'on' : ''}" data-tct="${k}">${l}</button>`).join('')}</div><div id="tcBody"></div>`;
+  const renderTab = async () => {
+    $$('#tcTabs [data-tct]', el).forEach((b) => b.classList.toggle('on', b.dataset.tct === tab));
+    const box = $('#tcBody', el);
+    box.innerHTML = '';
+    await counselorViews[tab](box, {}, me);
+  };
+  on(el, 'click', '[data-tct]', (_e, b) => { tab = b.dataset.tct; renderTab(); });
+  await renderTab();
+}
+
 export const routes = [
   { path: '/home', view: (...args) => lookModules.look === 'new' ? lookModules.ui.home(...args) : UI.home(...args) },
+  { path: '/counselor', view: teacherCounselorHub },
   { path: '/timetable', view: teacherTimetable },
   { path: '/textbooks', view: textbooksView },
   { path: '/textbooks/:id', view: textbookView },
@@ -525,6 +562,10 @@ export const routes = [
   { path: '/assignments/report', view: asgReport },
   { path: '/exams', view: exams },
   { path: '/exams/:id', view: examDetail },
+  { path: '/question-bank', view: questionBankView },
+  { path: '/question-bank/:tab', view: questionBankView },
+  { path: '/exam-center', view: questionBankView },
+  { path: '/qb-books/:id', view: qbBookDetailView },
   { path: '/hoosh-studio', view: L.hooshStudio },
   { path: '/students', view: students },
   { path: '/students/:id', view: studentDetail },

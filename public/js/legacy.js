@@ -858,6 +858,7 @@ export async function hooshStudio(el) {
   let activeSection = 'all';
   let activeChapter = 'all';
   let searchWord = '';
+  let bookRequest = 0;
 
   const examConfig = {
     title: 'آزمون هوش و استعداد تحلیلی',
@@ -889,42 +890,27 @@ export async function hooshStudio(el) {
     const basket = window._examBasket;
 
     el.innerHTML = `
-      <!-- Studio Header / Top Control Bar -->
-      <div class="card" style="margin-bottom:16px;background:linear-gradient(135deg, #0f172a 0%, #1e293b 100%);color:#fff;padding:20px;border-radius:16px">
-        <div class="row between" style="flex-wrap:wrap;gap:12px;align-items:center">
-          <div>
-            <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px">
-              <span class="badge yellow" style="font-weight:900">میز کار تخصصی معلمان کانون</span>
-              <span class="badge" style="background:rgba(255,255,255,0.15);color:#fff;white-space:normal;height:auto">${esc(activeBook?.title || 'هوش کمپلکس')}</span>
-            </div>
-            <div style="font-size:20px;font-weight:900">میز کار هوشمند طراحی و چاپ آزمون تیزهوشان</div>
-            <div class="small" style="color:#94a3b8;margin-top:4px">
-              انتخاب مباحث از کتب هوش کمپلکس، گزینش برگه‌های استاندارد سؤال، پیش‌نمایش چاپ A4 با سربرگ رسمی کانون.
-            </div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn" id="openPrintBookletBtn" type="button" style="background:#2563eb;color:#fff;font-weight:900" ${basket.length === 0 ? 'disabled' : ''}>
-              ${icon('printer', { size: 16 })} چاپ دفترچه آزمون (${num(basket.length)} برگه)
-            </button>
-            <button class="btn soft" id="openPrintAnswerSheetBtn" type="button" style="background:#fff;color:#0f172a;font-weight:900">
-              ${icon('file-check', { size: 16 })} چاپ پاسخ‌برگ ۴ گزینه‌ای
-            </button>
-            <button class="btn soft" id="openAiPromptBtn" type="button" style="background:#f59e0b;color:#0f172a;font-weight:900">
-              ${icon('sparkles', { size: 16 })} پرامپت هوش مصنوعی
-            </button>
-          </div>
-        </div>
-
-        <!-- Book Selection Pills -->
-        <div style="margin-top:16px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.1);display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <span class="small bold" style="color:#cbd5e1">کتاب منبع:</span>
+      <section class="card roshd-studio-tools" aria-labelledby="studioBookTitle">
+        <h2 id="studioBookTitle">کتاب منبع</h2>
+        <div class="row wrap roshd-studio-books" role="group" aria-labelledby="studioBookTitle">
           ${books.map((b) => `
-            <button class="btn sm ${b.id === activeBookId ? '' : 'soft'}" data-book="${b.id}" type="button" style="white-space:normal;height:auto;min-height:36px;${b.id === activeBookId ? 'background:#f59e0b;color:#0f172a;font-weight:900' : 'background:rgba(255,255,255,0.1);color:#fff'}">
+            <button class="btn sm ${b.id === activeBookId ? '' : 'ghost'}" data-book="${b.id}" type="button" aria-pressed="${b.id === activeBookId}">
               ${esc(b.title)} (${esc(b.grade)})
             </button>
           `).join('')}
         </div>
-      </div>
+        <div class="row wrap roshd-studio-actions" role="group" aria-label="ابزارهای آزمون">
+            <button class="btn" id="openPrintBookletBtn" type="button" ${basket.length === 0 ? 'disabled' : ''}>
+              ${icon('printer', { size: 16 })} چاپ دفترچه آزمون (${num(basket.length)} برگه)
+            </button>
+            <button class="btn ghost" id="openPrintAnswerSheetBtn" type="button">
+              ${icon('file-check', { size: 16 })} چاپ پاسخ‌برگ ۴ گزینه‌ای
+            </button>
+            <button class="btn soft" id="openAiPromptBtn" type="button">
+              ${icon('sparkles', { size: 16 })} پرامپت هوش مصنوعی
+            </button>
+        </div>
+      </section>
 
       <!-- Studio 2-Column Layout -->
       <div class="grid c3" style="gap:16px">
@@ -1096,14 +1082,26 @@ export async function hooshStudio(el) {
     // Book selection
     $$('button[data-book]', el).forEach((b) => {
       b.onclick = async () => {
-        activeBookId = b.dataset.book;
+        const nextBook = b.dataset.book;
+        const request = ++bookRequest;
+        if (nextBook === activeBookId) return;
+        let nextTopics;
+        try {
+          nextTopics = await api(`/api/exam-books/${nextBook}/topics`);
+        } catch (error) {
+          if (request === bookRequest && el.isConnected) toast(error.message, 'err');
+          return;
+        }
+        if (request !== bookRequest || !el.isConnected) return;
+        activeBookId = nextBook;
         activeBook = books.find((x) => x.id === activeBookId) || books[0];
         examConfig.grade = activeBook?.grade || 'ششم';
-        topics = await api(`/api/exam-books/${activeBookId}/topics`);
+        topics = nextTopics;
         activeTopic = topics[0] || null;
         activeSection = 'all';
         activeChapter = 'all';
         renderStudio();
+        $('button[data-book][aria-pressed="true"]', el)?.focus({ preventScroll: true });
       };
     });
 

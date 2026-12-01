@@ -20,6 +20,7 @@ document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key ==
 window.addEventListener('unhandledrejection', (e) => { if (e.reason?.message) toast(e.reason.message, 'err'); });
 let labelTimer; new MutationObserver(() => { clearTimeout(labelTimer); labelTimer = setTimeout(() => labelControls(), 60); }).observe(document.body, { childList: true, subtree: true });
 const root = document.getElementById('root');
+let shellEvents;
 
 async function loadMe() {
   try { state.me = await api('/api/me'); } catch { state.me = null; }
@@ -27,6 +28,9 @@ async function loadMe() {
 }
 
 function shell(me) {
+  shellEvents?.abort();
+  shellEvents = new AbortController();
+  const { signal } = shellEvents;
   const panel = PANELS[me.user.role];
   const c = me.center;
   const isCounselor = me.user.role === 'counselor';
@@ -41,7 +45,7 @@ function shell(me) {
   const brandName = c ? esc(c.name) : 'مدیریت سامانه';
   root.innerHTML = me.user.role === 'teacher' && lookModules.look === 'new' ? lookModules.ui.teacherShellHtml(me, panel.nav(me), panel.bottomNav?.(me) || []) : me.user.role === 'manager' && lookModules.look === 'new' ? lookModules.ui.managerShellHtml(me, panel.nav(me), panel.bottomNav?.(me) || []) : `
     ${me.impersonator ? `<div class="imp-bar" role="status">${icon('eye', { size: 18 })} در حال مشاهده پنل «${esc(me.user.full_name)}» (${ROLE_NAMES[me.user.role]}) به‌جای ${esc(me.impersonator.full_name)} <button class="btn sm ghost" id="stopImp">بازگشت به پنل ${ROLE_NAMES[me.impersonator.role] || 'مدیر'}</button></div>` : ''}
-    <div class="mobile-head no-print"><a class="sr-only" href="#view" onclick="event.preventDefault();document.getElementById('view').focus()">پرش به محتوا</a><button class="icon-btn" id="menuBtn" aria-label="باز کردن منو" aria-controls="sidebar" aria-expanded="false">${icon('menu', { size: 22 })}</button><div class="brand-logo">${me.user.role === 'student' ? student.studentLogo(c) : isCounselor ? coLogo : logoHtml(c?.logo)}</div>
+    <div class="mobile-head no-print"><button class="icon-btn" id="menuBtn" aria-label="باز کردن منو" aria-controls="sidebar" aria-expanded="false">${icon('menu', { size: 22 })}</button><div class="brand-logo">${me.user.role === 'student' ? student.studentLogo(c) : isCounselor ? coLogo : logoHtml(c?.logo)}</div>
       <div class="grow"><div class="t1 ellipsis">${brandName}</div><div class="t2">پلتفرم رشد نخبه</div></div>${who}</div>
     ${me.user.role === 'student' ? student.shellHeader(me) : ''}
     ${isCounselor ? `<header class="co-header no-print"><a class="co-brand" href="#/home"><span class="brand-logo">${coLogo}</span><span><b>${brandName}</b><small>سامانه مشاوره تحصیلی</small></span></a><a class="co-user" href="#/account">${who}<span><b>مشاور تحصیلی</b><small>${esc(me.user.full_name)}</small></span></a><div class="co-tools"><a href="#/sessions" aria-label="جلسات مشاوره">${counselor.coIcon('bell')}</a><a href="#/messages" aria-label="پیام‌ها">${counselor.coIcon('message')}</a><button id="coMenu" aria-label="باز کردن منو" aria-controls="sidebar" aria-expanded="false">${counselor.coIcon('menu')}</button></div></header>` : ''}
@@ -64,11 +68,15 @@ function shell(me) {
       </main>
     </div>
     ${bottom ? `<nav class="bottom-nav no-print" aria-label="منوی پایین">${bottom}${['student', 'counselor'].includes(me.user.role) ? '' : `<a href="#" id="moreBtn" role="button" aria-controls="sidebar"><span class="bi">${icon('more', { size: 22 })}</span>بیشتر</a>`}</nav>` : ''}`;
+  root.insertAdjacentHTML('afterbegin', '<button type="button" class="rs-skip-link no-print">پرش به محتوای اصلی</button>');
+  $('.rs-skip-link').onclick = () => $('#view')?.focus();
   const sb = $('#sidebar');
+  let menuTrigger;
   const toggle = (open) => {
+    if (open) menuTrigger = document.activeElement;
     sb.classList.toggle('open', open);
-    $$('button[aria-controls="sidebar"]').forEach((button) => button.setAttribute('aria-expanded', String(open)));
-    if (!open && me.user.role === 'teacher' && sb.contains(document.activeElement)) ($('.tp-menu') || $('#menuBtn'))?.focus();
+    $$('[aria-controls="sidebar"]').forEach((button) => button.setAttribute('aria-expanded', String(open)));
+    if (!open && sb.contains(document.activeElement) && menuTrigger?.isConnected) menuTrigger.focus({ preventScroll: true });
     if (open) sb.querySelector('.nav-item')?.focus();
     $('.scrim')?.remove();
     if (open) { const s = document.createElement('div'); s.className = 'scrim'; s.onclick = () => toggle(false); document.body.append(s); }
@@ -77,14 +85,16 @@ function shell(me) {
   $('#coMenu')?.addEventListener('click', () => toggle(true));
   $('#coSearch')?.addEventListener('submit', (e) => { e.preventDefault(); location.hash = '#/students?q=' + encodeURIComponent(e.currentTarget.elements.q.value.trim()); });
   // با بزرگ‌شدن پنجره منوی کشویی و پرده‌ی آن بسته می‌شوند
-  matchMedia('(min-width: 981px)').addEventListener('change', (e) => { if (e.matches) toggle(false); });
+  matchMedia('(min-width: 981px)').addEventListener('change', (e) => { if (e.matches) toggle(false); }, { signal });
   $('#moreBtn')?.addEventListener('click', (e) => { e.preventDefault(); toggle(true); });
   on(sb, 'click', 'a', () => toggle(false));
   $('#logoutBtn').onclick = async () => { await post('/api/auth/logout'); state.me = null; location.hash = '#/login'; boot(); };
   const goMe = () => { location.hash = me.user.role === 'student' ? '#/profile' : '#/account'; };
   $('#meChip').onclick = goMe;
   $('#meChip').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goMe(); } };
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sb.classList.contains('open')) toggle(false); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('.modal-back') && sb.classList.contains('open')) toggle(false);
+  }, { signal });
   $('#stopImp')?.addEventListener('click', async () => { await post('/api/auth/stop-impersonate'); location.hash = '#/home'; boot(); });
 }
 
@@ -102,7 +112,14 @@ function matchPanel(routes, path) {
     const keys = [];
     const re = new RegExp('^' + r.path.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
     const m = re.exec(path);
-    if (m) return { r, params: Object.fromEntries(keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])) };
+    if (m) {
+      try {
+        return { r, params: Object.fromEntries(keys.map((k, i) => [k, decodeURIComponent(m[i + 1])])) };
+      } catch (error) {
+        if (error instanceof URIError) return null;
+        throw error;
+      }
+    }
   }
   return null;
 }
@@ -127,9 +144,12 @@ async function render() {
   document.body.classList.toggle('counselor-ui', !pub && path !== '/login' && state.me?.user.role === 'counselor');
   document.body.classList.toggle('teacher-ui', !pub && path !== '/login' && state.me?.user.role === 'teacher');
   if (pub || path === '/login' || state.me?.user.role !== 'teacher') document.body.classList.remove('teacher-minimal', 'teacher-home');
-  if (pub) { const box = document.createElement('div'); root.replaceChildren(box); return pub.r.view(box, pub.params); }
+  if (pub || path === '/login' || !state.me || state.me?.user?.role !== 'student') document.querySelector('.profile-hint')?.remove();
+  document.body.classList.toggle('login-ui', !pub && (path === '/login' || !state.me));
+  if (pub) { shellEvents?.abort(); const box = document.createElement('div'); root.replaceChildren(box); return pub.r.view(box, pub.params); }
   if (path === '/login' || !state.me) {
     if (state.me) { location.hash = '#/home'; return; }
+    shellEvents?.abort();
     const box = document.createElement('div'); root.replaceChildren(box);
     return loginView(box, () => boot());
   }
@@ -137,11 +157,15 @@ async function render() {
   const me = state.me;
   // ظاهر شخصی پنل مدیر و معلم؛ حالت پیش‌فرض معلم همان فانتزی فعلی است.
   if (['manager', 'teacher'].includes(me.user.role)) await applyLook(me); else document.body.classList.remove('look-new', 'look-classic');
+  if (token !== rendering) return;
   if (!$('#view')) shell(me);
   const panel = PANELS[me.user.role];
   let found = matchPanel(panel.routes, path);
   if (!found) { location.hash = '#/home'; return; }
-  if (me.user?.role === 'student') { passwordHint(me); profileBanner(me); }
+  if (me.user?.role === 'student') {
+    passwordHint(me);
+    $('.profile-hint')?.remove();
+  }
   if (me.fee?.locked && !found.r.open) { location.hash = '#/payment'; return; }
   markActive(path);
   if (me.user.role === 'student') student.prepareStudentPage(path);
@@ -154,11 +178,14 @@ async function render() {
   // عنصر تازه برای هر نما تا شنونده‌های نمای قبلی باقی نمانند
   const view = $('#view').cloneNode(false);
   $('#view').replaceWith(view);
+  view.dataset.route = path;
+  view.setAttribute('aria-busy', 'true');
   view.innerHTML = loading();
   view.classList.remove('view-enter'); void view.offsetWidth; view.classList.add('view-enter');
   window.scrollTo({ top: 0 });
   try {
     await found.r.view(view, found.params, me);
+    if (token === rendering && ['/home', '/profile'].includes(path) && me.user.role === 'student') profileBanner(me);
     if (token === rendering && me.textbooks_enabled && ['/more','/library','/materials'].includes(path)) view.insertAdjacentHTML('afterbegin', `<a class="card tb-entry" href="#/textbooks">${icon('book',{size:26})}<span><b>کتاب‌های درسی من</b><small>نسخهٔ دمو · مطالعه و انتخاب فصل یا صفحه</small></span>${icon('chevron-left',{size:18})}</a>`);
     if (token === rendering) {
       if (path === '/home' && !['student', 'teacher', 'manager', 'counselor'].includes(me.user.role)) decorateDashboard(view, me, panel.nav(me));
@@ -168,6 +195,8 @@ async function render() {
   } catch (e) {
     if (token !== rendering) return;
     view.innerHTML = empty('alert', `<b>این بخش باز نشد</b>${esc(e.message)}<div style="margin-top:12px"><button class="btn ghost sm" onclick="location.reload()">تلاش دوباره</button></div>`);
+  } finally {
+    view.removeAttribute('aria-busy');
   }
 }
 
@@ -186,14 +215,17 @@ function fullscreen(html, onReady) {
 // یادآوری غیراجباری: اطلاعات پروفایل که ثبت نشده‌اند را دانش‌آموز هر وقت خواست پر می‌کند
 function profileBanner(me) {
   document.querySelector('.profile-hint')?.remove();
-  const miss = me.student?.missing || [];
-  if (me.user.role !== 'student' || !miss.length) return;
+  const miss = me?.student?.missing || [];
+  if (me?.user?.role !== 'student' || !miss.length) return;
   try { if (sessionStorage.getItem('roshd-info-hint')) return; } catch { /* */ }
+  const target = document.querySelector('#view .elementary-first-screen, #view .student-first-screen')
+    || document.querySelector('.main .topbar')
+    || document.querySelector('#view');
+  if (!target) return;
   const bar = document.createElement('div');
-  bar.className = 'profile-hint'; bar.setAttribute('role', 'status');
-  bar.style.cssText = 'position:fixed;inset-inline:12px;bottom:84px;z-index:60;max-width:520px;margin-inline:auto;background:#fff;color:#1c2a4a;border:1px solid #c7d7f5;border-radius:16px;box-shadow:0 8px 24px #1b3a7a2b;padding:10px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px';
-  bar.innerHTML = `<span class="grow" style="flex:1 1 200px">اطلاعات پروفایلت هنوز کامل نیست (${esc(miss.map((m) => m.label).join('، '))}). هر وقت خواستی تکمیلش کن.</span><button class="btn sm" data-fill>تکمیل اطلاعات</button><button class="btn sm ghost" data-later>بعداً</button>`;
-  document.body.append(bar);
+  bar.className = 'profile-hint';
+  bar.innerHTML = `<span class="grow"><b>پروفایلت را کامل کن</b><small>${esc(miss.map((m) => m.label).join('، '))}</small></span><div class="row profile-hint-actions"><button class="btn sm" data-fill>تکمیل اطلاعات</button><button class="btn sm ghost" data-later>بعداً</button></div>`;
+  target.insertAdjacentElement('afterend', bar);
   const hide = () => { try { sessionStorage.setItem('roshd-info-hint', '1'); } catch { /* */ } bar.remove(); };
   bar.querySelector('[data-later]').onclick = hide;
   bar.querySelector('[data-fill]').onclick = () => { hide(); openInfoForm(me); };
@@ -228,7 +260,7 @@ async function passwordHint(me) {
 }
 
 async function showBirthday(me) {
-  if (!me.student?.birthday) return;
+  if (!me?.student?.birthday) return;
   const key = `roshd-bday-${me.user.id}-${me.today}`;
   try { if (localStorage.getItem(key)) return; } catch { /* حافظه در دسترس نیست */ }
   confetti(160);
@@ -239,7 +271,7 @@ async function showBirthday(me) {
   });
 }
 async function showAnnouncements(me) {
-  const list = me.unseen || [];
+  const list = me?.unseen || [];
   for (let i = 0; i < list.length; i++) {
     const a = list[i];
     await fullscreen(`<div class="fs-card" role="dialog" aria-modal="true" aria-labelledby="anT${i}"><div class="fs-dots" aria-hidden="true">${list.map((_, j) => `<i class="${j === i ? 'on' : ''}"></i>`).join('')}</div>

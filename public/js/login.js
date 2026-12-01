@@ -26,7 +26,7 @@ export async function loginView(root, onDone) {
     <main class="lg-form">
       <div class="lg-box">
         <header class="lg-brand"><span class="lg-logo" id="cLogo">${logoHtml(center.logo)}</span><span class="lg-divider" aria-hidden="true"></span><b class="lg-center" id="cName">${esc(center.name)}</b></header>
-        <h1 class="lg-title">ورود به سامانه</h1>
+        <h1 class="lg-title" id="loginTitle">ورود به سامانه</h1>
         <p class="lg-sub">مسیر رشدت از اینجا شروع می‌شود</p>
         <div class="lg-roles" role="radiogroup" aria-label="نقش کاربری">${ROLES.map((r, i) => `<button type="button" class="role lg-role ${i ? '' : 'on'}" data-role="${r.key}" role="radio" aria-checked="${!i}" tabindex="${i ? -1 : 0}"><span class="lg-check">${icon('check-circle', { size: 20 })}</span>${icon(r.icon, { size: 40 })}<span class="lg-rn">${r.name}</span></button>`).join('')}</div>
         <form id="loginForm" class="lg-fields" autocomplete="on" novalidate>
@@ -47,13 +47,26 @@ export async function loginView(root, onDone) {
     </section></div>`;
 
   const errEl = $('#loginErr', root);
-  const setErr = (msg) => {
+  const setErr = (msg, field) => {
     errEl.innerHTML = msg ? `${icon('alert', { size: 14 })} ${esc(msg)}` : '';
-    ['#ident', '#pw'].forEach((s) => $(s, root).setAttribute('aria-invalid', msg ? 'true' : 'false'));
+    ['#ident', '#pw'].forEach((s) => $(s, root).toggleAttribute('aria-invalid', Boolean(msg && field === s)));
+    if (msg && field) $(field, root).setAttribute('aria-invalid', 'true');
   };
+  const adminLink = $('#adminLink', root);
+  let lastRole = role;
   const setRole = (r, focus = false) => {
     role = r;
-    $$('.role', root).forEach((b) => { const on = b.dataset.role === r.key; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
+    const isAdmin = r === ADMIN;
+    if (!isAdmin) lastRole = r;
+    $('#loginTitle', root).textContent = isAdmin ? 'ورود مدیر سامانه' : 'ورود به سامانه';
+    adminLink.textContent = isAdmin ? 'بازگشت به ورود کاربران' : 'ورود پشتیبانی سامانه';
+    $$('.role', root).forEach((b) => {
+      const selected = b.dataset.role === r.key;
+      b.classList.toggle('on', selected);
+      b.setAttribute('aria-checked', String(selected));
+      b.tabIndex = b.dataset.role === lastRole.key ? 0 : -1;
+      if (selected && focus) b.focus();
+    });
     $('#idLabel', root).textContent = r.label;
     $('#ident', root).placeholder = r.ph;
     $('#ident', root).inputMode = 'text';
@@ -68,7 +81,11 @@ export async function loginView(root, onDone) {
       if (d) { e.preventDefault(); setRole(ROLES[(i + d + ROLES.length) % ROLES.length], true); }
     };
   });
-  $('#adminLink', root).onclick = (e) => { e.preventDefault(); setRole(ADMIN); $('#ident', root).focus(); };
+  adminLink.onclick = (e) => {
+    e.preventDefault();
+    if (role === ADMIN) setRole(lastRole, true);
+    else { setRole(ADMIN); $('#ident', root).focus(); }
+  };
   $('#togglePw', root).onclick = (e) => {
     const p = $('#pw', root), show = p.type === 'password';
     p.type = show ? 'text' : 'password';
@@ -87,12 +104,17 @@ export async function loginView(root, onDone) {
   // نمونهٔ نمایشی (دمو): حساب‌های ساختگی را معرفی می‌کند؛ در نسخهٔ واقعی چیزی نشان داده نمی‌شود
   api('/api/public/mode').then((m) => {
     if (!m?.demo || !$('#loginForm', root)) return;
-    $('#loginForm', root).insertAdjacentHTML('afterend', `<div role="note" style="margin-top:14px;padding:12px;border-radius:14px;background:#fff7e0;border:1px solid #f2d27a;color:#5b4300;font-size:13px;line-height:1.9"><b>نسخهٔ نمایشی — همهٔ اطلاعات ساختگی است.</b><br>دانش‌آموز: student ، دبستان: student5 ، معلم: teacher ، مشاور: counselor ، مدیر کانون: manager ، مدیر سامانه: admin<br>رمز همه: 123456</div>`);
+    $('#loginForm', root).insertAdjacentHTML('afterend', `<div class="lg-demo-note" role="note"><b>نسخهٔ نمایشی — همهٔ اطلاعات ساختگی است.</b><br>دانش‌آموز: <code>student</code> • دبستان: <code>student5</code> • معلم: <code>teacher</code> • مشاور: <code>counselor</code> • مدیر کانون: <code>manager</code> • مدیر سامانه: <code>admin</code><br>رمز عبور همه: <code>123456</code></div>`);
   }).catch(() => {});
   $('#loginForm', root).onsubmit = async (e) => {
     e.preventDefault();
     const ident = en($('#ident', root).value.trim()), pw = $('#pw', root).value;
-    if (!ident || !pw) { setErr(!ident ? `${role.label} را وارد کن` : 'رمز عبور را وارد کن'); $(!ident ? '#ident' : '#pw', root).focus(); return; }
+    if (!ident || !pw) {
+      const field = !ident ? '#ident' : '#pw';
+      setErr(!ident ? `${role.label} را وارد کن` : 'رمز عبور را وارد کن', field);
+      $(field, root).focus();
+      return;
+    }
     const btn = $('#loginBtn', root), old = btn.innerHTML;
     btn.disabled = true; btn.innerHTML = '<span class="spinner" style="width:20px;height:20px;margin:0;border-width:2px;border-color:rgba(255,255,255,.35);border-top-color:#fff"></span> در حال ورود…';
     try {
