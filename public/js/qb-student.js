@@ -12,10 +12,12 @@ const MASTERY_LABELS = {
 
 export async function qbBuilderView(el, params = {}) {
   setHead('ساخت آزمون', 'انتخاب کتاب، محدوده و شروع آزمون از بانک سؤالات');
+  const qParams = new URLSearchParams((location.hash.split('?')[1] || ''));
   const books = await api('/api/qb/books');
-  const preBook = params.book || books[0]?.id || '';
-  const preFrom = params.from || '';
-  const preTo = params.to || '';
+  const preBook = params.book || qParams.get('book') || books[0]?.id || '';
+  const preCh = params.chapter || params.ch || qParams.get('chapter') || qParams.get('ch') || '';
+  const preFrom = params.from || qParams.get('from') || '';
+  const preTo = params.to || qParams.get('to') || '';
 
   if (!books.length) {
     el.innerHTML = `<section class="card">${empty('book', 'هنوز کتاب فعالی برای پایه شما ثبت نشده است')}</section>`;
@@ -33,8 +35,8 @@ export async function qbBuilderView(el, params = {}) {
         </div>
         <div class="field"><label>۲) محدوده آزمون</label>
           <select class="input" name="scope_type" id="qbScopeType">
+            <option value="chapter" ${!preFrom ? 'selected' : ''}>انتخاب فصل (فصل‌به‌فصل)</option>
             <option value="book">کل کتاب</option>
-            <option value="chapter">انتخاب فصل</option>
             <option value="lesson">انتخاب درس</option>
             <option value="pages" ${preFrom ? 'selected' : ''}>محدوده صفحات</option>
           </select>
@@ -68,7 +70,7 @@ export async function qbBuilderView(el, params = {}) {
     const st = $('#qbScopeType', el).value;
     const box = $('#qbScopeDetails', el);
     if (st === 'chapter' && bookDetail) {
-      box.innerHTML = `<div class="field"><label>انتخاب فصل</label><select class="input" name="chapter_id">${bookDetail.chapters.map((c) => `<option value="${c.id}">فصل ${fa(c.number)}: ${esc(c.title)}</option>`).join('')}</select></div>`;
+      box.innerHTML = `<div class="field"><label>انتخاب فصل</label><select class="input" name="chapter_id">${bookDetail.chapters.map((c) => `<option value="${c.id}" ${String(c.number) === String(preCh) ? 'selected' : ''}>فصل ${fa(c.number)}: ${esc(c.title)} (${fa(c.q_count ?? 0)} سؤال)</option>`).join('')}</select></div>`;
     } else if (st === 'lesson' && bookDetail) {
       box.innerHTML = `<div class="field"><label>انتخاب درس</label><select class="input" name="lesson_id">${bookDetail.lessons.map((l) => `<option value="${l.id}">${esc(l.title)}</option>`).join('') || '<option value="">درسی تعریف نشده</option>'}</select></div>`;
     } else if (st === 'pages') {
@@ -280,6 +282,7 @@ export async function qbReportView(el, { id }) {
     `<a class="btn ghost sm" href="#/qb-builder?book=${encodeURIComponent(exam.book_id)}">آزمون مجدد</a>`);
 
   el.innerHTML = `
+    ${rep.answers_released === false ? '<div class="card" role="status">پاسخ صحیح و توضیحات پس از پایان آزمون رسمی منتشر می‌شود. نمره و پاسخ‌های ثبت‌شدهٔ شما در دسترس است.</div>' : ''}
     <div class="qb-kpis" style="margin-bottom:16px">
       <div class="card qb-kpi"><small>درصد کسب‌شده</small><b>${fa(a.percent)}٪</b></div>
       <div class="card qb-kpi"><small>نمره</small><b>${fa(a.total_score)} از ${fa(a.max_score)}</b></div>

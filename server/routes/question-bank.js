@@ -4,6 +4,7 @@ import path from 'node:path';
 import { ROOT, DATA_DIR, all, get, run, tx } from '../db.js';
 import { fail } from '../util.js';
 import { serveFile } from '../http.js';
+import { canReadStudentReport } from '../record-access.js';
 import { readZip, sanitizeSvg, isAllowedAsset, sanitizeZipPath } from '../qb-zip.js';
 import { parseXlsx } from '../qb-xlsx.js';
 import {
@@ -16,11 +17,25 @@ import {
 
 const ASSETS_ROOT = () => path.join(DATA_DIR, 'qb-assets');
 const STAGING_ROOT = () => path.join(DATA_DIR, 'qb-staging');
+function canManageExam(user, exam) {
+  if (user.role === 'admin') return true;
+  if (!exam || exam.center_id !== user.center_id) return false;
+  if (user.role === 'manager') return true;
+  return user.role === 'teacher' && (exam.creator_id === user.id || (exam.class_id && get(`SELECT 1 WHERE EXISTS(SELECT 1 FROM teacher_classes WHERE teacher_id=? AND class_id=?) OR EXISTS(SELECT 1 FROM schedule WHERE teacher_id=? AND class_id=?)`,user.id,exam.class_id,user.id,exam.class_id)));
+}
+function answerKeysReleased(exam) {
+  return Boolean(exam.mode !== 'official' || exam.status === 'closed' || (exam.ends_at && Date.now() >= Date.parse(exam.ends_at)));
+}
+function examExpired(exam, attempt) {
+  const started=attempt?.started_at ? Date.parse(attempt.started_at.includes('T') ? attempt.started_at : attempt.started_at.replace(' ','T')+'Z') : null;
+  return exam.status === 'closed' || (exam.ends_at && Date.now() > Date.parse(exam.ends_at)) || (started && exam.duration_minutes > 0 && Date.now() > started + exam.duration_minutes*60000 + 30000);
+}
 
 function teacherScopes(user) {
   return all(
-    'SELECT DISTINCT c.grade, tc.subject FROM teacher_classes tc JOIN classes c ON c.id=tc.class_id WHERE tc.teacher_id=?',
-    user.id
+    `SELECT DISTINCT c.grade, tc.subject FROM teacher_classes tc JOIN classes c ON c.id=tc.class_id WHERE tc.teacher_id=?
+     UNION SELECT DISTINCT c.grade,sc.subject FROM schedule sc JOIN classes c ON c.id=sc.class_id WHERE sc.teacher_id=?`,
+    user.id,user.id
   );
 }
 
@@ -164,7 +179,11 @@ export default function registerQuestionBank(r) {
     const editions = all('SELECT * FROM textbook_editions WHERE book_id=? ORDER BY is_default DESC, id DESC', book.id);
     const edId = Number(ctx.query.edition_id) || editions[0]?.id;
     const edition = editions.find((e) => e.id === edId) || editions[0];
-    const chapters = edition ? all('SELECT * FROM textbook_chapters WHERE edition_id=? ORDER BY number', edition.id) : [];
+    const chapters = edition ? all(
+      `SELECT tc.*, (SELECT COUNT(*) FROM questions q WHERE q.chapter_id=tc.id AND q.status='published' AND (q.center_id IS NULL OR q.center_id=?)) q_count
+       FROM textbook_chapters tc WHERE tc.edition_id=? ORDER BY tc.number`,
+      ctx.user.center_id || 0, edition.id
+    ) : [];
     const lessons = edition ? all(
       `SELECT l.* FROM textbook_lessons l JOIN textbook_chapters c ON c.id=l.chapter_id WHERE c.edition_id=? ORDER BY c.number, l.number`,
       edition.id
@@ -369,7 +388,7 @@ export default function registerQuestionBank(r) {
     }
 
     const totalEduPages = get(`SELECT COUNT(*) c FROM textbook_pages tp JOIN textbook_editions te ON te.id=tp.edition_id WHERE te.book_id IN (${ph}) AND te.is_default=1 AND tp.excluded=0`, ...bookIds)?.c || 0;
-    const examsHeld = get('SELECT COUNT(*) c FROM qb_exam_attempts WHERE status IN (\'submitted\',\'graded\')')?.c || 0;
+    const examsHeld = get(`SELECT COUNT(*) c FROM qb_exam_attempts a JOIN qb_exams e ON e.id=a.exam_id WHERE a.status IN ('submitted','graded') AND e.center_id=? AND e.book_id IN (${ph})`,cid,...bookIds)?.c || 0;
 
     const bookCoverage = accessibleBooks.map((b) => {
       const ed = defaultEdition(b.id);
@@ -388,6 +407,7 @@ export default function registerQuestionBank(r) {
       kpis: {
         total: rows.length,
         published,
+        total_bank_questions: get("SELECT COUNT(*) c FROM questions WHERE status='published'")?.c || 0,
         pending_review: pending,
         books_with_questions: booksWithQ.size,
         covered_pages: coveredSet.size,
@@ -804,6 +824,20 @@ export default function registerQuestionBank(r) {
 
     const isStaff = ['teacher', 'manager', 'admin'].includes(ctx.user.role);
     const mode = isStaff && b.mode === 'official' ? 'official' : 'practice';
+    if (mode === 'official' && ctx.user.role === 'teacher' && !b.class_id) {
+      const assigned=all(`SELECT c.id FROM classes c WHERE c.center_id=? AND c.grade=? AND (EXISTS(SELECT 1 FROM teacher_classes tc WHERE tc.teacher_id=? AND tc.class_id=c.id) OR EXISTS(SELECT 1 FROM schedule sc WHERE sc.teacher_id=? AND sc.class_id=c.id))`,ctx.user.center_id,book.grade,ctx.user.id,ctx.user.id);
+      if (assigned.length !== 1) fail(400,'برای آزمون رسمی، یکی از کلاس‌های خود را انتخاب کنید');
+      b.class_id=assigned[0].id;
+    }
+    if (b.class_id) {
+      const cls=get('SELECT * FROM classes WHERE id=?',Number(b.class_id));
+      if (!cls || cls.center_id !== ctx.user.center_id || cls.grade !== book.grade) fail(400,'کلاس باید از همین کانون و پایهٔ کتاب باشد');
+      if (ctx.user.role === 'teacher' && !canManageExam(ctx.user,{center_id:cls.center_id,class_id:cls.id})) fail(403,'این کلاس در محدودهٔ شما نیست');
+      if (ctx.user.role === 'student' && get('SELECT class_id FROM students WHERE user_id=?',ctx.user.id)?.class_id !== cls.id) fail(403,'این کلاس متعلق به شما نیست');
+    }
+    for (const field of ['starts_at','ends_at']) if (b[field] && !Number.isFinite(Date.parse(b[field]))) fail(400,'تاریخ آزمون معتبر نیست');
+    if (b.starts_at && b.ends_at && Date.parse(b.ends_at)<=Date.parse(b.starts_at)) fail(400,'پایان آزمون باید پس از شروع باشد');
+    if (b.duration_minutes != null && (!Number.isFinite(Number(b.duration_minutes)) || Number(b.duration_minutes)<0 || Number(b.duration_minutes)>360)) fail(400,'مدت آزمون باید صفر تا ۳۶۰ دقیقه باشد');
     const center = get('SELECT qb_mix_easy, qb_mix_medium, qb_mix_hard FROM centers WHERE id=?', ctx.user.center_id || 1);
     const mixRatio = { easy: center?.qb_mix_easy ?? 30, medium: center?.qb_mix_medium ?? 50, hard: center?.qb_mix_hard ?? 20 };
 
@@ -920,11 +954,15 @@ export default function registerQuestionBank(r) {
       if (exam.mode === 'practice' && exam.creator_id !== ctx.user.id) fail(403, 'دسترسی به این آزمون مجاز نیست');
       if (exam.mode === 'official' && (exam.grade !== st?.grade || (exam.class_id && exam.class_id !== st?.class_id))) fail(403, 'این آزمون مربوط به پایه یا کلاس شما نیست');
       attempt = get('SELECT * FROM qb_exam_attempts WHERE exam_id=? AND student_id=? ORDER BY id DESC LIMIT 1', exam.id, ctx.user.id);
+      if (exam.starts_at && Date.now()<Date.parse(exam.starts_at)) fail(403,'زمان شروع آزمون نرسیده است');
       if (!attempt) {
+        if (examExpired(exam,null)) fail(409,'مهلت شروع آزمون به پایان رسیده است');
         const maxScore = qRows.reduce((s, r) => s + Number(r.score || 1), 0);
         const aid = Number(run('INSERT INTO qb_exam_attempts (exam_id, student_id, max_score) VALUES (?,?,?)', exam.id, ctx.user.id, maxScore).lastInsertRowid);
         attempt = get('SELECT * FROM qb_exam_attempts WHERE id=?', aid);
       }
+    } else if (!canManageExam(ctx.user,exam)) {
+      fail(403,'این آزمون در محدودهٔ شما نیست');
     }
     // امنیت مطلق: پاسخ صحیح و توضیح در هنگام آزمون هرگز ارسال نمی‌شود!
     const safeQuestions = qRows.map((qr) => {
@@ -939,6 +977,7 @@ export default function registerQuestionBank(r) {
     const att = get('SELECT * FROM qb_exam_attempts WHERE id=? AND student_id=?', Number(ctx.params.id), ctx.user.id);
     if (!att) fail(404, 'آزمون یافت نشد');
     if (att.status !== 'started') fail(409, 'این آزمون قبلاً ثبت نهایی شده است');
+    if (examExpired(get('SELECT * FROM qb_exams WHERE id=?',att.exam_id),att)) fail(409,'مهلت ویرایش پاسخ‌ها به پایان رسیده است؛ پاسخ‌های ذخیره‌شده را ثبت نهایی کنید');
     run('UPDATE qb_exam_attempts SET answers_json=?, flagged_json=? WHERE id=?',
       JSON.stringify(ctx.body.answers || {}), JSON.stringify(ctx.body.flagged || []), att.id);
     return { ok: true };
@@ -950,7 +989,9 @@ export default function registerQuestionBank(r) {
     if (att.status !== 'started') fail(409, 'این آزمون قبلاً ثبت نهایی شده است');
     const exam = get('SELECT * FROM qb_exams WHERE id=?', att.exam_id);
     const qRows = all('SELECT * FROM qb_exam_questions WHERE exam_id=? ORDER BY order_index', exam.id);
-    const answers = ctx.body.answers || JSON.parse(att.answers_json || '{}');
+    // Late submission finalizes only saved answers; clients cannot extend the timer.
+    const expired = examExpired(exam,att);
+    const answers = expired ? JSON.parse(att.answers_json || '{}') : (ctx.body.answers || JSON.parse(att.answers_json || '{}'));
 
     let autoScore = 0, maxScore = 0, correct = 0, wrong = 0, blank = 0, pending = 0;
     const grading = {};
@@ -986,7 +1027,7 @@ export default function registerQuestionBank(r) {
       );
     });
 
-    return { attempt_id: att.id };
+    return { attempt_id: att.id, expired: Boolean(expired) };
   });
 
   r.post('/api/qb/attempts/:id/self-eval', { roles: ['student'] }, (ctx) => {
@@ -1001,9 +1042,11 @@ export default function registerQuestionBank(r) {
   r.get('/api/qb/attempts/:id/report', allRoles, (ctx) => {
     const att = get('SELECT * FROM qb_exam_attempts WHERE id=?', Number(ctx.params.id));
     if (!att) fail(404, 'کارنامه یافت نشد');
+    if (!canReadStudentReport(ctx.user,att.student_id)) fail(403,'دسترسی مجاز نیست');
     if (ctx.user.role === 'student' && att.student_id !== ctx.user.id) fail(403, 'دسترسی مجاز نیست');
     if (att.status === 'started') fail(403, 'تا پیش از ثبت نهایی آزمون، کارنامه قابل مشاهده نیست');
     const exam = get('SELECT e.*, t.title book_title, t.grade FROM qb_exams e JOIN textbooks t ON t.id=e.book_id WHERE e.id=?', att.exam_id);
+    const releaseAnswers = ctx.user.role !== 'student' || answerKeysReleased(exam);
     const qRows = all('SELECT * FROM qb_exam_questions WHERE exam_id=? ORDER BY order_index', exam.id);
     const answers = JSON.parse(att.answers_json || '{}');
     const grading = JSON.parse(att.grading_json || '{}');
@@ -1033,8 +1076,8 @@ export default function registerQuestionBank(r) {
         options: JSON.parse(snap.options_json || '[]'),
         assets: JSON.parse(snap.assets_json || '[]'),
         student_answer: answers[String(qr.question_id)] ?? null,
-        correct_answer: JSON.parse(snap.answer_json || '{}'),
-        explanation: snap.explanation,
+        correct_answer: releaseAnswers ? JSON.parse(snap.answer_json || '{}') : {},
+        explanation: releaseAnswers ? snap.explanation : '',
         grading: gr,
         primary_page: snap.primary_page,
         chapter_title: ch ? `فصل ${ch.number}: ${ch.title}` : null,
@@ -1046,6 +1089,7 @@ export default function registerQuestionBank(r) {
     return {
       attempt: att,
       exam,
+      answers_released: releaseAnswers,
       self_eval: att.self_eval_json ? JSON.parse(att.self_eval_json) : null,
       items,
       breakdown: {
@@ -1057,8 +1101,9 @@ export default function registerQuestionBank(r) {
   });
 
   r.get('/api/qb/exams/:id/submissions', staff, (ctx) => {
-    const exam = get('SELECT id, center_id FROM qb_exams WHERE id=?', Number(ctx.params.id));
+    const exam = get('SELECT * FROM qb_exams WHERE id=?', Number(ctx.params.id));
     if (!exam || (ctx.user.role !== 'admin' && exam.center_id !== (ctx.user.center_id || 1))) fail(404, 'آزمون یافت نشد');
+    if (!canManageExam(ctx.user,exam)) fail(403,'این آزمون در محدودهٔ کلاس‌های شما نیست');
     return all(
       `SELECT a.*, u.full_name student_name, u.national_code
        FROM qb_exam_attempts a JOIN users u ON u.id=a.student_id
@@ -1067,35 +1112,52 @@ export default function registerQuestionBank(r) {
     );
   });
 
+  r.post('/api/qb/exams/:id/close', staff, (ctx) => {
+    const exam=get('SELECT * FROM qb_exams WHERE id=?',Number(ctx.params.id));
+    if (!exam || !canManageExam(ctx.user,exam)) fail(403,'دسترسی به پایان این آزمون ندارید');
+    run("UPDATE qb_exams SET status='closed',ends_at=? WHERE id=?",new Date().toISOString(),exam.id);
+    return {ok:true};
+  });
+
   r.post('/api/qb/attempts/:id/grade', staff, (ctx) => {
     const att = get('SELECT a.*, e.center_id FROM qb_exam_attempts a JOIN qb_exams e ON e.id=a.exam_id WHERE a.id=?', Number(ctx.params.id));
     if (!att || (ctx.user.role !== 'admin' && att.center_id !== (ctx.user.center_id || 1))) fail(404, 'برگه یافت نشد');
+    if (!canManageExam(ctx.user,get('SELECT * FROM qb_exams WHERE id=?',att.exam_id))) fail(403,'این آزمون در محدودهٔ کلاس‌های شما نیست');
+    if (att.status === 'started') fail(409,'آزمون هنوز ثبت نهایی نشده است');
     const grading = JSON.parse(att.grading_json || '{}');
     const manualScores = ctx.body.manual_scores || {};
-    let manualTotal = 0;
+    if (!manualScores || typeof manualScores !== 'object' || Array.isArray(manualScores)) fail(400,'نمره‌ها معتبر نیستند');
+    for (const [qid,value] of Object.entries(manualScores)) {
+      const score=Number(value), gr=grading[qid];
+      if (!gr || value === null || value === '' || !Number.isFinite(score) || score < 0 || score > gr.max_score) fail(400,'نمرهٔ سؤال باید عددی در محدودهٔ بارم باشد');
+    }
+    let manualTotal = 0, autoTotal = 0, pending = 0, correct = 0, wrong = 0, blank = 0;
     for (const [qid, gr] of Object.entries(grading)) {
-      if (gr.status === 'pending_review' || manualScores[qid] != null) {
-        const sc = Math.max(0, Math.min(gr.max_score, Number(manualScores[qid] ?? gr.score ?? 0)));
+      if (manualScores[qid] != null) {
+        const sc = Number(manualScores[qid]);
         gr.score = sc;
         gr.status = sc >= gr.max_score * 0.5 ? 'correct' : 'wrong';
-        gr.teacher_note = ctx.body.notes?.[qid] || '';
-        manualTotal += sc;
+        gr.is_correct = gr.status === 'correct';
+        gr.manual_review = true;
+        gr.teacher_note = String(ctx.body.notes?.[qid] || '').slice(0,1000);
       }
+      if (gr.manual_review) manualTotal += Number(gr.score || 0); else autoTotal += Number(gr.score || 0);
+      if (gr.status === 'pending_review') pending++;
+      else if (gr.status === 'correct') correct++;
+      else if (gr.status === 'wrong') wrong++;
+      else if (gr.status === 'blank') blank++;
     }
-    const total = Number(att.auto_score || 0) + manualTotal;
+    const total = autoTotal + manualTotal;
     const pctVal = att.max_score > 0 ? Math.round((total / att.max_score) * 1000) / 10 : 0;
-    run("UPDATE qb_exam_attempts SET grading_json=?, manual_score=?, total_score=?, percent=?, pending_count=0, status='graded', graded_at=datetime('now'), graded_by=? WHERE id=?",
-      JSON.stringify(grading), manualTotal, total, pctVal, ctx.user.id, att.id);
+    run("UPDATE qb_exam_attempts SET grading_json=?, auto_score=?, manual_score=?, total_score=?, percent=?, pending_count=?,correct_count=?,wrong_count=?,blank_count=?, status=?, graded_at=CASE WHEN ?=0 THEN datetime('now') ELSE NULL END, graded_by=? WHERE id=?",
+      JSON.stringify(grading), autoTotal, manualTotal, total, pctVal, pending,correct,wrong,blank,pending?'submitted':'graded',pending,ctx.user.id,att.id);
     return { ok: true, total_score: total, percent: pctVal };
   });
 
   r.get('/api/qb/performance/pages', allRoles, (ctx) => {
     const studentId = ctx.user.role === 'student' ? ctx.user.id : Number(ctx.query.student_id || 0);
     if (studentId) {
-      if (ctx.user.role !== 'student' && ctx.user.role !== 'admin') {
-        const stu = get('SELECT center_id FROM users WHERE id=?', studentId);
-        if (!stu || stu.center_id !== ctx.user.center_id) fail(403, 'دسترسی مجاز نیست');
-      }
+      if (!canReadStudentReport(ctx.user,studentId)) fail(403,'دسترسی مجاز نیست');
       return all(
         `SELECT spp.*, t.title book_title FROM student_page_performance spp JOIN textbooks t ON t.id=spp.book_id
          WHERE spp.student_id=? ${ctx.query.book_id ? 'AND spp.book_id=?' : ''} ORDER BY spp.page_number`,
@@ -1106,6 +1168,7 @@ export default function registerQuestionBank(r) {
       if (ctx.user.role !== 'admin') {
         const cls = get('SELECT center_id FROM classes WHERE id=?', Number(ctx.query.class_id));
         if (!cls || cls.center_id !== ctx.user.center_id) fail(403, 'دسترسی مجاز نیست');
+        if (ctx.user.role === 'teacher' && !canManageExam(ctx.user,{center_id:cls.center_id,class_id:Number(ctx.query.class_id)})) fail(403,'این کلاس در محدودهٔ شما نیست');
       }
       return all(
         `SELECT spp.page_number, COUNT(*) students_count, AVG(CAST(spp.correct_count AS REAL)/NULLIF(spp.attempts_count,0))*100 avg_pct
@@ -1141,9 +1204,9 @@ export default function registerQuestionBank(r) {
        FROM qb_exams e
        JOIN textbooks t ON t.id=e.book_id
        LEFT JOIN qb_exam_attempts a ON a.exam_id=e.id AND a.student_id=?
-       WHERE (e.creator_id=? OR (e.mode='official' AND e.class_id=?))
+       WHERE e.center_id=? AND (e.creator_id=? OR (e.mode='official' AND t.grade=? AND (e.class_id IS NULL OR e.class_id=?)))
        ORDER BY e.id DESC LIMIT 20`,
-      ctx.user.id, ctx.user.id, stu?.class_id || 0
+      ctx.user.id, cid, ctx.user.id, stu?.grade || 0, stu?.class_id || 0
     );
     const legacy_exams = all(
       `SELECT e.id, e.title, e.subject, e.kind, e.exam_date, r.percent

@@ -1,4 +1,5 @@
 import { studentAvatarAsset } from './student-avatars.js';
+import { studentExamCenterView } from './exam-center-student.js';
 matchMedia('(min-width:1100px)').addEventListener('change', () => {
   if (document.body.classList.contains('student-ui')) document.querySelector('.scrim')?.click();
 });
@@ -136,41 +137,57 @@ async function takeExam(el, { id }) {
   try { saved = JSON.parse(localStorage.getItem(key) || '{}'); } catch { /* */ }
   if (!saved.started) {
     const ok = await confirmBox('آزمون پس از شروع، با تایمر معکوس ادامه پیدا می‌کند و فقط یک‌بار قابل انجام است. آماده‌ای؟', 'بزن بریم! ', 'green');
+    if (!el.isConnected) return;
     if (!ok) { location.hash = '#/exams'; return; }
   }
   const ex = await post(`/api/student/exams/${id}/start`);
+  if (!el.isConnected) return;
   const skew = Date.now() - new Date(ex.server_now).getTime();
   const endAt = new Date(ex.started_at).getTime() + ex.duration_min * 60e3 + skew;
   const answers = saved.answers || ex.questions.map(() => null);
   let cur = saved.cur || 0, submitted = false;
+  let advance;
   const persist = () => { try { localStorage.setItem(key, JSON.stringify({ started: true, answers, cur })); } catch { /* */ } };
   persist();
   setHead(`${esc(ex.title)}`, `${fa(ex.questions.length)} سؤال چهارگزینه‌ای`);
 
-  el.innerHTML = `<div class="exam-head"><div class="timer-pill" id="timer">--:--</div><div class="grow">${progress(0)}</div><button class="btn green" id="finish">پایان و ارسال ${icon('check-circle', { size: 16 })}</button></div>
+  el.innerHTML = `<div class="exam-head"><div class="timer-pill" id="timer" role="timer" aria-label="زمان باقی‌مانده">--:--</div><div class="grow"><div class="tiny muted" id="answered"></div>${progress(0)}</div><button class="btn green" id="finish">پایان و ارسال ${icon('check-circle', { size: 16 })}</button></div>
     <div class="card q-card" id="qcard"></div><div class="row between" style="margin-top:14px"><button class="btn ghost" id="prev">→ قبلی</button><button class="btn" id="next">بعدی ←</button></div>
     <div class="card" style="margin-top:16px"><div class="small bold" style="margin-bottom:8px">نقشه سؤال‌ها</div><div class="q-dots" id="dots"></div></div>`;
   const draw = () => {
     const q = ex.questions[cur];
-    $('#qcard', el).innerHTML = `<div class="row between"><span class="badge">سؤال ${fa(cur + 1)} از ${fa(ex.questions.length)}</span>${q.subject ? `<span class="badge gray">${subjIcon(q.subject)} ${esc(q.subject)}</span>` : ''}</div>
+    $('#qcard', el).innerHTML = `<div class="row between"><span class="badge" id="examQuestion" tabindex="-1">سؤال ${fa(cur + 1)} از ${fa(ex.questions.length)}</span>${q.subject ? `<span class="badge gray">${subjIcon(q.subject)} ${esc(q.subject)}</span>` : ''}</div>
       ${q.image ? `<div style="margin-top:12px;text-align:center"><img src="${esc(q.image)}" alt="تصویر سؤال" style="max-width:100%;max-height:420px;border-radius:10px;border:1px solid var(--line)"></div>` : ''}
-      <div style="margin-top:14px;line-height:2">${esc(q.text)}</div><div class="options">${q.options.map((o, i) => `<button class="option ${answers[cur] === i ? 'sel' : ''}" data-opt="${i}"><span class="k">${fa(i + 1)}</span><span>${esc(o)}</span></button>`).join('')}</div>`;
-    $('#dots', el).innerHTML = ex.questions.map((_, i) => `<button class="${i === cur ? 'cur' : answers[i] != null ? 'ans' : ''}" data-go="${i}">${fa(i + 1)}</button>`).join('');
+      <div style="margin-top:14px;line-height:2">${esc(q.text)}</div><div class="options">${q.options.map((o, i) => `<button class="option ${answers[cur] === i ? 'sel' : ''}" data-opt="${i}" aria-pressed="${answers[cur] === i}"><span class="k">${fa(i + 1)}</span><span>${esc(o)}</span></button>`).join('')}</div>`;
+    $('#dots', el).innerHTML = ex.questions.map((_, i) => `<button class="${i === cur ? 'cur' : answers[i] != null ? 'ans' : ''}" data-go="${i}" ${i === cur ? 'aria-current="step"' : ''} aria-label="سؤال ${fa(i + 1)}، ${answers[i] != null ? 'پاسخ داده شده' : 'بی‌پاسخ'}">${fa(i + 1)}</button>`).join('');
     $('#prev', el).disabled = cur === 0;
     $('#next', el).textContent = cur === ex.questions.length - 1 ? 'آخرین سؤال' : 'بعدی ←';
     $('#next', el).disabled = cur === ex.questions.length - 1;
-    el.querySelector('.exam-head .progress i').style.width = `${(answers.filter((a) => a != null).length / ex.questions.length) * 100}%`;
+    const answered = answers.filter(answer => answer != null).length;
+    $('#answered', el).textContent = `${fa(answered)} از ${fa(ex.questions.length)} پاسخ داده شده`;
+    el.querySelector('.exam-head .progress i').style.width = `${answered / ex.questions.length * 100}%`;
+  };
+  const goTo = (index) => {
+    clearTimeout(advance);
+    if (!el.isConnected || submitted) return;
+    cur = index;
+    persist();
+    draw();
+    $('#examQuestion', el).focus({ preventScroll: true });
   };
   draw();
   on(el, 'click', '[data-opt]', (e, b) => {
+    clearTimeout(advance);
+    if (submitted) return;
     const i = Number(b.dataset.opt);
     answers[cur] = answers[cur] === i ? null : i;
     persist(); draw();
-    if (answers[cur] != null && cur < ex.questions.length - 1) setTimeout(() => { cur++; persist(); draw(); }, 280);
+    el.querySelector(`[data-opt="${i}"]`).focus({ preventScroll: true });
+    if (answers[cur] != null && cur < ex.questions.length - 1) advance = setTimeout(() => goTo(cur + 1), 280);
   });
-  on(el, 'click', '[data-go]', (e, b) => { cur = Number(b.dataset.go); persist(); draw(); });
-  $('#prev', el).onclick = () => { cur--; persist(); draw(); };
-  $('#next', el).onclick = () => { cur++; persist(); draw(); };
+  on(el, 'click', '[data-go]', (e, b) => goTo(Number(b.dataset.go)));
+  $('#prev', el).onclick = () => goTo(cur - 1);
+  $('#next', el).onclick = () => goTo(cur + 1);
 
   const submit = async (auto) => {
     if (submitted) return;
@@ -185,18 +202,21 @@ async function takeExam(el, { id }) {
     } catch (e) { submitted = false; toast(e.message, 'err'); }
   };
   $('#finish', el).onclick = async () => {
+    clearTimeout(advance);
     const blank = answers.filter((a) => a == null).length;
     if (await confirmBox(blank ? `${fa(blank)} سؤال بی‌پاسخ مانده. مطمئنی می‌خواهی ارسال کنی؟` : 'پاسخ‌ها ارسال شود؟', 'ارسال', 'green')) submit(false);
   };
   const timerEl = $('#timer', el);
-  const tick = setInterval(() => {
+  const updateTimer = () => {
     if (!document.body.contains(timerEl)) return clearInterval(tick);
     const left = Math.max(0, endAt - Date.now());
     const m = Math.floor(left / 60e3), s = Math.floor((left % 60e3) / 1e3);
     timerEl.textContent = fa(`${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`);
     timerEl.classList.toggle('danger', left < 60e3);
     if (left <= 0) submit(true);
-  }, 250);
+  };
+  const tick = setInterval(updateTimer, 250);
+  updateTimer();
 }
 
 // ================= نتایج و کارنامه =================
@@ -456,6 +476,7 @@ const baseRoutes = [
   { path: '/assignments', view: assignments },
   { path: '/exams', view: exams },
   { path: '/exam/:id', view: takeExam },
+  { path: '/exam-center', view: studentExamCenterView },
   { path: '/qb-builder', view: qbBuilderView },
   { path: '/qb-exam/:id', view: qbExamRunnerView },
   { path: '/qb-report/:id', view: qbReportView },

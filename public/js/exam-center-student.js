@@ -86,7 +86,7 @@ async function renderChapterBuilder(body, qParams) {
     return;
   }
   const preBook = qParams.get('book') || books[0].id;
-  const preCh = qParams.get('ch') || '';
+  const preCh = qParams.get('chapter') || qParams.get('ch') || '';
   let detail = await api(`/api/qb/books/${encodeURIComponent(preBook)}`);
 
   body.innerHTML = `
@@ -95,18 +95,17 @@ async function renderChapterBuilder(body, qParams) {
       <div class="field"><label>۱) انتخاب کتاب درسی پایهٔ شما</label>
         <select class="input" name="book_id" id="ecBook">${books.map((b) => `<option value="${esc(b.id)}" ${b.id === preBook ? 'selected' : ''}>${esc(b.title)} (${fa(b.published_count)} سؤال)</option>`).join('')}</select>
       </div>
-      <div class="field"><label>۲) انتخاب محدوده (پیشنهادی: فصل به فصل)</label>
+      <div class="field"><label>۲) محدوده آزمون (فصل‌به‌فصل)</label>
         <select class="input" name="scope_type" id="ecScope">
-          <option value="chapter" selected>فصل به فصل</option>
+          <option value="chapter" selected>فصل به فصل (یک یا چند فصل)</option>
           <option value="book">کل کتاب</option>
           <option value="lesson">انتخاب درس</option>
-          <option value="pages">بازه صفحات</option>
         </select>
       </div>
       <div id="ecScopeBox"></div>
       <div class="field"><label>۳) تعداد سؤالات</label>
-        <div class="qb-pills" id="ecCntPills">${[5, 10, 20, 30].map((n) => `<button type="button" class="chip ${n === 10 ? 'on' : ''}" data-cnt="${n}">${fa(n)} سؤال</button>`).join('')}</div>
-        <div class="row" style="gap:8px;margin-top:8px"><span class="tiny muted">یا تعداد دلخواه:</span><input class="input" type="number" id="ecCntVal" name="question_count" min="1" max="50" value="10" style="width:90px"></div>
+        <div class="qb-pills" id="ecCntPills">${[5, 10, 20, 30].map((n) => `<button type="button" class="chip ${n === 5 ? 'on' : ''}" data-cnt="${n}">${fa(n)} سؤال</button>`).join('')}</div>
+        <div class="row" style="gap:8px;margin-top:8px"><span class="tiny muted">یا تعداد دلخواه:</span><input class="input" type="number" id="ecCntVal" name="question_count" min="1" max="50" value="5" style="width:90px"></div>
       </div>
       <details class="card flat" style="padding:10px 14px">
         <summary style="cursor:pointer;font-weight:700;font-size:13px">تنظیمات پیشرفته اختیاری (سطح، زمان، حالت تمرینی/آزمونی)</summary>
@@ -122,12 +121,12 @@ async function renderChapterBuilder(body, qParams) {
   const paintScope = () => {
     const s = $('#ecScope', body).value;
     const box = $('#ecScopeBox', body);
+    const chs = detail.chapters || [];
+    const targetCh = preCh || String(chs[0]?.number || '');
     if (s === 'chapter') {
-      box.innerHTML = `<div class="field"><label>انتخاب فصل کتاب</label><select class="input" name="chapter_id">${(detail.chapters || []).map((c) => `<option value="${c.id}" ${String(c.number) === preCh ? 'selected' : ''}>فصل ${fa(c.number)}: ${esc(c.title)}</option>`).join('')}</select></div>`;
+      box.innerHTML = `<div class="field"><label>انتخاب فصل‌های کتاب</label><div class="stack" style="gap:6px;max-height:200px;overflow:auto;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fafcfb">${chs.map((c) => `<label class="row small" style="gap:8px;cursor:pointer"><input type="checkbox" name="chapter_ids" value="${c.id}" ${String(c.number) === String(targetCh) ? 'checked' : ''}><span>فصل ${fa(c.number)}: ${esc(c.title)} <small class="muted">(${fa(c.q_count ?? 0)} سؤال)</small></span></label>`).join('') || '<div class="tiny muted">فصلی ثبت نشده</div>'}</div></div>`;
     } else if (s === 'lesson') {
       box.innerHTML = `<div class="field"><label>انتخاب درس</label><select class="input" name="lesson_id">${(detail.lessons || []).map((l) => `<option value="${l.id}">${esc(l.title)}</option>`).join('') || '<option value="">درسی ثبت نشده</option>'}</select></div>`;
-    } else if (s === 'pages') {
-      box.innerHTML = `<div class="form-grid"><div class="field"><label>از صفحه</label><input class="input" type="number" name="from_page" min="1" value="1"></div><div class="field"><label>تا صفحه</label><input class="input" type="number" name="to_page" min="1" value="20"></div></div>`;
     } else {
       box.innerHTML = '';
     }
@@ -148,14 +147,18 @@ async function renderChapterBuilder(body, qParams) {
   $('#ecBuildForm', body).onsubmit = (e) => {
     e.preventDefault();
     const f = e.target;
+    const scope = f.scope_type.value;
+    const chapterIds = [...f.querySelectorAll('input[name="chapter_ids"]:checked')].map((x) => Number(x.value));
+    if (scope === 'chapter' && !chapterIds.length) {
+      toast('حداقل یک فصل را انتخاب کنید', 'error');
+      return;
+    }
     busy(e.submitter, async () => {
       const res = await post('/api/qb/exams/build', {
         book_id: f.book_id.value,
-        scope_type: f.scope_type.value,
-        chapter_id: f.chapter_id?.value ? Number(f.chapter_id.value) : undefined,
+        scope_type: scope,
+        chapter_ids: scope === 'chapter' ? chapterIds : undefined,
         lesson_id: f.lesson_id?.value ? Number(f.lesson_id.value) : undefined,
-        from_page: f.from_page?.value ? Number(f.from_page.value) : undefined,
-        to_page: f.to_page?.value ? Number(f.to_page.value) : undefined,
         question_count: Number(f.question_count.value),
         difficulty_mode: f.difficulty_mode.value,
         duration_minutes: Number(f.duration_minutes.value || 0),

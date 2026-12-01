@@ -1,5 +1,5 @@
 // رابط کاربری بانک سؤالات در پنل معلم و مدیر (۱۱ زیربخش کامل، ویرایشگر ۱۱ نوع سؤال و Wizard بارگذاری گروهی)
-import { api, post, put, esc, fa, num, pct, $, $$, on, busy, toast, modal, setHead, empty, icon, gradeName, dateField, readDate, tehranIso, state } from './core.js';
+import { api, post, put, esc, fa, num, pct, $, $$, on, busy, toast, modal, confirmBox, setHead, empty, icon, gradeName, dateField, readDate, tehranIso, state } from './core.js';
 import { renderMathHtml } from './qb-math.js';
 
 const TYPE_LABELS = {
@@ -35,7 +35,9 @@ function navTabs(active) {
 }
 
 export async function questionBankView(el, params = {}) {
-  const tab = TABS.some(([k]) => k === params.tab) ? params.tab : 'dashboard';
+  const qParams = new URLSearchParams((location.hash.split('?')[1] || ''));
+  const rawTab = params.tab || (qParams.get('tab') === 'builder' ? 'official' : qParams.get('tab'));
+  const tab = TABS.some(([k]) => k === rawTab) ? rawTab : 'dashboard';
   setHead('بانک سؤالات', 'مدیریت سؤالات کتاب‌های درسی پایه چهارم تا نهم و ساخت آزمون',
     `<a class="btn sm soft" href="#/question-bank/import">${icon('upload', { size: 15 })} بارگذاری گروهی</a> <a class="btn sm" href="#/question-bank/add">${icon('plus', { size: 15 })} افزودن سؤال</a>`);
 
@@ -66,7 +68,7 @@ async function renderDashboard(body) {
 
   body.innerHTML = `
     <div class="qb-kpis">
-      <div class="card qb-kpi"><small>کل سؤالات</small><b>${fa(k.total || 0)}</b></div>
+      <div class="card qb-kpi"><small>سؤالات کتاب‌های شما</small><b>${fa(k.total || 0)}</b>${k.total_bank_questions && k.total_bank_questions > (k.total || 0) ? `<div class="tiny muted">از ${fa(k.total_bank_questions)} سؤال کل بانک</div>` : ''}</div>
       <div class="card qb-kpi"><small>سؤالات منتشرشده</small><b class="pos">${fa(k.published || 0)}</b></div>
       <div class="card qb-kpi"><small>نیازمند بررسی</small><b>${fa(k.pending_review || 0)}</b></div>
       <div class="card qb-kpi"><small>کتاب‌های دارای بانک</small><b>${fa(k.books_with_questions || 0)}</b></div>
@@ -516,27 +518,40 @@ export async function qbBookDetailView(el, { id }) {
 }
 
 async function renderOfficialExams(body) {
+  const qParams = new URLSearchParams((location.hash.split('?')[1] || ''));
+  const preBook = qParams.get('book') || '';
+  const preCh = qParams.get('chapter') || qParams.get('ch') || '';
+  const isMgr = ['manager', 'admin'].includes(state.me?.user?.role);
   const [books, exams, ov] = await Promise.all([
     api('/api/qb/books'),
     api('/api/qb/exams'),
-    api('/api/teacher/overview').catch(() => ({ classes: [] })),
+    api(isMgr ? '/api/manager/meta' : '/api/teacher/overview').catch(() => ({ classes: [] })),
   ]);
   const classes = ov?.classes || [];
+  const selectedBookId = books.some((b) => b.id === preBook) ? preBook : (books[0]?.id || '');
+
   body.innerHTML = `
     <div class="grid c3">
       <form id="offExForm" class="card stack">
-        <div class="card-title">ساخت آزمون رسمی از بانک سؤالات</div>
-        <div class="field"><label>عنوان آزمون</label><input class="input" name="title" required placeholder="آزمون رسمی فصل اول"></div>
-        <div class="field"><label>کتاب</label><select class="input" name="book_id">${books.map((b) => `<option value="${esc(b.id)}">${esc(b.title)}</option>`).join('')}</select></div>
-        <div class="field"><label>کلاس</label><select class="input" name="class_id"><option value="">همه کلاس‌ها</option>${classes.map((c) => `<option value="${c.id}">${gradeName(c.grade)} ${esc(c.name)}</option>`).join('')}</select></div>
+        <div class="card-title">ساخت آزمون فصلی رسمی از بانک سؤالات</div>
+        <div class="field"><label>عنوان آزمون</label><input class="input" name="title" id="offTitle" required placeholder="مثلاً: آزمون فصل اول"></div>
+        <div class="field"><label>کتاب درسی</label><select class="input" name="book_id" id="offBook">${books.map((b) => `<option value="${esc(b.id)}" ${b.id === selectedBookId ? 'selected' : ''}>${esc(b.title)} (${fa(b.published_count)} سؤال)</option>`).join('')}</select></div>
+        <div class="field"><label>محدوده آزمون</label>
+          <select class="input" name="scope_type" id="offScope">
+            <option value="chapter" selected>فصل‌به‌فصل (انتخاب یک یا چند فصل)</option>
+            <option value="book">کل کتاب</option>
+          </select>
+        </div>
+        <div id="offChapterBox" class="field"></div>
+        <div class="field"><label>کلاس</label><select class="input" name="class_id" id="offClass" required><option value="">کلاس را انتخاب کنید</option>${classes.map((c) => `<option value="${c.id}">${gradeName(c.grade)} ${esc(c.name)}</option>`).join('')}</select></div>
         <div class="form-grid">
-          <div class="field"><label>تعداد سؤال</label><input class="input" type="number" name="question_count" value="15" min="1" max="50"></div>
-          <div class="field"><label>مدت (دقیقه)</label><input class="input" type="number" name="duration_minutes" value="30" min="5"></div>
+          <div class="field"><label>تعداد سؤال</label><input class="input" type="number" name="question_count" id="offCnt" value="5" min="1" max="50"></div>
+          <div class="field"><label>مدت (دقیقه)</label><input class="input" type="number" name="duration_minutes" value="20" min="5"></div>
           <div class="field"><label>سطح</label><select class="input" name="difficulty_mode"><option value="mixed">ترکیبی</option><option value="easy">آسان</option><option value="medium">متوسط</option><option value="hard">سخت</option></select></div>
           <div class="field"><label>تاریخ پایان (شمسی)</label>${dateField('offEnd', null, { minYear: 1404, maxYear: 1406 })}</div>
         </div>
         <label class="row small" style="gap:6px"><input type="checkbox" name="include_descriptive" checked> شامل سؤالات تشریحی</label>
-        <button class="btn" type="submit">ساخت و انتشار آزمون رسمی</button>
+        <button class="btn" type="submit">ساخت و انتشار آزمون فصلی</button>
       </form>
       <section class="card span2">
         <div class="card-title">آزمون‌های رسمی ساخته‌شده</div>
@@ -544,19 +559,69 @@ async function renderOfficialExams(body) {
           <div class="card flat row between wrap" style="padding:12px;gap:8px">
             <div><b>${esc(e.title)}</b><div class="tiny muted">${esc(e.book_title)} · ${fa(e.question_count)} سؤال · ${fa(e.submitted_count || 0)} شرکت‌کننده</div></div>
             <button class="btn sm soft" data-subs="${e.id}" type="button">تصحیح و کارنامه‌ها</button>
+            ${e.mode === 'official' && e.status !== 'closed' ? `<button class="btn sm ghost" data-close-exam="${e.id}" type="button">پایان آزمون و انتشار پاسخ‌نامه</button>` : ''}
           </div>`).join('') || '<div class="muted small">هنوز آزمون رسمی ساخته نشده است</div>'}</div>
       </section>
     </div>`;
 
+  const paintChapters = async (bookId, defaultChNum = '') => {
+    const chBox = $('#offChapterBox', body);
+    const scope = $('#offScope', body).value;
+    if (scope !== 'chapter' || !bookId) {
+      chBox.innerHTML = '';
+      return;
+    }
+    chBox.innerHTML = '<div class="tiny muted">در حال بارگذاری فصل‌ها…</div>';
+    try {
+      const detail = await api(`/api/qb/books/${encodeURIComponent(bookId)}`);
+      const chapters = detail.chapters || [];
+      const firstNum = defaultChNum || String(chapters[0]?.number || '');
+      chBox.innerHTML = `
+        <label>انتخاب فصل‌ها</label>
+        <div class="stack" style="gap:6px;max-height:180px;overflow:auto;padding:8px;border:1px solid var(--line);border-radius:10px;background:#fafcfb">
+          ${chapters.map((c) => `
+            <label class="row small" style="gap:8px;cursor:pointer">
+              <input type="checkbox" name="chapter_ids" value="${c.id}" ${String(c.number) === String(firstNum) ? 'checked' : ''}>
+              <span>فصل ${fa(c.number)}: ${esc(c.title)} <small class="muted">(${fa(c.q_count ?? 0)} سؤال)</small></span>
+            </label>`).join('') || '<div class="tiny muted">فصلی ثبت نشده است</div>'}
+        </div>`;
+      const selCh = chapters.find((c) => String(c.number) === String(firstNum));
+      if (selCh) {
+        $('#offTitle', body).value = `آزمون فصل ${fa(selCh.number)} (${selCh.title})`;
+      }
+      const bookGrade = Number(detail.grade ?? detail.book?.grade ?? 0);
+      const gradeClasses = classes.filter((c) => Number(c.grade) === bookGrade);
+      const clsSel = $('#offClass', body);
+      if (clsSel) {
+        clsSel.innerHTML = `<option value="">کلاس را انتخاب کنید</option>${(gradeClasses.length ? gradeClasses : classes).map((c) => `<option value="${c.id}">${gradeName(c.grade)} ${esc(c.name)}</option>`).join('')}`;
+        if (gradeClasses.length) clsSel.value = String(gradeClasses[0].id);
+      }
+    } catch {
+      chBox.innerHTML = '<div class="tiny muted">امکان دریافت فصل‌های این کتاب وجود ندارد</div>';
+    }
+  };
+
+  await paintChapters(selectedBookId, preCh);
+  $('#offBook', body).onchange = (e) => paintChapters(e.target.value, '');
+  $('#offScope', body).onchange = () => paintChapters($('#offBook', body).value, '');
+
   $('#offExForm', body).onsubmit = (e) => {
     e.preventDefault();
     const f = e.target;
+    const scope = f.scope_type.value;
+    const chapterIds = [...f.querySelectorAll('input[name="chapter_ids"]:checked')].map((x) => Number(x.value));
+    if (scope === 'chapter' && !chapterIds.length) {
+      toast('حداقل یک فصل را انتخاب کنید', 'error');
+      return;
+    }
     busy(e.submitter, async () => {
       const endD = readDate(body, 'offEnd');
-      await post('/api/qb/exams/build', {
+      const res = await post('/api/qb/exams/build', {
         mode: 'official',
         title: f.title.value.trim(),
         book_id: f.book_id.value,
+        scope_type: scope,
+        chapter_ids: scope === 'chapter' ? chapterIds : undefined,
         class_id: f.class_id.value ? Number(f.class_id.value) : null,
         question_count: Number(f.question_count.value),
         duration_minutes: Number(f.duration_minutes.value),
@@ -564,10 +629,17 @@ async function renderOfficialExams(body) {
         include_descriptive: f.include_descriptive.checked,
         ends_at: endD ? tehranIso(endD, '23:59') : null,
       });
-      toast('آزمون رسمی ساخته و منتشر شد', 'ok');
+      toast(`آزمون فصلی با ${fa(res.question_count || f.question_count.value)} سؤال ساخته و منتشر شد`, 'ok');
       renderOfficialExams(body);
     });
   };
+
+  on(body,'click','[data-close-exam]',async (_e,b)=>{
+    if (!await confirmBox('با پایان آزمون، شروع و ویرایش پاسخ‌ها متوقف و پاسخ‌نامه برای شرکت‌کنندگان منتشر می‌شود. ادامه می‌دهید؟')) return;
+    await post(`/api/qb/exams/${b.dataset.closeExam}/close`,{});
+    toast('آزمون پایان یافت و پاسخ‌نامه منتشر شد','ok');
+    await renderOfficialExams(body);
+  });
 
   on(body, 'click', '[data-subs]', async (e, b) => {
     const subs = await api(`/api/qb/exams/${b.dataset.subs}/submissions`);

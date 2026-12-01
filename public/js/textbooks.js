@@ -20,7 +20,7 @@ export async function textbooksView(el) {
           <p>${fa(book.chapters.length)} فصل · ${fa(book.printed_pages)} صفحهٔ کتاب</p>
           <div class="tb-book-actions">
             <a class="btn sm" href="#/textbooks/${book.id}">ورق‌زن و مطالعه ${icon('chevron-left', { size: 16 })}</a>
-            <a class="btn ghost sm" href="#/exam-center?tab=builder&book=${encodeURIComponent(book.id)}">آزمون فصل‌به‌فصل</a>
+            <a class="btn ghost sm" href="${isTeacher ? `#/question-bank/official?book=${encodeURIComponent(book.id)}` : `#/exam-center?tab=builder&book=${encodeURIComponent(book.id)}`}">آزمون فصل‌به‌فصل</a>
           </div>
         </div>
       </article>
@@ -109,7 +109,7 @@ export async function textbookView(el, { id }) {
         </form>
 
         <div class="tb-actions-stack">
-          <a class="btn" id="tbChapterExam" href="#/exam-center?tab=builder&book=${encodeURIComponent(book.id)}&chapter=1">آزمون این فصل</a>
+          <a class="btn" id="tbChapterExam" href="${['teacher', 'manager', 'admin'].includes(role) ? `#/question-bank/official?book=${encodeURIComponent(book.id)}&chapter=1` : `#/exam-center?tab=builder&book=${encodeURIComponent(book.id)}&chapter=1`}">آزمون این فصل</a>
           <a class="btn soft" id="tbPractice" href="#/textbooks/${book.id}/practice?from=${from}&to=${to}">${role === 'teacher' ? 'برگهٔ تشریحی و سؤال' : 'تست از این صفحات'}</a>
           <a class="btn ghost" href="/api/textbooks/${book.id}/file" download>دریافت PDF کتاب ${icon('download', { size: 16 })}</a>
         </div>
@@ -262,7 +262,9 @@ export async function textbookView(el, { id }) {
     $('#tbChapterBanner', el).innerHTML = ch
       ? `<span>فصل ${fa(ch.number)}: <strong>${esc(ch.title)}</strong></span><span class="tb-muted">صفحه ${fa(current)} ${savedNotePages.has(current) ? '· دارای یادداشت' : ''}</span>`
       : '';
-    $('#tbChapterExam', el).href = `#/exam-center?tab=builder&book=${encodeURIComponent(book.id)}&chapter=${ch ? ch.number : 1}`;
+    $('#tbChapterExam', el).href = ['teacher', 'manager', 'admin'].includes(role)
+      ? `#/question-bank/official?book=${encodeURIComponent(book.id)}&chapter=${ch ? ch.number : 1}`
+      : `#/exam-center?tab=builder&book=${encodeURIComponent(book.id)}&chapter=${ch ? ch.number : 1}`;
     $('#tbPractice', el).href = `#/textbooks/${book.id}/practice?from=${from}&to=${to}`;
     $('#tbPageInput', el).value = String(current);
     $('#tbNum1', el).textContent = `صفحهٔ ${fa(current)}`;
