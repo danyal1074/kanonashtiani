@@ -10,6 +10,7 @@ import { importStudents } from '../importer.js';
 import { syncStudentsLater, removeStudentsLater, classroomEnabled, pendingRemovals, fullSync, ClassroomError } from '../classroom.js';
 import { sendSms, smsProvider } from '../sms.js';
 import { extractScheduleFromImage } from '../schedule-ocr.js';
+import { counselorScope, validateCounselorClasses, saveCounselorClasses, validateCounselorGrades } from '../counselor-access.js';
 import { setSession } from './common.js';
 import { parseQuestions, examWithResults, performanceList, studentDetail } from './teacher.js';
 import { buildXlsx } from '../qb-xlsx.js';
@@ -339,15 +340,23 @@ export default function register(r) {
        WHERE ${where.join(' AND ')} ORDER BY s.grade, u.full_name`,
       ...p
     );
-    const filtered = pay ? rows.filter((x) => feeStatus(x.id).state === pay) : rows;
-    const payFa = { paid: 'پرداخت‌شده', pending: 'در انتظار تأیید', unpaid: 'پرداخت‌نشده', locked: 'قفل‌شده' };
+    const filtered = pay ? rows.filter((x) => {
+      const fs = feeStatus(x.id);
+      if (pay === 'locked') return !!fs.locked;
+      if (pay === 'prev_unpaid') return !!fs.prev_unpaid;
+      return fs.status === pay;
+    }) : rows;
+    const payFa = { paid: 'پرداخت‌شده', pending: 'در انتظار تأیید', unpaid: 'پرداخت‌نشده', rejected: 'ردشده', free: 'معاف' };
     const sheet = [
       ['نام و نام خانوادگی', 'کد ملی', 'جنسیت', 'پایه', 'کلاس', 'مدرسه', 'موبایل والدین', 'وضعیت شهریه', 'تاریخ تولد', 'نشانی'],
-      ...filtered.map((x) => [
-        x.full_name, x.national_code || '', x.gender === 'f' ? 'دختر' : 'پسر',
-        x.grade, x.class_name || '', x.school || '', x.parent_phone || '',
-        payFa[feeStatus(x.id).state] || 'نامشخص', x.birth_date || '', x.address || '',
-      ]),
+      ...filtered.map((x) => {
+        const fs = feeStatus(x.id);
+        return [
+          x.full_name, x.national_code || '', x.gender === 'f' ? 'دختر' : 'پسر',
+          x.grade, x.class_name || '', x.school || '', x.parent_phone || '',
+          fs.locked ? 'قفل‌شده' : (payFa[fs.status] || 'نامشخص'), x.birth_date || '', x.address || '',
+        ];
+      }),
     ];
     const buf = buildXlsx(sheet);
     ctx.handled = true;
@@ -539,9 +548,11 @@ export default function register(r) {
     if (!b.password || String(b.password).length < 6) fail(400, 'رمز عبور حداقل ۶ کاراکتر');
     if (get(`SELECT 1 FROM users WHERE role='teacher' AND username=?`, username)) fail(400, 'این نام کاربری تکراری است');
     const isCounselor = b.is_counselor ? 1 : 0;
-    const cGrades = JSON.stringify(Array.isArray(b.counselor_grades) ? b.counselor_grades.map(Number).filter((g) => g >= 4 && g <= 9) : []);
+    const cGrades = JSON.stringify(validateCounselorGrades(b.counselor_grades ?? []));
+    const counselorClasses = validateCounselorClasses(ctx.user.center_id,b.counselor_class_ids);
     tx(() => {
       const res = run(`INSERT INTO users (center_id, role, username, mobile, pass_hash, full_name, is_counselor, counselor_grades_json) VALUES (?,?,?,?,?,?,?,?)`, ctx.user.center_id, 'teacher', username, clampStr(b.mobile, 11) || null, hashPassword(b.password), full_name, isCounselor, cGrades);
+      saveCounselorClasses(Number(res.lastInsertRowid),counselorClasses);
       for (const a of b.assign || []) { ownClass(ctx, a.class_id); run('INSERT OR IGNORE INTO teacher_classes VALUES (?,?,?)', Number(res.lastInsertRowid), Number(a.class_id), clampStr(a.subject, 40)); }
     });
     return { ok: true };
@@ -549,11 +560,14 @@ export default function register(r) {
   r.put('/api/manager/teachers/:id', M, (ctx) => {
     const t = get(`SELECT id FROM users WHERE id=? AND center_id=? AND role='teacher'`, Number(ctx.params.id), ctx.user.center_id);
     if (!t) fail(404, 'معلم یافت نشد');
+    const counselorClasses = validateCounselorClasses(ctx.user.center_id,ctx.body.counselor_class_ids);
+    const counselorGrades = ctx.body.counselor_grades === undefined ? undefined : validateCounselorGrades(ctx.body.counselor_grades);
     tx(() => {
       if (ctx.body.full_name) run('UPDATE users SET full_name=? WHERE id=?', clampStr(ctx.body.full_name, 80), t.id);
       if (ctx.body.active !== undefined) run('UPDATE users SET active=? WHERE id=?', ctx.body.active ? 1 : 0, t.id);
       if (ctx.body.is_counselor !== undefined) run('UPDATE users SET is_counselor=? WHERE id=?', ctx.body.is_counselor ? 1 : 0, t.id);
-      if (Array.isArray(ctx.body.counselor_grades)) run('UPDATE users SET counselor_grades_json=? WHERE id=?', JSON.stringify(ctx.body.counselor_grades.map(Number).filter((g) => g >= 4 && g <= 9)), t.id);
+      if (counselorGrades !== undefined) run('UPDATE users SET counselor_grades_json=? WHERE id=?', JSON.stringify(counselorGrades), t.id);
+      saveCounselorClasses(t.id,counselorClasses);
       if (ctx.body.password) { if (String(ctx.body.password).length < 6) fail(400, 'رمز عبور حداقل ۶ کاراکتر'); run('UPDATE users SET pass_hash=? WHERE id=?', hashPassword(ctx.body.password), t.id); }
       if (Array.isArray(ctx.body.assign)) {
         run('DELETE FROM teacher_classes WHERE teacher_id=?', t.id);
@@ -566,6 +580,7 @@ export default function register(r) {
     const t = get(`SELECT id, full_name, username, mobile, active, is_counselor, counselor_grades_json FROM users WHERE id=? AND center_id=? AND role='teacher'`, Number(ctx.params.id), ctx.user.center_id);
     if (!t) fail(404, 'معلم یافت نشد');
     t.assign = all('SELECT class_id, subject FROM teacher_classes WHERE teacher_id=?', t.id);
+    t.counselor_class_ids = counselorScope(t).classes;
     try { t.counselor_grades = JSON.parse(t.counselor_grades_json || '[]'); } catch { t.counselor_grades = []; }
     return t;
   });
@@ -1369,53 +1384,7 @@ export default function register(r) {
   r.post('/api/manager/barpa-exams/upload', { roles: ['manager', 'admin'] }, handleBarpaUpload);
 
   // ---------- خروجی اکسل دانش‌آموزان (با اعمال تمام فیلترها) ----------
-  r.get('/api/manager/students/export.xlsx', M, (ctx) => {
-    const q = clampStr(ctx.query.q, 60);
-    const grade = Number(ctx.query.grade) || 0;
-    const cls = Number(ctx.query.class_id) || 0;
-    const pay = ctx.query.pay || '';
-    const gender = ctx.query.gender || '';
-    const school = clampStr(ctx.query.school, 80);
-    const where = ['u.center_id=?', "u.role='student'", 'u.active=1'];
-    const p = [ctx.user.center_id];
-    if (grade) { where.push('s.grade=?'); p.push(grade); }
-    if (cls) { where.push('s.class_id=?'); p.push(cls); }
-    if (gender) { where.push('u.gender=?'); p.push(gender); }
-    if (school) { where.push('s.school=?'); p.push(school); }
-    if (q) { where.push('(u.full_name LIKE ? OR u.national_code LIKE ? OR s.parent_phone LIKE ?)'); p.push(`%${q}%`, `%${q}%`, `%${q}%`); }
 
-    const rows = all(
-      `SELECT u.id, u.full_name, u.national_code, u.gender, s.grade, c.name class_name, s.school, s.parent_phone, s.birth_date, s.address
-       FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id
-       WHERE ${where.join(' AND ')} ORDER BY s.grade, u.full_name`,
-      ...p
-    );
-    const filtered = pay ? rows.filter((x) => {
-      const fs = feeStatus(x.id);
-      if (pay === 'locked') return !!fs.locked;
-      if (pay === 'prev_unpaid') return !!fs.prev_unpaid;
-      return fs.status === pay;
-    }) : rows;
-    const payFa = { paid: 'پرداخت‌شده', pending: 'در انتظار تأیید', unpaid: 'پرداخت‌نشده', rejected: 'ردشده', free: 'معاف' };
-    const sheet = [
-      ['نام و نام خانوادگی', 'کد ملی', 'جنسیت', 'پایه', 'کلاس', 'مدرسه', 'موبایل والدین', 'وضعیت شهریه', 'تاریخ تولد', 'نشانی'],
-      ...filtered.map((x) => {
-        const fs = feeStatus(x.id);
-        return [
-          x.full_name, x.national_code || '', x.gender === 'f' ? 'دختر' : 'پسر',
-          x.grade, x.class_name || '', x.school || '', x.parent_phone || '',
-          fs.locked ? 'قفل‌شده' : (payFa[fs.status] || 'نامشخص'), x.birth_date || '', x.address || '',
-        ];
-      }),
-    ];
-    const buf = buildXlsx(sheet);
-    ctx.handled = true;
-    ctx.res.writeHead(200, {
-      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'Content-Disposition': 'attachment; filename="students-export.xlsx"',
-    });
-    ctx.res.end(buf);
-  });
 
   // ---------- مدیریت رکوردهای تطبیق‌نشده آزمون برپا ----------
   r.get('/api/manager/barpa-exams/unmatched', M, (ctx) => {
@@ -1523,56 +1492,10 @@ export default function register(r) {
     return { ok: true };
   });
 
-  r.post('/api/manager/barpa-exams/upload', { roles: ['manager', 'admin'] }, handleBarpaUpload);
+
 
   // ---------- خروجی اکسل دانش‌آموزان (با اعمال تمام فیلترها) ----------
-  r.get('/api/manager/students/export.xlsx', M, (ctx) => {
-    const q = clampStr(ctx.query.q, 60);
-    const grade = Number(ctx.query.grade) || 0;
-    const cls = Number(ctx.query.class_id) || 0;
-    const pay = ctx.query.pay || '';
-    const gender = ctx.query.gender || '';
-    const school = clampStr(ctx.query.school, 80);
-    const where = ['u.center_id=?', "u.role='student'", 'u.active=1'];
-    const p = [ctx.user.center_id];
-    if (grade) { where.push('s.grade=?'); p.push(grade); }
-    if (cls) { where.push('s.class_id=?'); p.push(cls); }
-    if (gender) { where.push('u.gender=?'); p.push(gender); }
-    if (school) { where.push('s.school=?'); p.push(school); }
-    if (q) { where.push('(u.full_name LIKE ? OR u.national_code LIKE ? OR s.parent_phone LIKE ?)'); p.push(`%${q}%`, `%${q}%`, `%${q}%`); }
 
-    const rows = all(
-      `SELECT u.id, u.full_name, u.national_code, u.gender, s.grade, c.name class_name, s.school, s.parent_phone, s.birth_date, s.address
-       FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id
-       WHERE ${where.join(' AND ')} ORDER BY s.grade, u.full_name`,
-      ...p
-    );
-    const filtered = pay ? rows.filter((x) => {
-      const fs = feeStatus(x.id);
-      if (pay === 'locked') return !!fs.locked;
-      if (pay === 'prev_unpaid') return !!fs.prev_unpaid;
-      return fs.status === pay;
-    }) : rows;
-    const payFa = { paid: 'پرداخت‌شده', pending: 'در انتظار تأیید', unpaid: 'پرداخت‌نشده', rejected: 'ردشده', free: 'معاف' };
-    const sheet = [
-      ['نام و نام خانوادگی', 'کد ملی', 'جنسیت', 'پایه', 'کلاس', 'مدرسه', 'موبایل والدین', 'وضعیت شهریه', 'تاریخ تولد', 'نشانی'],
-      ...filtered.map((x) => {
-        const fs = feeStatus(x.id);
-        return [
-          x.full_name, x.national_code || '', x.gender === 'f' ? 'دختر' : 'پسر',
-          x.grade, x.class_name || '', x.school || '', x.parent_phone || '',
-          fs.locked ? 'قفل‌شده' : (payFa[fs.status] || 'نامشخص'), x.birth_date || '', x.address || '',
-        ];
-      }),
-    ];
-    const buf = buildXlsx(sheet);
-    ctx.handled = true;
-    ctx.res.writeHead(200, {
-      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'Content-Disposition': 'attachment; filename="students-export.xlsx"',
-    });
-    ctx.res.end(buf);
-  });
 
   // ---------- مصوبات جلسات کانون ----------
   r.get('/api/manager/meetings', M, (ctx) => {

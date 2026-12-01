@@ -28,6 +28,7 @@ const root = () => {
 const bookDir = (bookId) => {
   const r = root();
   const direct = path.join(r, bookId);
+  if (process.env.ROSHD_TEXTBOOKS_DIR) return direct;
   if (fs.existsSync(direct)) return direct;
   const repoFallback = path.join(ROOT, 'data', 'textbooks', 'library', bookId);
   if (fs.existsSync(repoFallback)) return repoFallback;
@@ -66,7 +67,7 @@ export default function register(r) {
   const roles = { roles: ['teacher', 'student', 'manager', 'admin'] };
 
   r.get('/api/textbooks', roles, (ctx) => ({
-    demo: true,
+    demo: process.env.ROSHD_DEMO === '1',
     generation_enabled: aiStatus().enabled,
     ai: aiStatus(),
     books: availableTextbooks(ctx.user),
@@ -134,10 +135,16 @@ export default function register(r) {
     const book = bookFor(ctx);
     const n = Number(ctx.params.page);
     if (!Number.isInteger(n) || n < 1 || n > book.printed_pages) fail(400, 'شمارهٔ صفحه نامعتبر است');
-    const noteText = String(ctx.body?.note_text ?? '').slice(0, 8000);
+    const noteText = String(ctx.body?.note_text ?? '');
+    if (noteText.length>8000) fail(400,'متن یادداشت حداکثر ۸۰۰۰ نویسه است');
     const drawingJson = typeof ctx.body?.drawing_json === 'string'
-      ? ctx.body.drawing_json.slice(0, 250000)
-      : JSON.stringify(ctx.body?.drawing_json || '');
+      ? ctx.body.drawing_json
+      : JSON.stringify(ctx.body?.drawing_json || []);
+    if (Buffer.byteLength(drawingJson)>250000) fail(400,'حجم نقاشی بیش از حد مجاز است؛ یادداشت قبلی محفوظ است');
+    if (drawingJson) {
+      let drawing;try{drawing=JSON.parse(drawingJson);}catch{fail(400,'دادهٔ نقاشی معتبر نیست');}
+      if (!Array.isArray(drawing) || drawing.length>1000) fail(400,'دادهٔ نقاشی باید فهرست خط‌ها باشد');
+    }
     run(
       `INSERT INTO textbook_notes (user_id, book_id, page, note_text, drawing_json, updated_at)
        VALUES (?, ?, ?, ?, ?, datetime('now'))

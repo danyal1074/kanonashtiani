@@ -1,7 +1,9 @@
 // پنل مدیر سامانه (پشتیبانی): کانون‌ها، کاربران، مشاهده به‌جای کاربر، پشتیبان‌گیری و بازیابی
 import fs from 'node:fs';
 import path from 'node:path';
-import { all, get, run, tx, db, DB_PATH, DATA_DIR, closeDb, openDb } from '../db.js';
+import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { all, get, run, tx, db, DB_PATH, DATA_DIR, closeDb, openDb, migrate, migrations } from '../db.js';
 import { fail, hashPassword, clampStr, toEnDigits, normalizeIranianMobile } from '../util.js';
 import { setSession } from './common.js';
 import { makeBackup, pruneBackups, BACKUP_DIR } from '../backup.js';
@@ -144,11 +146,41 @@ export default function register(r) {
       buf = Buffer.from(String(ctx.body.file.data).split(',').pop(), 'base64');
     } else fail(400, 'فایل پشتیبان را انتخاب کنید');
     if (buf.subarray(0, 15).toString() !== 'SQLite format 3') fail(400, 'فایل انتخابی پایگاه داده معتبر نیست');
-    makeBackup('safety'); // پشتیبان ایمنی قبل از بازیابی
-    closeDb();
-    for (const ext of ['-wal', '-shm']) if (fs.existsSync(DB_PATH + ext)) fs.rmSync(DB_PATH + ext);
-    fs.writeFileSync(DB_PATH, buf);
-    openDb();
+    // Fully validate/migrate a candidate while the live connection stays open.
+    const candidate = path.join(DATA_DIR, `.restore-${crypto.randomUUID()}.db`);
+    let probe;
+    try {
+      fs.writeFileSync(candidate,buf,{mode:0o600});
+      probe = new DatabaseSync(candidate);
+      if (probe.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw Error('integrity');
+      const version = probe.prepare('PRAGMA user_version').get().user_version;
+      if (version > migrations.length) throw Error('newer schema');
+      // A generic SQLite file is not a Roshd backup.
+      probe.prepare('SELECT id,role,pass_hash FROM users LIMIT 1').all();
+      probe.prepare('SELECT user_id,grade,class_id FROM students LIMIT 1').all();
+      probe.prepare('SELECT id,name FROM centers LIMIT 1').all();
+      probe.exec('PRAGMA foreign_keys=ON');
+      migrate(probe);
+      if (probe.prepare('PRAGMA foreign_key_check').all().length) throw Error('foreign keys');
+      probe.close(); probe=null;
+    } catch {
+      if (probe) try { probe.close(); } catch {}
+      for (const ext of ['', '-wal','-shm']) fs.rmSync(candidate+ext,{force:true});
+      fail(400,'پشتیبان ناسالم، ناسازگار یا متعلق به سامانهٔ دیگری است؛ اطلاعات فعلی تغییر نکرد');
+    }
+    try {
+      const safety = makeBackup('safety');
+      closeDb();
+      try {
+        fs.copyFileSync(candidate,DB_PATH);
+        openDb();
+      } catch (error) {
+        try { closeDb(); } catch {}
+        fs.copyFileSync(safety.file,DB_PATH);
+        openDb();
+        throw error;
+      }
+    } finally { for (const ext of ['', '-wal','-shm']) fs.rmSync(candidate+ext,{force:true}); }
     return { ok: true };
   });
 }

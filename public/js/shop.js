@@ -15,10 +15,13 @@ export function addToCart(slug, id) {
 }
 const KIND = { video: ' دوره ویدیویی', booklet: ' جزوه تخصصی' };
 
-export function productCard(p) {
+export function productCard(p, { publicLink = false } = {}) {
+  const title = publicLink
+    ? `<a class="pt" href="#/p/${p.id}">${esc(p.title)}</a>`
+    : `<button type="button" class="pt product-title" data-product-detail>${esc(p.title)}</button>`;
   return `<article class="product" data-pid="${p.id}"><div class="cover" style="background:linear-gradient(135deg,${esc(p.color || '#0B5F66')}33,${esc(p.color || '#0B5F66')}11)">${icon(p.kind === 'video' ? 'video' : 'book', { size: 44 })}${p.discount_percent ? `<span class="off">${fa(p.discount_percent)}٪ تخفیف</span>` : ''}</div>
-    <div class="pb"><span class="badge gray" style="align-self:flex-start">${KIND[p.kind] || p.kind}${p.grade ? ` • ${esc(p.grade)}` : ''}</span><div class="pt">${esc(p.title)}</div><div class="small muted" style="flex:1">${esc(p.description || '')}</div>
-    <div class="row between"><div class="price"><span class="now">${money(unit(p))}</span>${p.discount_percent ? `<span class="was">${money(p.price)}</span>` : ''}</div><button class="btn sm" data-add="${p.id}" aria-label="افزودن به سبد">${icon('bag', { size: 16 })} افزودن</button></div></div></article>`;
+    <div class="pb"><span class="badge gray" style="align-self:flex-start">${KIND[p.kind] || p.kind}${p.grade ? ` • ${esc(p.grade)}` : ''}</span>${title}<div class="small muted" style="flex:1">${esc(p.description || '')}</div>
+    <div class="row between"><div class="price"><span class="now">${money(unit(p))}</span>${p.discount_percent ? `<span class="was">${money(p.price)}</span>` : ''}</div><button class="btn sm" data-add="${p.id}" aria-label="افزودن ${esc(p.title)} به سبد">${icon('bag', { size: 16 })} افزودن</button></div></div></article>`;
 }
 
 function cartHtml(slug, products, quote) {
@@ -126,12 +129,12 @@ async function landing(root, { slug }) {
         <div class="row" style="gap:10px"><div class="glass center"><div class="big-num">${fa(d.stats.students)}</div><div class="small">دانش‌آموز</div></div><div class="glass center"><div class="big-num">${fa(d.stats.teachers)}</div><div class="small">معلم</div></div></div></div></section>
       <div class="grid c3" style="margin-bottom:24px"><div class="card span2"><div class="card-title"><span class="ib">${icon('building', { size: 18 })}</span>درباره کانون</div><p style="margin:0;white-space:pre-line">${esc(c.about || '')}</p></div>
         <div class="card tint-violet"><div class="card-title"><span class="ib">${icon('sparkles', { size: 18 })}</span>در پلتفرم رشد</div><div class="stack small" style="gap:8px"><div>${icon('timer', { size: 16 })} برنامه مطالعه پومودورو و رقابت هفتگی</div><div>${icon('file-check', { size: 16 })} آزمون آنلاین با کارنامه فوری</div><div>${icon('sparkles', { size: 16 })} مسیر یادگیری هوشمند شخصی</div><div>${icon('users', { size: 16 })} گزارش لحظه‌ای برای والدین</div></div></div></div>
-      <h2 style="font-size:22px;margin-bottom:14px">${icon('bag', { size: 16 })} فروشگاه کانون</h2><div class="products">${d.products.map(productCard).join('')}</div></main>
+      <h2 style="font-size:22px;margin-bottom:14px">${icon('bag', { size: 16 })} فروشگاه کانون</h2><div class="products">${d.products.map(p => productCard(p, { publicLink: true })).join('')}</div></main>
       <a class="btn lg cart-fab" href="#/cart/${esc(c.slug)}">${icon('bag', { size: 16 })} سبد خرید<span class="cnt" ${getCart(c.slug).length ? '' : 'hidden'}>${fa(getCart(c.slug).reduce((a, i) => a + i.qty, 0))}</span></a>`;
   };
   render();
   on(root, 'click', '[data-add]', (e, b) => { e.stopPropagation(); addToCart(c.slug, Number(b.dataset.add)); render(); });
-  on(root, 'click', '.product', (e, card) => { if (!e.target.closest('[data-add]')) location.hash = `#/p/${card.dataset.pid}`; });
+  on(root, 'click', '.product', (e, card) => { if (!e.target.closest('a, button')) location.hash = `#/p/${card.dataset.pid}`; });
 }
 
 async function productPage(root, { id }) {
@@ -147,11 +150,11 @@ async function productPage(root, { id }) {
         <h1 style="font-size:26px;font-weight:900;margin:12px 0">${esc(p.title)}</h1><p class="muted">${esc(p.description || '')}</p><p style="white-space:pre-line">${esc(p.details || '')}</p>
         <div class="price" style="margin:16px 0"><span class="now" style="font-size:26px">${money(unit(p))}</span>${p.discount_percent ? `<span class="was" style="font-size:16px">${money(p.price)}</span>` : ''}</div>
         <div class="row wrap"><button class="btn lg" data-add="${p.id}">${icon('bag', { size: 16 })} افزودن به سبد خرید</button><a class="btn lg ghost" href="#/cart/${esc(c.slug)}">مشاهده سبد</a></div></div></div>
-      ${p.related.length ? `<h3 style="margin:26px 0 12px">محصولات مرتبط</h3><div class="products">${p.related.map(productCard).join('')}</div>` : ''}</main>`;
+      ${p.related.length ? `<h3 style="margin:26px 0 12px">محصولات مرتبط</h3><div class="products">${p.related.map(p => productCard(p, { publicLink: true })).join('')}</div>` : ''}</main>`;
   };
   render();
   on(root, 'click', '[data-add]', (e, b) => { e.stopPropagation(); addToCart(c.slug, Number(b.dataset.add)); render(); });
-  on(root, 'click', '.product', (e, card) => { if (!e.target.closest('[data-add]')) location.hash = `#/p/${card.dataset.pid}`; });
+  on(root, 'click', '.product', (e, card) => { if (!e.target.closest('a, button')) location.hash = `#/p/${card.dataset.pid}`; });
 }
 
 async function cartPage(root, { slug }) {

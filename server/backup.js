@@ -1,6 +1,7 @@
 // پشتیبان‌گیری خودکار و دستی از پایگاه داده (VACUUM INTO: نسخه سازگار حتی در زمان کار سرور)
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { db, DATA_DIR } from './db.js';
 import { ymd, hm } from './util.js';
 
@@ -10,7 +11,7 @@ const HOUR = Number(process.env.ROSHD_BACKUP_HOUR ?? 3);
 
 export function makeBackup(prefix = 'roshd') {
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
-  const name = `${prefix}-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.db`;
+  const name = `${prefix}-${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomBytes(4).toString('hex')}.db`;
   const file = path.join(BACKUP_DIR, name);
   db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
   return { name, file };

@@ -82,7 +82,11 @@ export function readBody(req, limit = 12 * 1024 * 1024) {
       if (done) return;
       done = true;
       if (!chunks.length) return resolve({});
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'), digitsReviver)); } catch { reject(new HttpError(400, 'بدنه درخواست نامعتبر است')); }
+      try {
+        const value=JSON.parse(Buffer.concat(chunks).toString('utf8'), digitsReviver);
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected an object');
+        resolve(value);
+      } catch { reject(new HttpError(400, 'بدنه درخواست باید یک شیء JSON معتبر باشد')); }
     });
     req.on('error', (e) => { if (!done) { done = true; reject(e); } });
     req.on('aborted', () => { if (!done) { done = true; reject(new HttpError(400, 'ارتباط قطع شد')); } });

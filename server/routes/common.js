@@ -8,6 +8,8 @@ import { all, get, run, tx, ROOT, DATA_DIR } from '../db.js';
 import { COOKIE, isHttps, serveFile, parseCookies } from '../http.js';
 import { fail, hashPasswordAsync, verifyPasswordAsync, needsRehash, signToken, readToken, ymd, jMonthOf, toEnDigits, clampStr, normalizeIranianMobile, normalizeNationalCode, randomCode, saveUpload } from '../util.js';
 import { feeStatus, announcementsFor, contactsOf, levelOf, totalPoints } from '../logic.js';
+import { counselorCanSee, counselorScope } from '../counselor-access.js';
+import { canReadStudentReport } from '../record-access.js';
 
 // محدودیت تلاش ناموفق ورود: هر (آی‌پی، شناسه) ۸ بار در ۱۰ دقیقه؛ و سقف کلی هر آی‌پی (مدرسه‌ای با ده‌ها دانش‌آموز پشت یک آی‌پی)
 const attempts = new Map();
@@ -118,6 +120,7 @@ export default function register(r) {
     }
     out.is_counselor = Boolean(u.is_counselor);
     try { out.counselor_grades = JSON.parse(u.counselor_grades_json || '[]'); } catch { out.counselor_grades = []; }
+    if (u.role === 'counselor' || u.is_counselor) out.counselor_class_ids = counselorScope(u).classes;
     return out;
   });
 
@@ -312,13 +315,15 @@ export default function register(r) {
 
   // ---------- مشاور تحصیلی کانون (Option 3) ----------
   r.get('/api/counselor', { allowLocked: true }, (ctx) => {
-    const c = get(`SELECT id, full_name, role FROM users WHERE center_id=? AND role IN ('counselor','manager') AND active=1 ORDER BY CASE role WHEN 'counselor' THEN 0 ELSE 1 END, id ASC LIMIT 1`, ctx.user.center_id);
+    const candidates = all(`SELECT id, full_name, role,center_id,is_counselor,counselor_grades_json FROM users WHERE center_id=? AND (role IN ('counselor','manager') OR (role='teacher' AND is_counselor=1)) AND active=1 ORDER BY CASE role WHEN 'counselor' THEN 0 WHEN 'teacher' THEN 1 ELSE 2 END,id`,ctx.user.center_id);
+    const student = ctx.user.role === 'student' ? get('SELECT s.*,u.center_id FROM students s JOIN users u ON u.id=s.user_id WHERE s.user_id=?',ctx.user.id) : null;
+    const c = candidates.find(c => c.role === 'manager' || !student || counselorCanSee(c,student));
     if (!c) return { id: null };
     return {
       id: c.id,
       full_name: c.full_name,
       role: 'counselor',
-      can_request_session: c.role === 'counselor',
+      can_request_session: c.role === 'counselor' || c.is_counselor === 1,
       title: 'مشاور ارشد تحصیلی و استعدادپروری',
       bio: 'پاسخگوی سوالات آموزشی، تحلیل آزمون‌های برپا، هدایت تحصیلی و حل چالش‌های یادگیری شما',
       center_id: ctx.user.center_id
@@ -347,7 +352,7 @@ export default function register(r) {
       // teacher and manager: only their center
       rows = all(`SELECT r.id, r.center_id, r.exam_id, r.exam_title, r.grade, r.student_id, r.candidate_code, u.full_name student_name, r.school_name, r.total_attendees, r.overall_traz, r.overall_rank_all, r.overall_rank_center, r.overall_percentage, r.overall_correct, r.overall_wrong, r.overall_unanswered, r.total_questions, r.subjects_json, r.categories_json, r.created_at, u.mobile FROM comprehensive_exam_reports r JOIN users u ON u.id=r.student_id WHERE r.center_id=? ORDER BY r.overall_traz DESC`, ctx.user.center_id);
     }
-    return rows.map((r) => ({
+    return rows.filter(r=>canReadStudentReport(ctx.user,r.student_id)).map((r) => ({
       ...r,
       subjects: JSON.parse(r.subjects_json || '[]'),
       categories: JSON.parse(r.categories_json || '[]')
@@ -357,6 +362,7 @@ export default function register(r) {
   r.get('/api/barpa-exams/reports/:id', { allowLocked: true }, (ctx) => {
     const row = get('SELECT * FROM comprehensive_exam_reports WHERE id=?', Number(ctx.params.id));
     if (!row) fail(404, 'کارنامه آزمون جامع یافت نشد');
+    if (!canReadStudentReport(ctx.user,row.student_id)) fail(403, 'دسترسی غیرمجاز به این کارنامه');
     if (ctx.user.role === 'student' && row.student_id !== ctx.user.id) {
       fail(403, 'دسترسی غیرمجاز به این کارنامه');
     }

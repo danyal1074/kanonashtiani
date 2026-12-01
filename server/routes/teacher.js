@@ -495,18 +495,25 @@ export default function register(r) {
     if (!title) fail(400, 'عنوان را وارد کنید');
     const kind = ['video', 'pdf', 'file'].includes(ctx.query.kind) ? ctx.query.kind : 'file';
     const rawName = String(ctx.query.filename || ctx.req.headers['x-file-name'] || 'file.bin');
-    let ext = path.extname(decodeURIComponent(rawName)).toLowerCase();
+    let decodedName;
+    try { decodedName=decodeURIComponent(rawName); } catch { fail(400,'نام فایل معتبر نیست'); }
+    const ext = path.extname(decodedName).toLowerCase();
     if (!ALLOWED_MAT_EXT.has(ext)) fail(400, 'پسوند فایل مجاز نیست');
     fs.mkdirSync(UPLOAD_DIR, { recursive: true });
     const outName = `${Date.now()}_${crypto.randomBytes(6).toString('hex')}${ext}`;
     const outPath = path.join(UPLOAD_DIR, outName);
     let bytes = 0;
+    const maxBytes = 200 * 1024 * 1024;
+    if (Number(ctx.req.headers['content-length'] || 0) > maxBytes) { ctx.req.resume(); fail(413,'حجم فایل حداکثر ۲۰۰ مگابایت است'); }
     await new Promise((resolve, reject) => {
       const ws = fs.createWriteStream(outPath);
-      ctx.req.on('data', (chunk) => { bytes += chunk.length; });
-      ctx.req.on('error', (err) => { ws.destroy(); try { fs.unlinkSync(outPath); } catch {} reject(err); });
-      ws.on('error', (err) => { try { fs.unlinkSync(outPath); } catch {} reject(err); });
-      ws.on('finish', resolve);
+      let settled=false;
+      const abort=err=>{if(settled)return;settled=true;ctx.req.unpipe(ws);ws.destroy();ctx.req.resume();ws.once('close',()=>{try{fs.unlinkSync(outPath);}catch{}});reject(err);};
+      ctx.req.on('data', (chunk) => { bytes += chunk.length;if(bytes>maxBytes){try{fail(413,'حجم فایل حداکثر ۲۰۰ مگابایت است');}catch(err){abort(err);}} });
+      ctx.req.on('error', abort);
+      ctx.req.on('aborted',()=>{try{fail(400,'بارگذاری فایل قطع شد');}catch(err){abort(err);}});
+      ws.on('error', abort);
+      ws.on('finish',()=>{if(settled)return;settled=true;resolve();});
       ctx.req.pipe(ws);
     });
     if (!bytes) { try { fs.unlinkSync(outPath); } catch {} fail(400, 'فایل خالی است'); }

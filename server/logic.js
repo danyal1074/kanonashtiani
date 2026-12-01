@@ -1,6 +1,7 @@
 // منطق دامنه: امتیاز، سطح، رتبه، قفل پنل، اطلاعیه‌ها، مسیر یادگیری، جریمه‌های خودکار
 import { all, get, run, tx } from './db.js';
 import { ymd, addDays, weekStart, faWeekday, nowIso, jMonthOf, JMONTHS, j2g } from './util.js';
+import { counselorCanSee } from './counselor-access.js';
 
 export const LEVELS = [
   { min: 0, name: 'جوانه', icon: '🌱' },
@@ -266,7 +267,7 @@ export function ensureLearningPath(sid) {
 }
 
 // ---------- پیام‌رسان: مخاطبان مجاز (بدون نمایش شماره تلفن) ----------
-export function contactsOf(user) {
+function rawContactsOf(user) {
   const counselors = all(`SELECT id, full_name name, 'counselor' role, 'مشاور تحصیلی' sub FROM users WHERE center_id=? AND role='counselor' AND active=1 AND id<>? ORDER BY full_name`, user.center_id, user.id);
   if (user.role === 'counselor') return all(`SELECT u.id,u.full_name name,u.role,s.avatar,CASE u.role WHEN 'student' THEN 'دانش‌آموز' WHEN 'teacher' THEN 'دبیر' WHEN 'manager' THEN 'مدیر کانون' WHEN 'counselor' THEN 'مشاور تحصیلی' ELSE 'ولی دانش‌آموز' END sub FROM users u LEFT JOIN students s ON s.user_id=u.id WHERE u.center_id=? AND u.active=1 AND u.id<>? AND u.role IN ('student','teacher','manager','parent','counselor') ORDER BY u.full_name`, user.center_id, user.id);
   if (user.role === 'student') {
@@ -308,6 +309,22 @@ export function contactsOf(user) {
     return [...counselors, ...teachers, ...messagedUsers];
   }
   return [];
+}
+
+export function contactsOf(user) {
+  let contacts=rawContactsOf(user);
+  if (user.role === 'teacher') {
+    // Scheduling a teacher is also an assignment; the messenger must agree with attendance.
+    const candidates=all(`SELECT u.id,u.full_name name,u.role,u.center_id,s.grade,s.class_id,s.avatar,'دانش‌آموز' sub FROM users u JOIN students s ON s.user_id=u.id WHERE u.center_id=? AND u.active=1`,user.center_id);
+    contacts.push(...candidates.filter(s=>get('SELECT 1 FROM schedule WHERE teacher_id=? AND class_id=?',user.id,s.class_id) || counselorCanSee(user,s)));
+  }
+  if (user.role === 'counselor') contacts=contacts.filter(c=>c.role!=='student'||counselorCanSee(user,get('SELECT s.grade,s.class_id,u.center_id FROM students s JOIN users u ON u.id=s.user_id WHERE s.user_id=?',c.id)));
+  if (user.role === 'student') {
+    const student=get('SELECT s.*,u.center_id FROM students s JOIN users u ON u.id=s.user_id WHERE s.user_id=?',user.id);
+    contacts=contacts.filter(c=>c.role!=='counselor'||counselorCanSee(get('SELECT * FROM users WHERE id=?',c.id),student));
+    contacts.push(...all(`SELECT DISTINCT u.id,u.full_name name,'teacher' role,'دبیر' sub FROM schedule sc JOIN users u ON u.id=sc.teacher_id WHERE sc.class_id=? AND u.active=1`,student?.class_id ?? -1));
+  }
+  return [...new Map(contacts.map(c=>[c.id,c])).values()];
 }
 
 // ---------- کار زمان‌بندی‌شده: جریمه‌های خودکار (تکرارناپذیر با ref) ----------

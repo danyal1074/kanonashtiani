@@ -4,6 +4,7 @@ import { LEVELS } from '../logic.js';
 // پنل دانش‌آموز
 import { all, get, run, tx } from '../db.js';
 import { fail, saveUpload, ymd, addDays, weekStart, faWeekday, nowIso, clampStr, parseBirthDate, normalizeIranianMobile } from '../util.js';
+import { counselorCanSee } from '../counselor-access.js';
 import { totalPoints, levelOf, rankOf, studentRankings, addPoints, feeStatus, ensureLearningPath, saveExamResult, gradeExam } from '../logic.js';
 import { studentInfo, centerOf } from './common.js';
 import { classroomEnabled, listClasses, joinTicket, ClassroomError } from '../classroom.js';
@@ -73,14 +74,13 @@ export default function register(r) {
     const st = studentInfo(ctx.user.id);
     let counselor = ctx.body.counselor_id == null
       ? null
-      : get("SELECT id FROM users WHERE id=? AND center_id=? AND (role='counselor' OR (role='teacher' AND is_counselor=1)) AND active=1",Number(ctx.body.counselor_id),ctx.user.center_id);
+      : get("SELECT id,center_id,role,is_counselor,counselor_grades_json FROM users WHERE id=? AND center_id=? AND (role='counselor' OR (role='teacher' AND is_counselor=1)) AND active=1",Number(ctx.body.counselor_id),ctx.user.center_id);
     if (ctx.body.counselor_id == null) {
-      const candidates = all("SELECT id, role, counselor_grades_json FROM users WHERE center_id=? AND (role='counselor' OR (role='teacher' AND is_counselor=1)) AND active=1 ORDER BY CASE WHEN role='counselor' THEN 0 ELSE 1 END, id", ctx.user.center_id);
-      counselor = candidates.find((c) => {
-        try { const g = JSON.parse(c.counselor_grades_json || '[]'); return !g.length || (st && g.includes(st.grade)); } catch { return true; }
-      }) || candidates[0] || null;
+      const candidates = all("SELECT id,center_id,role,is_counselor,counselor_grades_json FROM users WHERE center_id=? AND (role='counselor' OR (role='teacher' AND is_counselor=1)) AND active=1 ORDER BY CASE WHEN role='counselor' THEN 0 ELSE 1 END, id", ctx.user.center_id);
+      counselor = candidates.find(c => counselorCanSee(c,{...st,center_id:ctx.user.center_id})) || null;
     }
     if (!counselor) fail(404,'مشاور فعال در کانون یافت نشد');
+    if (!counselorCanSee(counselor,{...st,center_id:ctx.user.center_id})) fail(403,'این مشاور به کلاس شما اختصاص ندارد');
     const result=run("INSERT INTO counselor_sessions(student_id,counselor_id,title,starts_at,status,notes) VALUES (?,?,?,?,'requested','')",ctx.user.id,counselor.id,title,start);
     return {ok:true,id:Number(result.lastInsertRowid)};
   });
@@ -168,6 +168,8 @@ export default function register(r) {
     if (!e) fail(404, 'آزمون یافت نشد');
     return e;
   }
+  const releasedQuestions = (exam,qs) => exam.deadline && Date.now()<Date.parse(exam.deadline)
+    ? qs.map(({text,options,subject,image})=>({text,options,subject,...(image?{image}:{})})) : qs;
   r.post('/api/student/exams/:id/start', S, (ctx) => {
     const e = examFor(ctx);
     if (get('SELECT 1 FROM exam_results WHERE exam_id=? AND student_id=?', e.id, ctx.user.id)) fail(400, 'این آزمون را قبلاً داده‌ای');
@@ -193,11 +195,11 @@ export default function register(r) {
       return Number.isInteger(v) && v >= 0 && v <= 3 ? v : null;
     });
     const res = saveExamResult(e, ctx.user.id, answers, 'online');
-    return { ...res, expired: false, title: e.title, questions: qs, answers };
+    return { ...res, expired: false, title: e.title, questions: releasedQuestions(e,qs), answers };
   });
   r.get('/api/student/results', S, (ctx) => studentResults(ctx.user.id));
   r.get('/api/student/results/:id', S, (ctx) => {
-    const row = get('SELECT r.*, e.title, e.kind, e.questions, e.subject FROM exam_results r JOIN exams e ON e.id=r.exam_id WHERE r.exam_id=? AND r.student_id=?', Number(ctx.params.id), ctx.user.id);
+    const row = get('SELECT r.*, e.title, e.kind, e.questions, e.subject,e.deadline FROM exam_results r JOIN exams e ON e.id=r.exam_id WHERE r.exam_id=? AND r.student_id=?', Number(ctx.params.id), ctx.user.id);
     if (!row) fail(404, 'کارنامه یافت نشد');
     const qs = JSON.parse(row.questions).map((q) => ({ ...q, subject: q.subject || row.subject || 'عمومی' }));
     const answers = JSON.parse(row.answers);
@@ -205,7 +207,7 @@ export default function register(r) {
     const of = get('SELECT COUNT(*) n FROM exam_results WHERE exam_id=?', row.exam_id).n;
     const avg = get('SELECT AVG(percent) a FROM exam_results WHERE exam_id=?', row.exam_id).a;
     return { title: row.title, kind: row.kind, percent: row.percent, correct: row.correct, wrong: row.wrong, blank: row.blank, points: row.points, created_at: row.created_at,
-      rank, of, avg: Math.round(avg * 10) / 10, bySubject: gradeExam(qs, answers).bySubject, questions: qs, answers };
+      rank, of, avg: Math.round(avg * 10) / 10, bySubject: gradeExam(qs, answers).bySubject, questions: releasedQuestions(row,qs), answers };
   });
 
   // ---------- مطالعه و پومودورو ----------

@@ -2,6 +2,7 @@
 // in the signed-in counselor's center; meetings and private notes also to their author.
 import { all, get, run, tx } from '../db.js';
 import { fail, clampStr, toEnDigits, normalizeIranianMobile, hashPasswordAsync, ymd, addDays } from '../util.js';
+import { counselorScope, withinCounselorScope, validateCounselorClasses, saveCounselorClasses, validateCounselorGrades } from '../counselor-access.js';
 
 const C = { roles: ['counselor', 'teacher'] };
 const M = { roles: ['manager', 'admin'] };
@@ -30,6 +31,7 @@ function ownStudent(ctx, id) {
   if (!student) fail(404, 'دانش‌آموز یافت نشد');
   const grades = counselorGrades(ctx.user);
   if (grades.length && !grades.includes(student.grade)) fail(403, 'این پایه در محدوده نظارت شما نیست');
+  if (!withinCounselorScope(counselorScope(ctx.user), student)) fail(403, 'این کلاس در محدوده نظارت شما نیست');
   return student;
 }
 function dateOnly(value, label = 'تاریخ') {
@@ -44,15 +46,16 @@ export function counselorSessionStart(value) {
   if (!/(?:Z|[+-]\d{2}:\d{2})$/.test(s)) fail(400, 'منطقه زمانی جلسه را مشخص کنید');
   return new Date(s).toISOString();
 }
-function examRows(cid, grades = []) {
-  const rows = all(`SELECT er.id,er.student_id,e.id exam_id,e.title,e.kind,COALESCE(e.subject,'عمومی') subject,er.percent,COALESCE(e.exam_date,er.created_at) date,'native' source,s.grade
+function examRows(ctx, grades = []) {
+  const cid = ctx.user.center_id, scope = counselorScope(ctx.user);
+  const rows = all(`SELECT er.id,er.student_id,e.id exam_id,e.title,e.kind,COALESCE(e.subject,'عمومی') subject,er.percent,COALESCE(e.exam_date,er.created_at) date,'native' source,s.grade,s.class_id
     FROM exam_results er JOIN exams e ON e.id=er.exam_id JOIN users u ON u.id=er.student_id JOIN students s ON s.user_id=u.id
     WHERE u.center_id=? AND e.center_id=? AND u.role='student' AND u.active=1
     UNION ALL
-    SELECT -r.id,r.student_id,r.exam_id,r.exam_title,'comprehensive','جامع',r.overall_percentage,r.created_at,'barpa',s.grade
+    SELECT -r.id,r.student_id,r.exam_id,r.exam_title,'comprehensive','جامع',r.overall_percentage,r.created_at,'barpa',s.grade,s.class_id
     FROM comprehensive_exam_reports r JOIN users u ON u.id=r.student_id JOIN students s ON s.user_id=u.id
     WHERE u.center_id=? AND r.center_id=? AND u.role='student' AND u.active=1 ORDER BY date`, cid, cid, cid, cid);
-  return grades.length ? rows.filter((r) => grades.includes(r.grade)) : rows;
+  return rows.filter(r => withinCounselorScope(scope,r) && (!grades.length || grades.includes(r.grade)));
 }
 function aggregateExams(rows) {
   const groups = new Map();
@@ -65,13 +68,16 @@ function aggregateExams(rows) {
     .sort((a, b) => b.date.localeCompare(a.date));
 }
 function studentRows(ctx) {
+  const scope = counselorScope(ctx.user);
   const students = all(`SELECT u.id,u.full_name,s.grade,s.class_id,s.avatar,c.name class_name FROM users u
     JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id
-    WHERE u.center_id=? AND u.role='student' AND u.active=1 ORDER BY s.grade,u.full_name`, ctx.user.center_id);
+    WHERE u.center_id=? AND u.role='student' AND u.active=1 ORDER BY s.grade,u.full_name`, ctx.user.center_id).filter(s=>withinCounselorScope(scope,s));
   const study = new Map(all(`SELECT p.student_id,COUNT(*) pomodoros FROM pomodoros p JOIN users u ON u.id=p.student_id WHERE u.center_id=? AND u.active=1 GROUP BY p.student_id`, ctx.user.center_id).map((x) => [x.student_id, x.pomodoros]));
-  const results = examRows(ctx.user.center_id);
+  const results = examRows(ctx);
+  const resultsByStudent = new Map();
+  for (const row of results) { if (!resultsByStudent.has(row.student_id)) resultsByStudent.set(row.student_id,[]); if (row.percent != null) resultsByStudent.get(row.student_id).push(row); }
   return students.map((student) => {
-    const exams = results.filter((e) => e.student_id === student.id && e.percent != null);
+    const exams = resultsByStudent.get(student.id) || [];
     const trend = exams.map((e) => e.percent).slice(-7), last = trend.at(-1), previous = trend.at(-2);
     const exam_average = avg(exams.map((e) => e.percent));
     const status = last == null ? 'attention' : last < 50 ? 'risk' : last < 70 || (previous != null && last - previous < -10) ? 'attention' : last >= 85 ? 'excellent' : 'good';
@@ -84,6 +90,8 @@ function studyData(ctx) {
   const days = daysOf(ctx.query), end = ymd(), start = addDays(end, 1 - days);
   let where = "u.center_id=? AND u.role='student' AND u.active=1 AND p.date>=? AND p.date<=?", params = [ctx.user.center_id, start, end];
   if (grades.length) { where += ` AND s.grade IN (${grades.map(() => '?').join(',')})`; params.push(...grades); }
+  const scope = counselorScope(ctx.user);
+  if (scope.classes !== null) { where += ` AND s.class_id IN (${scope.classes.map(() => '?').join(',') || 'NULL'})`; params.push(...scope.classes); }
   if (ctx.query.student_id) { ownStudent(ctx, ctx.query.student_id); where += ' AND p.student_id=?'; params.push(Number(ctx.query.student_id)); }
   const rows = all(`SELECT p.* FROM pomodoros p JOIN users u ON u.id=p.student_id JOIN students s ON s.user_id=u.id WHERE ${where} ORDER BY p.date,p.id`, ...params);
   const trend = Array.from({ length: days }, (_, i) => {
@@ -101,8 +109,10 @@ function overallStats(students, study) {
   return { students: students.length, pomodoros: study.stats.pomodoros, minutes: study.stats.minutes, exam_average: avg(students.filter((s) => s.exam_average != null).map((s) => s.exam_average)), progress: avg(students.filter((s) => s.progress != null).map((s) => s.progress)) };
 }
 function sessionRows(ctx) {
-  return all(`SELECT cs.*,u.full_name,s.grade,s.avatar FROM counselor_sessions cs JOIN users u ON u.id=cs.student_id JOIN students s ON s.user_id=u.id
-    WHERE cs.counselor_id=? AND u.center_id=? AND u.role='student' AND u.active=1 ORDER BY cs.starts_at`, ctx.user.id, ctx.user.center_id);
+  ensureCounselor(ctx);
+  const scope = counselorScope(ctx.user);
+  return all(`SELECT cs.*,u.full_name,s.grade,s.class_id,s.avatar FROM counselor_sessions cs JOIN users u ON u.id=cs.student_id JOIN students s ON s.user_id=u.id
+    WHERE cs.counselor_id=? AND u.center_id=? AND u.role='student' AND u.active=1 ORDER BY cs.starts_at`, ctx.user.id, ctx.user.center_id).filter(s=>withinCounselorScope(scope,s));
 }
 function managementCenter(ctx) {
   const cid = ctx.user.role === 'admin' ? Number(ctx.body.center_id || ctx.query.center_id) : ctx.user.center_id;
@@ -127,13 +137,13 @@ export default function register(r) {
     const rawStudents = studentRows(ctx);
     const students = grades.length ? rawStudents.filter((s) => grades.includes(s.grade)) : rawStudents;
     const study = studyData(ctx);
-    return { stats: overallStats(students, study), students, trend: study.trend, recent_exams: aggregateExams(examRows(ctx.user.center_id, grades)).slice(0, 5), attention: students.filter((s) => ['attention','risk'].includes(s.status)), sessions: sessionRows(ctx).filter((s) => s.status === 'scheduled').slice(0, 5) };
+    return { stats: overallStats(students, study), students, trend: study.trend, recent_exams: aggregateExams(examRows(ctx, grades)).slice(0, 5), attention: students.filter((s) => ['attention','risk'].includes(s.status)), sessions: sessionRows(ctx).filter((s) => s.status === 'scheduled').slice(0, 5) };
   });
   r.get('/api/counselor/study', C, studyData);
   r.get('/api/counselor/pomodoros', C, studyData);
   r.get('/api/counselor/students/:id', C, (ctx) => {
     const student = ownStudent(ctx, ctx.params.id), summarized = studentRows(ctx).find((s) => s.id === student.id);
-    const exams = examRows(ctx.user.center_id).filter((e) => e.student_id === student.id);
+    const exams = examRows(ctx).filter((e) => e.student_id === student.id);
     const pomodoros = all('SELECT id,subject,minutes,date FROM pomodoros WHERE student_id=? ORDER BY date DESC,id DESC', student.id);
     const active_days = new Set(pomodoros.map((p) => p.date)).size;
     const subjects = [...new Set(exams.map((e) => e.subject))].map((subject) => ({ subject, average: avg(exams.filter((e) => e.subject === subject && e.percent != null).map((e) => e.percent)) }));
@@ -151,7 +161,7 @@ export default function register(r) {
   r.get('/api/counselor/exams', C, (ctx) => {
     ensureCounselor(ctx);
     const grades = counselorGrades(ctx.user);
-    let exams = aggregateExams(examRows(ctx.user.center_id, grades));
+    let exams = aggregateExams(examRows(ctx, grades));
     if (ctx.query.kind && ctx.query.kind !== 'all') exams = exams.filter((e) => e.kind === ctx.query.kind);
     return exams;
   });
@@ -161,7 +171,11 @@ export default function register(r) {
     const rawStudents = studentRows(ctx);
     const students = allowedGrades.length ? rawStudents.filter((s) => allowedGrades.includes(s.grade)) : rawStudents;
     const study = studyData(ctx);
-    const studyByGrade = new Map(all(`SELECT s.grade,COUNT(*) pomodoros FROM pomodoros p JOIN users u ON u.id=p.student_id JOIN students s ON s.user_id=u.id WHERE u.center_id=? AND u.role='student' AND u.active=1 AND p.date>=? AND p.date<=? GROUP BY s.grade`, ctx.user.center_id,study.start,study.end).map((row) => [row.grade,row.pomodoros]));
+    const allowedIds = new Set(students.map(s=>s.id));
+    const studyByGrade = new Map();
+    for (const row of all(`SELECT s.grade,p.student_id,COUNT(*) pomodoros FROM pomodoros p JOIN users u ON u.id=p.student_id JOIN students s ON s.user_id=u.id WHERE u.center_id=? AND u.role='student' AND u.active=1 AND p.date>=? AND p.date<=? GROUP BY s.grade,p.student_id`, ctx.user.center_id,study.start,study.end)) {
+      if (allowedIds.has(row.student_id)) studyByGrade.set(row.grade,(studyByGrade.get(row.grade)||0)+row.pomodoros);
+    }
     const grades = [...new Set(students.map((s) => s.grade))].map((grade) => {
       const rows = students.filter((s) => s.grade === grade);
       return { grade, students: rows.length, pomodoros: studyByGrade.get(grade) || 0, average: avg(rows.filter((s) => s.exam_average != null).map((s) => s.exam_average)), progress: avg(rows.filter((s) => s.progress != null).map((s) => s.progress)) };
@@ -173,6 +187,8 @@ export default function register(r) {
     const allowedGrades = counselorGrades(ctx.user);
     const params = [ctx.user.center_id], filters = ["u.center_id=?", "u.active=1", "u.role='student'"];
     if (allowedGrades.length) { filters.push(`s.grade IN (${allowedGrades.map(() => '?').join(',')})`); params.push(...allowedGrades); }
+    const scope = counselorScope(ctx.user);
+    if (scope.classes !== null) { filters.push(`s.class_id IN (${scope.classes.map(() => '?').join(',') || 'NULL'})`); params.push(...scope.classes); }
     if (ctx.query.student_id) { ownStudent(ctx, ctx.query.student_id); filters.push('p.student_id=?'); params.push(Number(ctx.query.student_id)); }
     if (ctx.query.week_start) { filters.push('p.week_start=?'); params.push(dateOnly(ctx.query.week_start)); }
     return all(`SELECT p.*,u.full_name,s.grade FROM counselor_plans p JOIN users u ON u.id=p.student_id JOIN students s ON s.user_id=u.id WHERE ${filters.join(' AND ')} ORDER BY p.week_start DESC,u.full_name`, ...params)
@@ -214,7 +230,7 @@ export default function register(r) {
   });
 
   // Managers can provision counselors in their own center. Admins must select one.
-  r.get('/api/manager/counselors', M, (ctx) => all(`SELECT id,full_name,username,mobile,active,counselor_grades_json,created_at FROM users WHERE center_id=? AND role='counselor' ORDER BY full_name`, managementCenter(ctx)).map((c) => ({ ...c, grades: safeJson(c.counselor_grades_json) })));
+  r.get('/api/manager/counselors', M, (ctx) => all(`SELECT id,full_name,username,mobile,active,counselor_grades_json,created_at FROM users WHERE center_id=? AND role='counselor' ORDER BY full_name`, managementCenter(ctx)).map((c) => ({ ...c, grades: safeJson(c.counselor_grades_json), class_ids: counselorScope(c).classes })));
   r.post('/api/manager/counselors', M, async (ctx) => {
     const cid = managementCenter(ctx), b = ctx.body, username = toEnDigits(clampStr(b.username, 40)).toLowerCase(), name = clampStr(b.full_name, 80);
     if (!name || !/^[a-z0-9_.]{3,40}$/.test(username)) fail(400, 'نام و نام کاربری لاتین (حداقل سه حرف) لازم است');
@@ -223,11 +239,16 @@ export default function register(r) {
     const mobile = b.mobile ? normalizeIranianMobile(b.mobile) : null;
     if (b.mobile && !mobile) fail(400, 'شماره موبایل معتبر نیست');
     if (b.active !== undefined && ![true,false,0,1].includes(b.active)) fail(400, 'وضعیت حساب معتبر نیست');
-    const gradesJson = JSON.stringify(Array.isArray(b.grades) ? b.grades.map(Number).filter((g) => g >= 4 && g <= 9) : []);
+    const gradesJson = JSON.stringify(validateCounselorGrades(b.grades ?? []));
+    const classIds = validateCounselorClasses(cid, b.class_ids);
     const hash = await hashPasswordAsync(b.password);
     if (get("SELECT id FROM users WHERE role='counselor' AND username=?", username)) fail(400, 'نام کاربری مشاور تکراری است');
-    const result = run("INSERT INTO users(center_id,role,username,full_name,mobile,pass_hash,active,counselor_grades_json) VALUES (?,'counselor',?,?,?,?,?,?)", cid, username, name, mobile, hash, b.active == null ? 1 : Number(b.active), gradesJson);
-    return { ok: true, id: Number(result.lastInsertRowid) };
+    return tx(() => {
+      const result = run("INSERT INTO users(center_id,role,username,full_name,mobile,pass_hash,active,counselor_grades_json) VALUES (?,'counselor',?,?,?,?,?,?)", cid, username, name, mobile, hash, b.active == null ? 1 : Number(b.active), gradesJson);
+      const id = Number(result.lastInsertRowid);
+      saveCounselorClasses(id, classIds);
+      return { ok: true, id };
+    });
   });
   r.put('/api/manager/counselors/:id', M, async (ctx) => {
     const cid = managementCenter(ctx), id = Number(ctx.params.id), existing = get("SELECT * FROM users WHERE id=? AND center_id=? AND role='counselor'", id, cid);
@@ -239,11 +260,13 @@ export default function register(r) {
     if (b.mobile && !mobile) fail(400, 'شماره موبایل معتبر نیست');
     if (b.active !== undefined && ![true,false,0,1].includes(b.active)) fail(400, 'وضعیت حساب معتبر نیست');
     if (b.password != null && String(b.password).length < 6) fail(400, 'رمز عبور حداقل شش کاراکتر است');
-    const gradesJson = b.grades !== undefined ? JSON.stringify(Array.isArray(b.grades) ? b.grades.map(Number).filter((g) => g >= 4 && g <= 9) : []) : (existing.counselor_grades_json || '[]');
+    const gradesJson = b.grades !== undefined ? JSON.stringify(validateCounselorGrades(b.grades)) : (existing.counselor_grades_json || '[]');
+    const classIds = validateCounselorClasses(cid, b.class_ids);
     const hash = b.password == null ? existing.pass_hash : await hashPasswordAsync(b.password);
     tx(() => {
       if (get("SELECT id FROM users WHERE role='counselor' AND username=? AND id<>?", username, id)) fail(400, 'نام کاربری مشاور تکراری است');
       run('UPDATE users SET full_name=?,username=?,mobile=?,active=?,pass_hash=?,counselor_grades_json=? WHERE id=? AND center_id=?', name, username, mobile, b.active == null ? existing.active : Number(b.active), hash, gradesJson, id, cid);
+      saveCounselorClasses(id, classIds);
     });
     return { ok: true };
   });

@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { ROOT, UPLOAD_DIR, get, db, closeDb } from './db.js';
 import { Router, parseCookies, readBody, sendJson, serveFile, safeJoin, clientIp, isHttps, COOKIE } from './http.js';
+import { canReadUpload } from './upload-access.js';
 import { HttpError, readToken } from './util.js';
 import { feeStatus, runPenaltyJob } from './logic.js';
 import { metrics, snapshot } from './metrics.js';
@@ -58,14 +59,17 @@ function loadUser(req) {
 }
 
 // جلوگیری از CSRF: کوکی SameSite=Lax است؛ علاوه بر آن مبدأ درخواست و نوع محتوا نیز بررسی می‌شود.
-function checkUnsafeRequest(req) {
+function checkUnsafeRequest(req, rawBody = false) {
   const origin = req.headers.origin;
   if (origin && origin !== 'null') {
     let host; try { host = new URL(origin).host; } catch { throw new HttpError(403, 'مبدأ درخواست نامعتبر است'); }
     if (host !== req.headers.host && !ALLOWED_ORIGINS.has(origin)) throw new HttpError(403, 'درخواست از مبدأ غیرمجاز');
   }
   const hasBody = Number(req.headers['content-length'] || 0) > 0 || req.headers['transfer-encoding'];
-  if (hasBody && !/^application\/json\b/i.test(req.headers['content-type'] || '')) throw new HttpError(415, 'نوع محتوا باید JSON باشد');
+  const contentType=String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  // Binary routes still reject browser "simple" form content types; Origin and
+  // SameSite checks continue to apply. Only explicitly registered raw routes opt in.
+  if (hasBody && (rawBody ? (!contentType || ['text/plain','application/x-www-form-urlencoded','multipart/form-data'].includes(contentType)) : !/^application\/json\b/i.test(contentType))) throw new HttpError(415, rawBody ? 'نوع محتوای فایل معتبر نیست' : 'نوع محتوا باید JSON باشد');
 }
 
 function setSecurityHeaders(req, res) {
@@ -106,7 +110,7 @@ async function handle(req, res) {
       const ip = clientIp(req);
       const lim = allow(user ? `u${user.id}` : `ip${ip}`, user ? USER_LIMIT : IP_LIMIT);
       if (!lim.ok) { metrics.rateLimited++; res.setHeader('Retry-After', String(lim.retryAfter)); throw new HttpError(429, 'درخواست‌های شما زیاد است؛ چند ثانیه صبر کنید'); }
-      if (method !== 'GET') checkUnsafeRequest(req);
+      if (method !== 'GET') checkUnsafeRequest(req,route.rawBody === true);
       if (route.auth !== false && !user) throw new HttpError(401, 'لطفاً دوباره وارد شوید');
       if (route.roles && !route.roles.includes(user.role)) throw new HttpError(403, 'به این بخش دسترسی ندارید');
       if (user?.role === 'student' && route.auth !== false && !route.allowLocked && feeStatus(user.id)?.locked) {
@@ -126,9 +130,13 @@ async function handle(req, res) {
 
     if (pathname.startsWith('/uploads/')) {
       // فایل‌های بارگذاری‌شده فقط برای کاربران واردشده؛ بدون اجرای اسکریپت (sandbox)
-      if (!loadUser(req).user) throw new HttpError(401, 'دسترسی غیرمجاز');
-      const f = safeJoin(UPLOAD_DIR, pathname.slice('/uploads/'.length));
+      const user = loadUser(req).user;
+      if (!user) throw new HttpError(401, 'دسترسی غیرمجاز');
+      let name;
+      try { name = decodeURIComponent(pathname.slice('/uploads/'.length)); } catch { throw new HttpError(400, 'مسیر نامعتبر'); }
+      const f = safeJoin(UPLOAD_DIR, name);
       if (!f) throw new HttpError(400, 'مسیر نامعتبر');
+      if (!canReadUpload(user,name)) throw new HttpError(404, 'فایل یافت نشد');
       return await serveFile(req, res, f, { download: url.searchParams.get('dl'), sandbox: true, priv: true });
     }
 

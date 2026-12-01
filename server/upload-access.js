@@ -1,0 +1,34 @@
+// Files inherit access from the record that references them. Unknown/orphan files
+// fail closed; an authenticated session alone never grants private-file access.
+import { all, get } from './db.js';
+import { canReadStudentReport } from './record-access.js';
+
+export function canReadUpload(user, name) {
+  if (!user || !name || /[\\/\0]/.test(name)) return false;
+  const url = `/uploads/${name}`;
+  const payment = get('SELECT p.student_id,u.center_id FROM payments p JOIN users u ON u.id=p.student_id WHERE p.receipt_path=? OR p.receipt_path=?',name,url);
+  if (payment) return user.role === 'admin' || (user.center_id === payment.center_id && (user.role === 'manager' || (user.role === 'student' && user.id === payment.student_id)));
+  const submissions = all('SELECT s.student_id,a.center_id,a.class_id,a.teacher_id FROM submissions s JOIN assignments a ON a.id=s.assignment_id WHERE s.file_path=? OR s.file_path=?',name,url);
+  if (submissions.length) return submissions.some(s => user.role === 'admin' || (user.center_id === s.center_id && (user.role === 'manager' || user.id === s.student_id || (user.role === 'teacher' && (s.teacher_id === user.id || get('SELECT 1 FROM teacher_classes WHERE teacher_id=? AND class_id=?',user.id,s.class_id) || get('SELECT 1 FROM schedule WHERE teacher_id=? AND class_id=?',user.id,s.class_id))))));
+  if (user.role === 'admin') return true;
+  const material = get('SELECT center_id,grade FROM materials WHERE url=?',url);
+  if (material) {
+    if (material.center_id !== user.center_id) return false;
+    return user.role !== 'student' || !material.grade || get('SELECT grade FROM students WHERE user_id=?',user.id)?.grade === material.grade;
+  }
+  if (get('SELECT 1 FROM students s JOIN users u ON u.id=s.user_id WHERE s.avatar=? AND u.center_id=?',url,user.center_id)) return true;
+  if (get('SELECT 1 FROM centers WHERE id=? AND logo=?',user.center_id,url)) return true;
+  if (get('SELECT 1 FROM products WHERE center_id=? AND cover=?',user.center_id,url)) return true;
+  if (user.role === 'manager' && get('SELECT 1 FROM products WHERE center_id=? AND download_url=?',user.center_id,url)) return true;
+  if (get("SELECT 1 FROM orders o WHERE o.user_id=? AND json_valid(o.items) AND EXISTS(SELECT 1 FROM json_tree(o.items) j WHERE j.key='download_url' AND j.value=?)",user.id,url)) return true;
+  // Legacy exam question images can reference an upload directly.
+  const exams = all("SELECT e.* FROM exams e WHERE e.center_id=? AND json_valid(e.questions) AND EXISTS(SELECT 1 FROM json_tree(e.questions) j WHERE j.type='text' AND j.value=?)",user.center_id,url);
+  return exams.some(e=> {
+    if (user.role === 'manager' || e.created_by === user.id) return true;
+    if (user.role === 'student') {
+      const s=get('SELECT grade,class_id FROM students WHERE user_id=?',user.id);
+      return s && (e.class_id ? e.class_id === s.class_id : e.grade === s.grade);
+    }
+    return e.class_id && all('SELECT user_id FROM students WHERE class_id=?',e.class_id).some(s=>canReadStudentReport(user,s.user_id));
+  });
+}
