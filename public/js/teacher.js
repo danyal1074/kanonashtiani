@@ -450,7 +450,7 @@ async function plans(el) {
 
 // ================= ویدیو و جزوه =================
 async function materials(el) {
-  setHead('ویدیو و جزوه', 'فایل‌های آموزشی و جزوه‌های کلاسی (حداکثر ۲۰۰ مگابایت)', '<button class="btn sm" id="addMat">+ افزودن فایل</button>');
+  setHead('ویدیو و جزوه', 'فایل‌های آموزشی و جزوه‌های کلاسی (حداکثر ۱ گیگابایت)', '<button class="btn sm" id="addMat">+ افزودن فایل</button>');
   const list = await api('/api/teacher/materials');
   const fmtSize = (kb) => !kb ? '' : (kb >= 1024 ? `${fa((kb / 1024).toFixed(1))} مگابایت` : `${fa(kb)} کیلوبایت`);
   el.innerHTML = `<div class="card"><div class="list">${list.map((m) => `<div class="list-item"><div class="avatar sm" style="background:${m.kind === 'video' ? 'var(--red-soft)' : 'var(--blue-soft)'};color:${m.kind === 'video' ? 'var(--red-700)' : 'var(--slate-700)'}">${icon(m.kind === 'video' ? 'video' : 'file-text', { size: 18 })}</div><div class="grow"><b class="small">${esc(m.title)}</b><div class="tiny muted">${m.grade ? `پایه ${gradeName(m.grade)}` : 'همه پایه‌ها'}${m.subject ? ` • ${esc(m.subject)}` : ''}${m.size_kb ? ` • ${fmtSize(m.size_kb)}` : ''} • ${jdate(m.created_at)}</div></div><a class="btn sm ghost" href="${esc(m.url)}" target="_blank">مشاهده</a><button type="button" class="icon-btn" data-del-mat="${m.id}" title="حذف" style="color:var(--red)">${icon('trash', { size: 16 })}</button></div>`).join('') || empty('inbox', 'فایلی نیست')}</div></div>`;
@@ -466,9 +466,21 @@ async function materials(el) {
     title: 'افزودن ویدیو یا جزوه',
     body: `<form class="stack" id="matForm"><div class="field"><label>عنوان</label><input class="input" name="title" required></div><div class="form-grid"><div class="field"><label>نوع</label><select class="input" name="kind"><option value="pdf">${icon('file-text', { size: 16 })} جزوه (PDF)</option><option value="video">${icon('video', { size: 16 })} ویدیو</option><option value="file">${icon('file-text', { size: 16 })} سایر</option></select></div>
       <div class="field"><label>پایه</label><select class="input" name="grade"><option value="">همه</option>${[...new Set(classes.map((c) => c.grade))].map((g) => `<option value="${g}">${gradeName(g)}</option>`).join('')}</select></div><div class="field"><label>درس</label><input class="input" name="subject" list="matSubjList" value="${esc(subjects[0] || '')}"><datalist id="matSubjList">${subjects.map((s) => `<option value="${esc(s)}">`).join('')}</datalist></div></div>
-      <div class="field"><label>انتخاب فایل (حداکثر ۲۰۰ مگابایت)</label><input class="input" type="file" name="file" accept=".pdf,video/*,image/*,audio/*,.zip,.rar,.7z,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt"></div>
+      <div class="field"><label>انتخاب فایل (حداکثر ۱ گیگابایت)</label><input class="input" type="file" name="file" accept=".pdf,video/*,image/*,audio/*,.zip,.rar,.7z,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt"></div>
       <div class="field"><label>یا لینک (برای فایل‌های آنلاین)</label><input class="input ltr" name="url" placeholder="https://"></div>
       <div id="matProgWrap" style="display:none;margin-top:6px"><div class="row between small" style="margin-bottom:4px"><span id="matProgTxt">در حال بارگذاری...</span><b id="matProgPct">۰٪</b></div><div class="progress"><i id="matProgBar" style="width:0%"></i></div></div></form>`,
+    onOpen: (m) => {
+      const f = $('#matForm', m);
+      f.file.onchange = () => {
+        const file = f.file.files[0];
+        if (!file) return;
+        const ext = (file.name.split('.').pop() || '').toLowerCase();
+        if (file.type.startsWith('video/') || ['mp4', 'mov', 'mkv', 'avi', 'webm', 'm4v'].includes(ext)) f.kind.value = 'video';
+        else if (ext === 'pdf') f.kind.value = 'pdf';
+        else f.kind.value = 'file';
+        if (!f.title.value.trim()) f.title.value = file.name.replace(/\.[^.]+$/, '');
+      };
+    },
     actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
       label: 'افزودن و بارگذاری',
       onClick: async (m) => {

@@ -155,7 +155,7 @@ async function handle(req, res) {
 const server = http.createServer(handle);
 server.keepAliveTimeout = 65_000;   // بیشتر از Nginx تا اتصال‌ها زودتر از پروکسی بسته نشوند
 server.headersTimeout = 70_000;
-server.requestTimeout = 600_000;
+server.requestTimeout = 1_800_000;
 server.on('clientError', (err, socket) => { if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); });
 
 server.listen(PORT, HOST, Number(process.env.ROSHD_BACKLOG || 1024), () => {
