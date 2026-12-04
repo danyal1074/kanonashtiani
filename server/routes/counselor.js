@@ -10,6 +10,9 @@ function ensureCounselor(ctx) {
   if (ctx.user.role === 'teacher' && !ctx.user.is_counselor) fail(403, 'دسترسی مشاور برای شما فعال نشده است');
 }
 function counselorGrades(user) {
+  const sec = user?.counselor_section || '';
+  if (sec === 'elementary') return [4, 5, 6];
+  if (sec === 'middle') return [7, 8, 9];
   try {
     const arr = JSON.parse(user.counselor_grades_json || '[]');
     return Array.isArray(arr) ? arr.map(Number).filter((g) => g >= 4 && g <= 9) : [];
@@ -183,7 +186,61 @@ export default function register(r) {
         let items = []; try { items = JSON.parse(r.items_json || '[]'); } catch {}
         return { id: r.id, report_date: r.report_date, items: Array.isArray(items) ? items : [], total_minutes: r.total_minutes, note: r.note || '', updated_at: r.updated_at };
       }),
-      notes: all(`SELECT n.id,n.body,n.created_at,u.full_name author FROM counselor_notes n LEFT JOIN users u ON u.id=n.counselor_id WHERE n.student_id=? AND n.counselor_id=? ORDER BY n.id DESC`, student.id, ctx.user.id) };
+      submissions: all(`SELECT sb.id, sb.assignment_id, sb.note, sb.file_name, sb.late, sb.submitted_at, a.title, COALESCE(a.subject,'عمومی') subject
+        FROM submissions sb JOIN assignments a ON a.id=sb.assignment_id
+        WHERE sb.student_id=? AND a.center_id=? ORDER BY sb.submitted_at DESC LIMIT 30`, student.id, ctx.user.center_id),
+      qb_attempts: all(`SELECT qba.id, qba.percent, qba.submitted_at, qbe.title, qbe.mode, t.title book_title
+        FROM qb_exam_attempts qba JOIN qb_exams qbe ON qbe.id=qba.exam_id LEFT JOIN textbooks t ON t.id=qbe.book_id
+        WHERE qba.student_id=? AND qba.status IN ('submitted','graded') ORDER BY qba.id DESC LIMIT 30`, student.id),
+      notes: (ctx.user.counselor_section ? all(`SELECT n.id,n.body,n.created_at,u.full_name author FROM counselor_notes n LEFT JOIN users u ON u.id=n.counselor_id WHERE n.student_id=? ORDER BY n.id DESC`, student.id) : all(`SELECT n.id,n.body,n.created_at,u.full_name author FROM counselor_notes n LEFT JOIN users u ON u.id=n.counselor_id WHERE n.student_id=? AND n.counselor_id=? ORDER BY n.id DESC`, student.id, ctx.user.id)) };
+  });
+
+  // گزارش‌های یکپارچه ارسالی دانش‌آموزان به معلم و مشاور (برای مسئولان مقطع و مشاوران)
+  r.get('/api/counselor/student-submissions', C, (ctx) => {
+    ensureCounselor(ctx);
+    const students = studentRows(ctx);
+    const stuMap = new Map(students.map((s) => [s.id, s]));
+    const allowedIds = [...stuMap.keys()];
+    if (!allowedIds.length) return { study_reports: [], assignments: [], qb_exams: [] };
+    const filterSid = Number(ctx.query.student_id || 0);
+    if (filterSid && !stuMap.has(filterSid)) return { study_reports: [], assignments: [], qb_exams: [] };
+    const targetIds = filterSid ? [filterSid] : allowedIds;
+    const ph = targetIds.map(() => '?').join(',');
+    const days = Math.max(1, Math.min(90, Number(ctx.query.days) || 30));
+    const end = ymd(), start = addDays(end, -(days - 1));
+
+    const study_reports = all(
+      `SELECT id, student_id, report_date, items_json, total_minutes, note, updated_at
+       FROM study_reports WHERE center_id=? AND student_id IN (${ph}) AND report_date>=? AND report_date<=?
+       ORDER BY report_date DESC, id DESC LIMIT 100`,
+      ctx.user.center_id, ...targetIds, start, end
+    ).map((r) => {
+      const stu = stuMap.get(r.student_id);
+      let items = []; try { items = JSON.parse(r.items_json || '[]'); } catch {}
+      return { ...r, student_name: stu?.full_name || '', grade: stu?.grade, class_name: stu?.class_name || '', items: Array.isArray(items) ? items : [] };
+    });
+
+    const assignments = all(
+      `SELECT sb.id, sb.student_id, sb.assignment_id, sb.note, sb.file_name, sb.late, sb.submitted_at, a.title, COALESCE(a.subject,'عمومی') subject
+       FROM submissions sb JOIN assignments a ON a.id=sb.assignment_id
+       WHERE a.center_id=? AND sb.student_id IN (${ph}) ORDER BY sb.submitted_at DESC LIMIT 100`,
+      ctx.user.center_id, ...targetIds
+    ).map((r) => {
+      const stu = stuMap.get(r.student_id);
+      return { ...r, student_name: stu?.full_name || '', grade: stu?.grade, class_name: stu?.class_name || '' };
+    });
+
+    const qb_exams = all(
+      `SELECT qba.id, qba.student_id, qba.percent, qba.submitted_at, qbe.title, qbe.mode, t.title book_title
+       FROM qb_exam_attempts qba JOIN qb_exams qbe ON qbe.id=qba.exam_id LEFT JOIN textbooks t ON t.id=qbe.book_id
+       WHERE qba.student_id IN (${ph}) AND qba.status IN ('submitted','graded') ORDER BY qba.id DESC LIMIT 100`,
+      ...targetIds
+    ).map((r) => {
+      const stu = stuMap.get(r.student_id);
+      return { ...r, student_name: stu?.full_name || '', grade: stu?.grade, class_name: stu?.class_name || '' };
+    });
+
+    return { study_reports, assignments, qb_exams };
   });
   r.post('/api/counselor/students/:id/notes', C, (ctx) => {
     const student = ownStudent(ctx, ctx.params.id), body = clampStr(ctx.body.body, 3000);
@@ -262,8 +319,13 @@ export default function register(r) {
     return { ok: true };
   });
 
-  // Managers can provision counselors in their own center. Admins must select one.
-  r.get('/api/manager/counselors', M, (ctx) => all(`SELECT id,full_name,username,mobile,active,counselor_grades_json,created_at FROM users WHERE center_id=? AND role='counselor' ORDER BY full_name`, managementCenter(ctx)).map((c) => ({ ...c, grades: safeJson(c.counselor_grades_json), class_ids: counselorScope(c).classes })));
+  // Managers can provision counselors & section leads in their own center. Admins must select one.
+  const normalizeSection = (v) => (['elementary', 'middle'].includes(v) ? v : '');
+  r.get('/api/manager/counselors', M, (ctx) => all(`SELECT id,full_name,username,mobile,active,counselor_grades_json,counselor_section,created_at FROM users WHERE center_id=? AND role='counselor' ORDER BY full_name`, managementCenter(ctx)).map((c) => {
+    const sec = normalizeSection(c.counselor_section);
+    const grades = sec === 'elementary' ? [4, 5, 6] : sec === 'middle' ? [7, 8, 9] : safeJson(c.counselor_grades_json);
+    return { ...c, counselor_section: sec, grades, class_ids: sec ? null : counselorScope(c).classes };
+  }));
   r.post('/api/manager/counselors', M, async (ctx) => {
     const cid = managementCenter(ctx), b = ctx.body, username = toEnDigits(clampStr(b.username, 40)).toLowerCase(), name = clampStr(b.full_name, 80);
     if (!name || !/^[a-z0-9_.]{3,40}$/.test(username)) fail(400, 'نام و نام کاربری لاتین (حداقل سه حرف) لازم است');
@@ -272,12 +334,14 @@ export default function register(r) {
     const mobile = b.mobile ? normalizeIranianMobile(b.mobile) : null;
     if (b.mobile && !mobile) fail(400, 'شماره موبایل معتبر نیست');
     if (b.active !== undefined && ![true,false,0,1].includes(b.active)) fail(400, 'وضعیت حساب معتبر نیست');
-    const gradesJson = JSON.stringify(validateCounselorGrades(b.grades ?? []));
-    const classIds = validateCounselorClasses(cid, b.class_ids);
+    const section = normalizeSection(b.counselor_section);
+    const grades = section === 'elementary' ? [4, 5, 6] : section === 'middle' ? [7, 8, 9] : validateCounselorGrades(b.grades ?? []);
+    const gradesJson = JSON.stringify(grades);
+    const classIds = section ? null : validateCounselorClasses(cid, b.class_ids);
     const hash = await hashPasswordAsync(b.password);
     if (get("SELECT id FROM users WHERE role='counselor' AND username=?", username)) fail(400, 'نام کاربری مشاور تکراری است');
     return tx(() => {
-      const result = run("INSERT INTO users(center_id,role,username,full_name,mobile,pass_hash,active,counselor_grades_json) VALUES (?,'counselor',?,?,?,?,?,?)", cid, username, name, mobile, hash, b.active == null ? 1 : Number(b.active), gradesJson);
+      const result = run("INSERT INTO users(center_id,role,username,full_name,mobile,pass_hash,active,counselor_grades_json,counselor_section) VALUES (?,'counselor',?,?,?,?,?,?,?)", cid, username, name, mobile, hash, b.active == null ? 1 : Number(b.active), gradesJson, section);
       const id = Number(result.lastInsertRowid);
       saveCounselorClasses(id, classIds);
       return { ok: true, id };
@@ -293,12 +357,13 @@ export default function register(r) {
     if (b.mobile && !mobile) fail(400, 'شماره موبایل معتبر نیست');
     if (b.active !== undefined && ![true,false,0,1].includes(b.active)) fail(400, 'وضعیت حساب معتبر نیست');
     if (b.password != null && String(b.password).length < 6) fail(400, 'رمز عبور حداقل شش کاراکتر است');
-    const gradesJson = b.grades !== undefined ? JSON.stringify(validateCounselorGrades(b.grades)) : (existing.counselor_grades_json || '[]');
-    const classIds = validateCounselorClasses(cid, b.class_ids);
+    const section = b.counselor_section !== undefined ? normalizeSection(b.counselor_section) : normalizeSection(existing.counselor_section);
+    const gradesJson = section === 'elementary' ? '[4,5,6]' : section === 'middle' ? '[7,8,9]' : (b.grades !== undefined ? JSON.stringify(validateCounselorGrades(b.grades)) : (existing.counselor_grades_json || '[]'));
+    const classIds = section ? null : validateCounselorClasses(cid, b.class_ids);
     const hash = b.password == null ? existing.pass_hash : await hashPasswordAsync(b.password);
     tx(() => {
       if (get("SELECT id FROM users WHERE role='counselor' AND username=? AND id<>?", username, id)) fail(400, 'نام کاربری مشاور تکراری است');
-      run('UPDATE users SET full_name=?,username=?,mobile=?,active=?,pass_hash=?,counselor_grades_json=? WHERE id=? AND center_id=?', name, username, mobile, b.active == null ? existing.active : Number(b.active), hash, gradesJson, id, cid);
+      run('UPDATE users SET full_name=?,username=?,mobile=?,active=?,pass_hash=?,counselor_grades_json=?,counselor_section=? WHERE id=? AND center_id=?', name, username, mobile, b.active == null ? existing.active : Number(b.active), hash, gradesJson, section, id, cid);
       saveCounselorClasses(id, classIds);
     });
     return { ok: true };

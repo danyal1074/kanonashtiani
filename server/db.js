@@ -1065,6 +1065,11 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
       CREATE INDEX IF NOT EXISTS ix_study_reports_stu ON study_reports(student_id, report_date);
     `);
   },
+  // نسخه ۲۸: نقش‌های اختصاصی مسئول مقطع ابتدایی و متوسطه اول در پنل مشاوران
+  (database) => {
+    const uCols = database.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+    if (!uCols.includes('counselor_section')) database.exec("ALTER TABLE users ADD COLUMN counselor_section TEXT NOT NULL DEFAULT ''");
+  },
 ];
 
 export function migrate(database = db) {

@@ -119,6 +119,7 @@ export default function register(r) {
       out.ui_look = ['classic', 'new'].includes(saved) ? saved : u.role === 'teacher' ? 'classic' : 'new';
     }
     out.is_counselor = Boolean(u.is_counselor);
+    out.counselor_section = u.counselor_section || '';
     try { out.counselor_grades = JSON.parse(u.counselor_grades_json || '[]'); } catch { out.counselor_grades = []; }
     if (u.role === 'counselor' || u.is_counselor) out.counselor_class_ids = counselorScope(u).classes;
     return out;
