@@ -1091,34 +1091,49 @@ function readCounselorClassFields(root,prefix) {
   return $(`#${prefix}Mode`,root).value==='all' ? null : $$(`[data-counselor-class="${prefix}"]:checked`,root).map(c=>Number(c.value));
 }
 async function counselors(el, params, me) {
-  setHead('مدیریت مشاوران', 'ساخت حساب مشاور تحصیلی و تعیین پایه‌های مجاز', '<button class="btn sm" id="newCounselor">مشاور جدید</button> <details class="ad-dd"><summary class="btn ghost sm" aria-label="امکانات بیشتر">' + icon('more', { size: 17 }) + '</summary><div class="ad-dd-menu"><button type="button" id="delAllCo" class="danger">' + icon('trash', { size: 16 }) + ' حذف همهٔ مشاوران…</button></div></details>');
+  setHead('مدیریت مشاوران و مسئولان مقطع', 'ساخت حساب مشاور، مسئول مقطع ابتدایی و مسئول مقطع متوسطه اول', '<button class="btn sm soft" id="newElemLead">+ مسئول مقطع ابتدایی</button> <button class="btn sm soft" id="newMidLead">+ مسئول مقطع متوسطه اول</button> <button class="btn sm" id="newCounselor">مشاور جدید</button> <details class="ad-dd"><summary class="btn ghost sm" aria-label="امکانات بیشتر">' + icon('more', { size: 17 }) + '</summary><div class="ad-dd-menu"><button type="button" id="delAllCo" class="danger">' + icon('trash', { size: 16 }) + ' حذف همهٔ مشاوران…</button></div></details>');
   $('#delAllCo').onclick = () => deleteAll('counselors', 'مشاوران', () => counselors(el, params, me));
   const data = await api('/api/manager/counselors');
   const meta = await api('/api/manager/meta');
   const list = Array.isArray(data) ? data : data.counselors;
   const GRADES = [4, 5, 6, 7, 8, 9];
-  const gradeLabel = (c) => (c.grades?.length ? c.grades.map((g) => `<span class="badge blue" style="font-size:11px">پایه ${gradeName(g)}</span>`).join(' ') : '<span class="badge gray" style="font-size:11px">همه پایه‌ها</span>') + `<span class="tiny muted">${c.class_ids === null ? 'همهٔ کلاس‌های پایه‌های مجاز' : c.class_ids?.length ? c.class_ids.map(id=>{const cl=meta.classes.find(x=>x.id===id);return cl?`پایه ${gradeName(cl.grade)} ـ ${esc(cl.name)}`:'';}).filter(Boolean).join('، ') : 'بدون کلاس مجاز'}</span>`;
-  el.innerHTML = `<div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>مشاور</th><th>نام کاربری</th><th>پایه‌های مجاز</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>${list.map(c => `<tr><td><div class="row">${nameAvatar(c.full_name)}<b>${esc(c.full_name)}</b></div></td><td><bdi>${esc(c.username || c.national_code || '—')}</bdi></td><td><div class="row wrap" style="gap:4px">${gradeLabel(c)}</div></td><td><span class="badge ${c.active ? 'green' : 'red'}">${c.active ? 'فعال' : 'غیرفعال'}</span></td><td><button class="btn sm ghost" data-edit-counselor="${c.id}">${icon('edit')} ویرایش</button></td></tr>`).join('') || `<tr><td colspan="5">${empty('users', 'هنوز مشاوری ثبت نشده؛ با «مشاور جدید» حساب بسازید.')}</td></tr>`}</tbody></table></div></div>`;
+  const secBadge = (sec) => sec === 'elementary' ? '<span class="badge blue">مسئول مقطع ابتدایی (۴ تا ۶)</span>' : sec === 'middle' ? '<span class="badge green">مسئول مقطع متوسطه اول (۷ تا ۹)</span>' : '<span class="badge gray">مشاور</span>';
+  const gradeLabel = (c) => (c.counselor_section ? secBadge(c.counselor_section) + ' <span class="tiny muted">همه دانش‌آموزان و گزارش‌های مقطع</span>' : (c.grades?.length ? c.grades.map((g) => `<span class="badge blue" style="font-size:11px">پایه ${gradeName(g)}</span>`).join(' ') : '<span class="badge gray" style="font-size:11px">همه پایه‌ها</span>') + `<span class="tiny muted">${c.class_ids === null ? 'همهٔ کلاس‌های پایه‌های مجاز' : c.class_ids?.length ? c.class_ids.map(id=>{const cl=meta.classes.find(x=>x.id===id);return cl?`پایه ${gradeName(cl.grade)} ـ ${esc(cl.name)}`:'';}).filter(Boolean).join('، ') : 'بدون کلاس مجاز'}</span>`);
+  el.innerHTML = `<div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>مشاور / مسئول مقطع</th><th>نام کاربری</th><th>محدوده نظارت</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>${list.map(c => `<tr><td><div class="row">${nameAvatar(c.full_name)}<div><b>${esc(c.full_name)}</b><div class="tiny">${secBadge(c.counselor_section)}</div></div></div></td><td><bdi>${esc(c.username || c.national_code || '—')}</bdi></td><td><div class="row wrap" style="gap:4px">${gradeLabel(c)}</div></td><td><span class="badge ${c.active ? 'green' : 'red'}">${c.active ? 'فعال' : 'غیرفعال'}</span></td><td><button class="btn sm ghost" data-edit-counselor="${c.id}">${icon('edit')} ویرایش</button></td></tr>`).join('') || `<tr><td colspan="5">${empty('users', 'هنوز مشاوری ثبت نشده؛ با دکمه‌های بالا حساب بسازید.')}</td></tr>`}</tbody></table></div></div>`;
   const edit = (c = {}) => {
+    const secInit = c.counselor_section || '';
     const selGrades = new Set(c.grades || []);
     modal({
-      title: c.id ? 'ویرایش مشاور' : 'مشاور جدید',
-      body: `<form class="stack" id="counselorForm"><div class="field"><label>نام و نام خانوادگی</label><input class="input" name="full_name" required maxlength="80" value="${esc(c.full_name || '')}"></div><div class="field"><label>نام کاربری</label><input class="input ltr" name="username" autocomplete="off" required maxlength="40" pattern="[a-zA-Z0-9_.]{3,40}" value="${esc(c.username || '')}" ${c.id ? 'readonly' : ''}></div><div class="field"><label>${c.id ? 'رمز جدید (برای حفظ رمز خالی بگذارید)' : 'رمز عبور (حداقل ۶ نویسه)'}</label><input class="input ltr" type="password" name="password" autocomplete="new-password" minlength="6" ${c.id ? '' : 'required'}></div><div class="field"><label>پایه‌های مجاز نظارت (در صورت انتخاب‌نکردن، همه پایه‌ها مجاز است)</label><div class="row wrap" style="gap:8px">${GRADES.map((g) => `<label class="chip ${selGrades.has(g) ? 'on' : ''}" style="cursor:pointer"><input type="checkbox" data-cg="${g}" ${selGrades.has(g) ? 'checked' : ''}> پایه ${gradeName(g)}</label>`).join('')}</div></div>${counselorClassFields(meta.classes,c.class_ids ?? null,'counselor')}<div class="field"><label>وضعیت حساب</label><select class="input" name="active"><option value="1">فعال</option><option value="0" ${c.active === 0 ? 'selected' : ''}>غیرفعال</option></select></div></form>`,
-      onOpen: (m) => { bindCounselorClassFields(m,'counselor'); $$('[data-cg]', m).forEach((cb) => { cb.onchange = () => cb.closest('.chip')?.classList.toggle('on', cb.checked); }); },
-      actions: [{ label: 'انصراف', cls: 'ghost', value: false }, { label: 'ذخیره مشاور', onClick: async m => {
+      title: c.id ? 'ویرایش حساب مشاور / مسئول مقطع' : (secInit === 'elementary' ? 'ساخت پنل مسئول مقطع ابتدایی' : secInit === 'middle' ? 'ساخت پنل مسئول مقطع متوسطه اول' : 'مشاور جدید'),
+      body: `<form class="stack" id="counselorForm"><div class="field"><label>نام و نام خانوادگی</label><input class="input" name="full_name" required maxlength="80" value="${esc(c.full_name || '')}"></div><div class="field"><label>نوع پنل / سمت</label><select class="input" name="counselor_section" id="coSectionSel"><option value="" ${!secInit ? 'selected' : ''}>مشاور عادی (انتخاب پایه و کلاس)</option><option value="elementary" ${secInit === 'elementary' ? 'selected' : ''}>مسئول مقطع ابتدایی (کل پایه‌های ۴، ۵ و ۶ + کل گزارش‌ها)</option><option value="middle" ${secInit === 'middle' ? 'selected' : ''}>مسئول مقطع متوسطه اول (کل پایه‌های ۷، ۸ و ۹ + کل گزارش‌ها)</option></select></div><div class="field"><label>نام کاربری</label><input class="input ltr" name="username" autocomplete="off" required maxlength="40" pattern="[a-zA-Z0-9_.]{3,40}" value="${esc(c.username || '')}" ${c.id ? 'readonly' : ''}></div><div class="field"><label>${c.id ? 'رمز جدید (برای حفظ رمز خالی بگذارید)' : 'رمز عبور (حداقل ۶ نویسه)'}</label><input class="input ltr" type="password" name="password" autocomplete="new-password" minlength="6" ${c.id ? '' : 'required'}></div><div id="coCustomScope"><div class="field"><label>پایه‌های مجاز نظارت (در صورت انتخاب‌نکردن، همه پایه‌ها مجاز است)</label><div class="row wrap" style="gap:8px">${GRADES.map((g) => `<label class="chip ${selGrades.has(g) ? 'on' : ''}" style="cursor:pointer"><input type="checkbox" data-cg="${g}" ${selGrades.has(g) ? 'checked' : ''}> پایه ${gradeName(g)}</label>`).join('')}</div></div>${counselorClassFields(meta.classes,c.class_ids ?? null,'counselor')}</div><div id="coSectionHint" class="badge blue" style="display:none;padding:10px;line-height:1.8">تمام دانش‌آموزان و کل گزارش‌های درسی و مطالعه ارسال‌شده به معلمان و مشاوران در این مقطع به‌صورت کامل نمایش داده می‌شوند.</div><div class="field"><label>وضعیت حساب</label><select class="input" name="active"><option value="1">فعال</option><option value="0" ${c.active === 0 ? 'selected' : ''}>غیرفعال</option></select></div></form>`,
+      onOpen: (m) => {
+        bindCounselorClassFields(m,'counselor');
+        $$('[data-cg]', m).forEach((cb) => { cb.onchange = () => cb.closest('.chip')?.classList.toggle('on', cb.checked); });
+        const syncSec = () => {
+          const v = $('#coSectionSel', m).value;
+          $('#coCustomScope', m).style.display = v ? 'none' : '';
+          $('#coSectionHint', m).style.display = v ? 'block' : 'none';
+        };
+        $('#coSectionSel', m).onchange = syncSec;
+        syncSec();
+      },
+      actions: [{ label: 'انصراف', cls: 'ghost', value: false }, { label: 'ذخیره', onClick: async m => {
         const form = $('#counselorForm', m);
         if (!form.reportValidity()) return false;
         const f = formData(form);
-        const grades = $$('[data-cg]:checked', m).map((cb) => Number(cb.dataset.cg));
-        const body = { ...f, active: f.active === '1', grades, class_ids: readCounselorClassFields(m,'counselor') };
+        const sec = f.counselor_section || '';
+        const grades = sec === 'elementary' ? [4, 5, 6] : sec === 'middle' ? [7, 8, 9] : $$('[data-cg]:checked', m).map((cb) => Number(cb.dataset.cg));
+        const body = { ...f, active: f.active === '1', counselor_section: sec, grades, class_ids: sec ? null : readCounselorClassFields(m,'counselor') };
         if (!body.password) delete body.password;
         if (c.id) await put(`/api/manager/counselors/${c.id}`, body); else await post('/api/manager/counselors', body);
-        toast('حساب مشاور ذخیره شد', 'ok');
+        toast('حساب ذخیره شد', 'ok');
         await counselors(el, params, me);
       } }],
     });
   };
   $('#newCounselor').onclick = () => edit();
+  $('#newElemLead').onclick = () => edit({ counselor_section: 'elementary' });
+  $('#newMidLead').onclick = () => edit({ counselor_section: 'middle' });
   on(el, 'click', '[data-edit-counselor]', (_e, b) => edit(list.find(c => c.id === Number(b.dataset.editCounselor))));
 }
 

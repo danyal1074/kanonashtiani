@@ -3,13 +3,17 @@ import { all, get, run } from './db.js';
 import { fail } from './util.js';
 
 export function counselorScope(user) {
-  const stored = get('SELECT counselor_class_scope,counselor_grades_json FROM users WHERE id=?', user.id);
+  const stored = get('SELECT counselor_class_scope,counselor_grades_json,counselor_section FROM users WHERE id=?', user.id);
+  const sec = stored?.counselor_section || user.counselor_section || '';
+  if (sec === 'elementary') return { grades: [4, 5, 6], classes: null, section: 'elementary' };
+  if (sec === 'middle') return { grades: [7, 8, 9], classes: null, section: 'middle' };
   let grades = [];
   try { grades = JSON.parse(stored?.counselor_grades_json ?? user.counselor_grades_json ?? '[]'); } catch {}
   if (!Array.isArray(grades)) grades = [];
   return {
     grades: grades.map(Number).filter(g => Number.isInteger(g) && g >= 4 && g <= 9),
     classes: stored?.counselor_class_scope ? all('SELECT class_id FROM counselor_classes WHERE counselor_id=? ORDER BY class_id', user.id).map(r=>r.class_id) : null,
+    section: '',
   };
 }
 export function withinCounselorScope(scope, student) {
