@@ -1383,6 +1383,94 @@ export default function register(r) {
 
   r.post('/api/manager/barpa-exams/upload', { roles: ['manager', 'admin'] }, handleBarpaUpload);
 
+  r.post('/api/manager/barpa-exams/upload-single', { roles: ['manager', 'admin'] }, async (ctx) => {
+    const b = ctx.body || {};
+    const centerId = ctx.user.role === 'admin' ? (Number(b.center_id) || ctx.user.center_id) : ctx.user.center_id;
+    if (!centerId) fail(400, 'شناسه کانون الزامی است');
+    const studentId = Number(b.student_id);
+    if (!studentId) fail(400, 'لطفاً دانش‌آموز را انتخاب کنید');
+    const stu = get("SELECT u.id, u.full_name, u.national_code, s.school FROM users u LEFT JOIN students s ON s.user_id=u.id WHERE u.id=? AND u.center_id=? AND u.role='student'", studentId, centerId);
+    if (!stu) fail(404, 'دانش‌آموز در این کانون یافت نشد');
+    if (!b.file || !b.file.data) fail(400, 'لطفاً فایل کارنامه را انتخاب کنید');
+
+    const savedName = saveUpload(b.file, 50);
+    const origName = clampStr(b.file.name, 160) || savedName;
+    const isPdf = origName.toLowerCase().endsWith('.pdf') || String(b.file.data).startsWith('data:application/pdf');
+    let item = null;
+    if (isPdf) {
+      try {
+        const scriptPath = path.join(ROOT, 'scripts', 'parse_barpa_pdf.py');
+        const parsed = await parseBarpaPdfFile(scriptPath, path.join(UPLOAD_DIR, savedName));
+        if (Array.isArray(parsed) && parsed.length) item = parsed[0];
+      } catch {}
+    }
+
+    const grade = clampStr(b.grade, 20) || item?.grade || 'نهم';
+    const stage = b.stage ? String(b.stage).trim() : '';
+    const examTitle = clampStr(b.exam_title, 120) || item?.exam_title || (stage ? `مرحله ${stage} برپا | پایه ${grade}` : `آزمون برپا | پایه ${grade}`);
+    let examId = clampStr(b.exam_id, 80);
+    if (!examId) {
+      const cleanTitle = examTitle.replace(/[^\w\u0600-\u06FF]+/g, '_').replace(/^_+|_+$/g, '');
+      const sPart = stage ? `_stage${stage}` : '';
+      examId = `barpa_${grade}${sPart}_${cleanTitle}`;
+    }
+
+    const total = item?.total_summary || {};
+    const res = run(`
+      INSERT INTO comprehensive_exam_reports (
+        center_id, exam_id, exam_title, grade, student_id, candidate_code,
+        student_name, school_name, total_attendees, overall_traz, overall_rank_all,
+        overall_rank_center, overall_percentage, overall_correct, overall_wrong,
+        overall_unanswered, total_questions, subjects_json, categories_json, answers_json,
+        file_path, file_name
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(exam_id, student_id) DO UPDATE SET
+        exam_title = excluded.exam_title,
+        grade = excluded.grade,
+        candidate_code = COALESCE(excluded.candidate_code, comprehensive_exam_reports.candidate_code),
+        school_name = COALESCE(excluded.school_name, comprehensive_exam_reports.school_name),
+        total_attendees = COALESCE(excluded.total_attendees, comprehensive_exam_reports.total_attendees),
+        overall_traz = COALESCE(excluded.overall_traz, comprehensive_exam_reports.overall_traz),
+        overall_rank_all = COALESCE(excluded.overall_rank_all, comprehensive_exam_reports.overall_rank_all),
+        overall_rank_center = COALESCE(excluded.overall_rank_center, comprehensive_exam_reports.overall_rank_center),
+        overall_percentage = COALESCE(excluded.overall_percentage, comprehensive_exam_reports.overall_percentage),
+        overall_correct = COALESCE(excluded.overall_correct, comprehensive_exam_reports.overall_correct),
+        overall_wrong = COALESCE(excluded.overall_wrong, comprehensive_exam_reports.overall_wrong),
+        overall_unanswered = COALESCE(excluded.overall_unanswered, comprehensive_exam_reports.overall_unanswered),
+        total_questions = COALESCE(excluded.total_questions, comprehensive_exam_reports.total_questions),
+        subjects_json = CASE WHEN excluded.subjects_json != '[]' THEN excluded.subjects_json ELSE comprehensive_exam_reports.subjects_json END,
+        categories_json = CASE WHEN excluded.categories_json != '[]' THEN excluded.categories_json ELSE comprehensive_exam_reports.categories_json END,
+        answers_json = CASE WHEN excluded.answers_json != '[]' THEN excluded.answers_json ELSE comprehensive_exam_reports.answers_json END,
+        file_path = excluded.file_path,
+        file_name = excluded.file_name
+    `,
+      centerId,
+      examId,
+      examTitle,
+      grade,
+      stu.id,
+      toEnDigits(String(item?.candidate_code || stu.national_code || '')).trim() || `STU_${stu.id}`,
+      stu.full_name,
+      clampStr(item?.school_name, 100) || stu.school || null,
+      toNumOrNull(item?.total_attendees),
+      toNumOrNull(total.traz),
+      toNumOrNull(total.rank_all),
+      toNumOrNull(total.rank_center),
+      toNumOrNull(total.percentage),
+      toNumOrNull(total.correct),
+      toNumOrNull(total.wrong),
+      toNumOrNull(total.unanswered),
+      item?.answers?.length ? item.answers.length : null,
+      JSON.stringify(item?.subjects || []),
+      JSON.stringify(item?.categories || []),
+      JSON.stringify(item?.answers || []),
+      savedName,
+      origName
+    );
+    const saved = get('SELECT id FROM comprehensive_exam_reports WHERE exam_id=? AND student_id=?', examId, stu.id);
+    return { ok: true, id: saved?.id || Number(res.lastInsertRowid), parsed: !!item, student_name: stu.full_name, exam_title: examTitle };
+  });
+
   // ---------- خروجی اکسل دانش‌آموزان (با اعمال تمام فیلترها) ----------
 
 
