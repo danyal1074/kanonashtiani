@@ -16,6 +16,36 @@ function topStudiers(centerId, grade, from, to) {
     WHERE u.center_id=? AND s.grade=? AND p.date>=? AND p.date<=? GROUP BY u.id ORDER BY minutes DESC LIMIT 3`, centerId, grade, from, to);
 }
 
+function weeklyTopByGrade(centerId, today) {
+  const ws = weekStart(today);
+  const grades = all(`SELECT DISTINCT s.grade FROM students s JOIN users u ON u.id=s.user_id WHERE u.center_id=? AND u.active=1 ORDER BY s.grade`, centerId).map((r) => r.grade);
+  return grades.map((grade) => {
+    const top = all(`SELECT u.id, u.full_name, c.name class_name,
+      COALESCE(SUM(CASE WHEN date(p.created_at) >= ? THEN p.amount ELSE 0 END), 0) weekly_points,
+      COALESCE(SUM(p.amount), 0) total_points
+      FROM users u
+      JOIN students s ON s.user_id=u.id
+      LEFT JOIN classes c ON c.id=s.class_id
+      LEFT JOIN points p ON p.student_id=u.id
+      WHERE u.center_id=? AND s.grade=? AND u.active=1
+      GROUP BY u.id
+      ORDER BY weekly_points DESC, total_points DESC, u.full_name
+      LIMIT 5`, ws, centerId, grade);
+    return {
+      grade,
+      week_start: ws,
+      students: top.map((r, i) => ({
+        id: r.id,
+        full_name: r.full_name,
+        class_name: r.class_name || '',
+        weekly_points: Math.max(0, r.weekly_points),
+        total_points: Math.max(0, r.total_points),
+        rank: i + 1,
+      })),
+    };
+  });
+}
+
 export function classAssignments(classId, sid) {
   return all(`SELECT a.id, a.title, a.description, a.subject, a.deadline, a.reward_points, a.created_at, u.full_name teacher,
     sb.id sub_id, sb.submitted_at, sb.late, sb.note, sb.file_path, sb.file_name,
@@ -114,6 +144,7 @@ export default function register(r) {
       points: total, level: levelOf(total), rank: rankOf(u.center_id, s.grade, u.id), rankings: studentRankings(u.center_id, s.class_id, u.id), grade: s.grade,
       upcoming, todayClasses,
       top: { today: topStudiers(u.center_id, s.grade, today, today), week: topStudiers(u.center_id, s.grade, weekStart(today), today) },
+      weeklyTopGrades: weeklyTopByGrade(u.center_id, today),
       study: { today: studyToday, goal: center.min_daily_study },
       week: studyWeek(u.id, s.class_id),
       path: { summary: lp.summary, total: lp.steps.length, done: lp.steps.filter((x) => x.done).length, next: lp.steps.find((x) => !x.done) || null },

@@ -1,6 +1,6 @@
 import { studentAvatarAsset } from './student-avatars.js';
 import { studentArt, studentIcon, studentLogo, studentCenterTitle } from './student-icons.js';
-import { api, esc, fa, num, pct, $, $$, on, setHead, icon, isProfilePhoto, WEEKDAYS, faWeekday, jdate, empty } from './core.js';
+import { api, esc, fa, num, pct, $, $$, on, setHead, icon, isProfilePhoto, gradeName, WEEKDAYS, faWeekday, jdate, empty } from './core.js';
 
 export const art = studentArt;
 export { studentLogo };
@@ -29,6 +29,50 @@ const shortcuts = [
 const tile = ([href, image, label, tint], badge = '') => `<a class="student-feature ${tint}" href="#${href}">${art(image)}<b>${label}</b>${badge}</a>`;
 const levelCard = (d) => `<a class="student-level student-panel" href="#/roadmap"><div class="student-level-copy"><h2>سطح پیشرفت من</h2><div class="student-progress" role="progressbar" aria-label="پیشرفت سطح" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${d.level.progress}"><i style="width:${d.level.progress}%"></i></div><small>${d.level.next ? `${num(d.level.next.min - d.level.next.need)} از ${num(d.level.next.min)} امتیاز` : `${num(d.points)} امتیاز · بالاترین سطح`}</small></div><div class="student-level-medal">${art('crown')}<small>سطح</small><b>${esc(d.level.name)}</b></div></a>`;
 
+export function weeklyTopGradesHtml(groups, myGrade, myId) {
+  if (!Array.isArray(groups) || !groups.length) return '';
+  const activeGrade = groups.some((g) => g.grade === myGrade) ? myGrade : groups[0].grade;
+  const renderRows = (grade) => {
+    const grp = groups.find((g) => g.grade === grade) || groups[0];
+    if (!grp || !grp.students.length) return '<div class="small muted" style="padding:8px 0">هنوز امتیازی در این پایه ثبت نشده است</div>';
+    return grp.students.map((s) => {
+      const medal = s.rank === 1 ? 'background:#fef3c7;color:#b45309' : s.rank === 2 ? 'background:#f1f5f9;color:#475569' : s.rank === 3 ? 'background:#ffedd5;color:#c2410c' : 'background:var(--bg);color:var(--muted)';
+      const isMe = s.id === myId;
+      return `<div class="row between wrap" style="padding:9px 12px;border-radius:12px;background:${isMe ? 'rgba(11,107,112,.09)' : 'var(--bg,#f8fafc)'};border:${isMe ? '1px solid rgba(11,107,112,.3)' : '1px solid transparent'}">
+        <div class="row" style="gap:10px"><span class="badge" style="${medal};min-width:28px;justify-content:center;font-weight:700">${num(s.rank)}</span><div><b>${esc(s.full_name)}</b>${isMe ? ' <span class="badge green">شما</span>' : ''}<div class="tiny muted">${s.class_name ? `کلاس ${esc(s.class_name)}` : `پایه ${gradeName(grade)}`}</div></div></div>
+        <div style="text-align:left"><span class="badge yellow">${num(s.weekly_points)} امتیاز هفته</span><div class="tiny muted" style="margin-top:2px">کل: ${num(s.total_points)}</div></div>
+      </div>`;
+    }).join('');
+  };
+  return `<section class="student-panel" id="weeklyTopSection" style="margin-top:16px">
+    <div class="row wrap between" style="margin-bottom:8px"><h2 style="margin:0">${art('trophy')}نفرات برتر هفتگی هر پایه</h2><span class="tiny muted">به‌روزرسانی لحظه‌ای بر اساس امتیاز این هفته</span></div>
+    <div class="row wrap" style="gap:6px;margin-bottom:12px">${groups.map((g) => `<button type="button" class="btn sm ${g.grade === activeGrade ? '' : 'soft'}" data-wtop-grade="${g.grade}">پایه ${gradeName(g.grade)}</button>`).join('')}</div>
+    <div class="stack" id="weeklyTopRows" style="gap:8px">${renderRows(activeGrade)}</div>
+  </section>`;
+}
+
+export function bindWeeklyTopTabs(el, groups, myId) {
+  if (!Array.isArray(groups) || !groups.length) return;
+  on(el, 'click', '[data-wtop-grade]', (_e, btn) => {
+    const grade = Number(btn.dataset.wtopGrade);
+    $$('[data-wtop-grade]', el).forEach((b) => {
+      const onBtn = Number(b.dataset.wtopGrade) === grade;
+      b.classList.toggle('soft', !onBtn);
+    });
+    const grp = groups.find((g) => g.grade === grade);
+    const box = $('#weeklyTopRows', el);
+    if (!box || !grp) return;
+    box.innerHTML = grp.students.length ? grp.students.map((s) => {
+      const medal = s.rank === 1 ? 'background:#fef3c7;color:#b45309' : s.rank === 2 ? 'background:#f1f5f9;color:#475569' : s.rank === 3 ? 'background:#ffedd5;color:#c2410c' : 'background:var(--bg);color:var(--muted)';
+      const isMe = s.id === myId;
+      return `<div class="row between wrap" style="padding:9px 12px;border-radius:12px;background:${isMe ? 'rgba(11,107,112,.09)' : 'var(--bg,#f8fafc)'};border:${isMe ? '1px solid rgba(11,107,112,.3)' : '1px solid transparent'}">
+        <div class="row" style="gap:10px"><span class="badge" style="${medal};min-width:28px;justify-content:center;font-weight:700">${num(s.rank)}</span><div><b>${esc(s.full_name)}</b>${isMe ? ' <span class="badge green">شما</span>' : ''}<div class="tiny muted">${s.class_name ? `کلاس ${esc(s.class_name)}` : `پایه ${gradeName(grade)}`}</div></div></div>
+        <div style="text-align:left"><span class="badge yellow">${num(s.weekly_points)} امتیاز هفته</span><div class="tiny muted" style="margin-top:2px">کل: ${num(s.total_points)}</div></div>
+      </div>`;
+    }).join('') : '<div class="small muted" style="padding:8px 0">هنوز امتیازی در این پایه ثبت نشده است</div>';
+  });
+}
+
 export async function home(el, _p, me) {
   const [d, announcements] = await Promise.all([api('/api/student/dashboard'), api('/api/announcements').catch(() => [])]);
   setHead('خانه', 'یک قدم نزدیک‌تر به رویاهای تو');
@@ -42,8 +86,9 @@ export async function home(el, _p, me) {
     <div class="student-status-grid"><a class="student-rank" href="#/roadmap"><div><h2>رتبه من در پایه</h2><strong>${num(d.rank.rank)}</strong><small>از میان ${num(d.rank.of)} دانش‌آموز</small><span class="student-rank-caption">هر قدمت، یک فرصت برای رشد</span></div>${art('podium')}</a>${levelCard(d)}</div>
     <nav class="student-features" aria-label="دسترسی سریع">${shortcuts.map((item, i) => tile(item, i === 1 ? counter(d.upcoming.length) : '')).join('')}</nav>
     <section class="student-panel student-today"><h2>${art('target')}کارهای امروز من</h2><div class="student-tasks-art">${art('tasks')}</div><div class="student-today-list"><a href="#/study" class="student-today-row ${goal >= 100 ? 'done' : ''}"><span class="student-task-check">${goal >= 100 ? navIcon('check', 16) : ''}</span><b>مطالعه روزانه</b><span>${num(d.study.today)} از ${num(d.study.goal)} دقیقه</span></a>${upcoming.map(a => `<a href="#/assignments" class="student-today-row"><span class="student-task-check"></span><b>${esc(a.title)}</b>${icon(a.subject === 'علوم' ? 'flask' : 'book', {size:26})}</a>`).join('')}${!upcoming.length ? '<a href="#/assignments" class="student-today-row done"><span class="student-task-check">'+navIcon('check',16)+'</span><b>تکلیف انجام‌نشده‌ای نداری</b></a>' : ''}</div></section>
-    </div><section class="student-panel student-events"><h2>${art('calendar')}رویدادهای کانون</h2><a class="student-event-banner" href="#/${notice ? 'announcements' : 'games'}"><div><b>${notice ? esc(notice.title) : 'با یادگیری، به اوج برس!'}</b><span class="student-yellow-button">مشاهده جزئیات ${navIcon('back',16)}</span></div>${art('rocket')}</a><div class="student-event-dots" aria-hidden="true"><i class="active"></i><i></i><i></i><i></i></div></section>
+    </div>${weeklyTopGradesHtml(d.weeklyTopGrades, d.grade, me.user.id)}<section class="student-panel student-events"><h2>${art('calendar')}رویدادهای کانون</h2><a class="student-event-banner" href="#/${notice ? 'announcements' : 'games'}"><div><b>${notice ? esc(notice.title) : 'با یادگیری، به اوج برس!'}</b><span class="student-yellow-button">مشاهده جزئیات ${navIcon('back',16)}</span></div>${art('rocket')}</a><div class="student-event-dots" aria-hidden="true"><i class="active"></i><i></i><i></i><i></i></div></section>
   </div>`;
+  bindWeeklyTopTabs(el, d.weeklyTopGrades, me.user.id);
 }
 
 function subjectArt(subject) {
