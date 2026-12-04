@@ -266,6 +266,47 @@ async function examDetail(el, { id }) {
   $('#delExam').onclick = async () => { if (await confirmBox('آزمون و همه نتایج آن حذف شود؟', 'حذف')) { await del(`/api/teacher/exams/${id}`); toast('حذف شد', 'ok'); location.hash = '#/exams'; } };
 }
 
+function openClassScoreModal(sid, sname, onDone) {
+  const presets = [
+    ['+۱', 1, 'پاسخ یا مشارکت خوب در کلاس'],
+    ['+۲', 2, 'فعالیت مثبت و حل تمرین کلاسی'],
+    ['+۵', 5, 'عملکرد درخشان در فعالیت کلاسی'],
+    ['-۱', -1, 'تذکر کلاسی'],
+    ['-۲', -2, 'بی‌نظمی یا عدم آمادگی در کلاس'],
+    ['-۵', -5, 'عدم همکاری یا بی‌نظمی جدی در کلاس'],
+  ];
+  const reasons = ['مشارکت فعال در کلاس', 'پاسخ صحیح در کلاس', 'نظم و آمادگی کامل', 'بی‌نظمی کلاسی', 'عدم همراهی کتاب یا تکلیف'];
+  modal({
+    title: `${icon('star', { size: 16 })} نمره مثبت / منفی کلاسی — ${esc(sname)}`,
+    body: `<form class="stack" id="ptsForm">
+      <div class="tiny muted">ثبت این نمره مستقیماً روی امتیاز کل، رتبه پایه و رتبه‌بندی هفتگی دانش‌آموز اثر می‌گذارد.</div>
+      <div class="field"><label>انتخاب سریع نمره</label><div class="row wrap" style="gap:6px">${presets.map(([lbl, val, rsn]) => `<button type="button" class="btn sm ${val > 0 ? 'soft' : 'ghost'}" data-pts-preset="${val}" data-pts-reason="${esc(rsn)}" style="color:${val > 0 ? 'var(--green,#15803d)' : 'var(--red,#b91c1c)'}">${lbl}</button>`).join('')}</div></div>
+      <div class="field"><label>مقدار نمره (بین ۲۰- تا ۲۰+)</label><input class="input" type="number" name="amount" value="2" min="-20" max="20" required></div>
+      <div class="field"><label>علت ثبت نمره</label><div class="row wrap" style="gap:6px;margin-bottom:6px">${reasons.map((r) => `<button type="button" class="chip" data-pts-rsn-chip="${esc(r)}">${esc(r)}</button>`).join('')}</div><input class="input" name="reason" placeholder="مثلاً: مشارکت فعال در کلاس"></div>
+    </form>`,
+    onOpen: (m) => {
+      on(m, 'click', '[data-pts-preset]', (_e, btn) => {
+        m.querySelector('[name=amount]').value = btn.dataset.ptsPreset;
+        if (!m.querySelector('[name=reason]').value.trim()) m.querySelector('[name=reason]').value = btn.dataset.ptsReason;
+      });
+      on(m, 'click', '[data-pts-rsn-chip]', (_e, btn) => {
+        m.querySelector('[name=reason]').value = btn.dataset.ptsRsnChip;
+      });
+    },
+    actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
+      label: 'ثبت نمره کلاسی',
+      onClick: async (m) => {
+        const data = formData($('#ptsForm', m));
+        const amt = Math.round(Number(data.amount));
+        if (!amt || Math.abs(amt) > 20) throw new Error('مقدار نمره باید عددی غیرصفر بین ۲۰- تا ۲۰+ باشد');
+        await post(`/api/teacher/students/${sid}/points`, { amount: amt, reason: data.reason });
+        toast(amt > 0 ? `نمره مثبت (+${fa(amt)}) ثبت شد و رتبه به‌روز شد` : `نمره منفی (${fa(amt)}) ثبت شد و رتبه به‌روز شد`, 'ok');
+        if (onDone) await onDone();
+      },
+    }],
+  });
+}
+
 // ================= دانش‌آموزان =================
 async function students(el) {
   const [classes, overview] = await Promise.all([myClasses(), api('/api/teacher/overview').catch(() => ({}))]);
@@ -278,7 +319,7 @@ async function students(el) {
     el.innerHTML = filterBar(classes, q) + `<div class="card"><input class="input" id="sSearch" placeholder=" جستجوی نام…" style="margin-bottom:12px"><div class="table-wrap"><table class="table"><thead><tr><th>رتبه پایه</th><th>دانش‌آموز</th><th>کلاس</th><th>امتیاز</th><th>سطح</th><th>میانگین آزمون</th><th>غیبت ماه</th><th>مطالعه هفته</th><th>عملیات</th></tr></thead><tbody id="sBody">
       ${list.map((s) => `<tr class="click" data-href="#/students/${s.id}" data-name="${esc(s.full_name)}"><td><b>${fa(s.rank)}</b></td><td>${esc(s.full_name)}</td><td>${gradeName(s.grade)} ${esc(s.class_name)}</td><td><b>${fa(s.points)}</b></td><td>${s.level.name}</td>
       <td>${s.avg_percent == null ? '—' : `<span class="badge ${s.avg_percent >= 75 ? 'green' : s.avg_percent >= 50 ? 'yellow' : 'red'}">${pct(s.avg_percent)}</span>`}</td><td>${s.absences ? `<span class="neg">${fa(s.absences)}</span>` : '۰'}</td><td>${fa(s.week_minutes)} دقیقه</td>
-      <td><button type="button" class="btn sm soft" data-transfer="${s.id}" data-name="${esc(s.full_name)}" data-cls="${s.class_id}" title="انتقال به کلاس دیگر" style="padding:3px 8px;font-size:11px;display:inline-flex;align-items:center;gap:4px">${icon('arrow-right-left', { size: 13 })} انتقال کلاس</button></td></tr>`).join('')}</tbody></table></div></div>`;
+      <td><div class="row wrap" style="gap:4px"><button type="button" class="btn sm soft" data-score="${s.id}" data-name="${esc(s.full_name)}" title="ثبت نمره مثبت یا منفی کلاسی" style="padding:3px 8px;font-size:11px;display:inline-flex;align-items:center;gap:4px">${icon('star', { size: 13 })} نمره کلاسی (+/-)</button><button type="button" class="btn sm soft" data-transfer="${s.id}" data-name="${esc(s.full_name)}" data-cls="${s.class_id}" title="انتقال به کلاس دیگر" style="padding:3px 8px;font-size:11px;display:inline-flex;align-items:center;gap:4px">${icon('arrow-right-left', { size: 13 })} انتقال کلاس</button></div></td></tr>`).join('')}</tbody></table></div></div>`;
     bindFilter(el, q, draw);
     $('#sSearch', el).oninput = (e) => $$('#sBody tr', el).forEach((tr) => { tr.style.display = tr.dataset.name.includes(e.target.value.trim()) ? '' : 'none'; });
   };
@@ -315,6 +356,10 @@ async function students(el) {
     });
   };
 
+  on(el, 'click', '[data-score]', (e, btn) => {
+    e.stopPropagation();
+    openClassScoreModal(Number(btn.dataset.score), btn.dataset.name, draw);
+  });
   on(el, 'click', '[data-transfer]', (e, btn) => {
     e.stopPropagation();
     openTransferModal(Number(btn.dataset.transfer), btn.dataset.name, Number(btn.dataset.cls));
@@ -384,7 +429,7 @@ async function students(el) {
   };
 
   on(el, 'click', 'tr[data-href]', (e, tr) => {
-    if (e.target.closest('[data-transfer]')) return;
+    if (e.target.closest('button, [data-transfer], [data-score]')) return;
     location.hash = tr.dataset.href;
   });
 }
@@ -457,8 +502,7 @@ async function studentDetail(el, { id }) {
       ]
     });
   };
-  $('#givePts').onclick = () => modal({ title: ' امتیاز کلاسی', body: `<form class="stack" id="ptsForm"><div class="field"><label>امتیاز (بین ۲۰- تا ۲۰)</label><input class="input" type="number" name="amount" value="3" min="-20" max="20"></div><div class="field"><label>بابت</label><input class="input" name="reason" placeholder="مثلاً: مشارکت فعال در کلاس"></div></form>`,
-    actions: [{ label: 'انصراف', cls: 'ghost', value: false }, { label: 'ثبت امتیاز', onClick: async (m) => { await post(`/api/teacher/students/${id}/points`, formData($('#ptsForm', m))); toast('امتیاز ثبت شد', 'ok'); studentDetail(el, { id }); } }] });
+  $('#givePts').onclick = () => openClassScoreModal(id, d.info.full_name, () => studentDetail(el, { id }));
 }
 
 // ================= برنامه پومودوروی هفتگی =================
