@@ -227,10 +227,11 @@ export default function register(r) {
     };
   });
   r.post('/api/student/pomodoro', S, (ctx) => {
-    const minutes = Math.round(Number(ctx.body.minutes));
+    const reqMin = ctx.body.minutes == null ? 25 : Math.round(Number(ctx.body.minutes));
     const subject = clampStr(ctx.body.subject, 40);
     if (!subject) fail(400, 'درس را انتخاب کن');
-    if (!(minutes >= 15 && minutes <= 60)) fail(400, 'مدت پومودورو نامعتبر است');
+    if (reqMin !== 25) fail(400, 'مدت هر پومودورو باید دقیقاً ۲۵ دقیقه باشد');
+    const minutes = 25;
     const last = get('SELECT created_at FROM pomodoros WHERE student_id=? ORDER BY id DESC LIMIT 1', ctx.user.id);
     if (last && Date.now() - new Date(last.created_at.replace(' ', 'T') + 'Z').getTime() < (minutes - 1) * 60e3) fail(429, 'پومودوروی قبلی تازه ثبت شده است');
     const today = ymd();
