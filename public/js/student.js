@@ -75,9 +75,20 @@ export const bottomNav = (me) => [
 const subjBubble = (s) => `<div class="sub-ico" style="background:${SOFT[subjTint(s)]};color:${SUBJ_COLOR[subjTint(s)]}">${subjIcon(s, 20)}</div>`;
 
 // ================= تکالیف =================
+const reviewBadge = (st) => st === 'approved'
+  ? '<span class="badge green">تأیید شده توسط معلم</span>'
+  : st === 'needs_revision'
+    ? '<span class="badge orange">نیاز به اصلاح</span>'
+    : '<span class="badge">در انتظار بررسی معلم</span>';
+
+const isImgPath = (p) => /\.(png|jpe?g|webp|gif)$/i.test(p || '');
+
 async function assignments(el) {
-  setHead('تکالیف من', 'تکالیفت را به‌موقع بفرست تا امتیاز تشویقی بگیری؛ تأخیر امتیاز منفی دارد');
-  const list = await api('/api/student/assignments');
+  setHead('تکالیف من', 'تکالیفت را به‌موقع بفرست یا عکس/فایل تکلیف انجام‌شده را مستقیم برای معلم بارگذاری کن');
+  const [list, hw] = await Promise.all([
+    api('/api/student/assignments'),
+    api('/api/student/homework-uploads').catch(() => ({ uploads: [], teachers: [] })),
+  ]);
   let tab = 'todo';
   const status = (a) => (a.sub_id ? (a.late ? 'late-sent' : 'sent') : countdown(a.deadline).late ? 'overdue' : 'todo');
   const draw = () => {
@@ -86,19 +97,65 @@ async function assignments(el) {
       const st = status(a);
       const badge = { todo: '', sent: '<span class="badge green"> ارسال شد</span>', 'late-sent': '<span class="badge orange"> با تأخیر ارسال شد</span>', overdue: '<span class="badge red"> دیرکرد</span>' }[st];
       return `<div class="card ${st === 'overdue' ? 'tint-pink' : ''}"><div class="row" style="align-items:flex-start">${subjBubble(a.subject)}
-        <div class="grow"><div class="row wrap"><h3 style="font-size:16px">${esc(a.title)}</h3>${badge}</div>
+        <div class="grow"><div class="row wrap"><h3 style="font-size:16px">${esc(a.title)}</h3>${badge}${a.sub_id ? reviewBadge(a.review_status) : ''}</div>
         <div class="tiny muted">${esc(a.subject || '')} • ${esc(a.teacher || '')} • مهلت: ${jdate(a.deadline, { weekday: true })} ساعت ${jtime(a.deadline)}</div>
         ${a.description ? `<p class="small" style="margin:8px 0 0">${esc(a.description)}</p>` : ''}
-        ${a.sub_id ? `<div class="small" style="margin-top:8px;background:var(--bg);border-radius:12px;padding:8px 12px">${icon('upload', { size: 16 })} ${jdate(a.submitted_at)} ${jtime(a.submitted_at)}${a.note ? ` — «${esc(a.note)}»` : ''}${a.file_path ? ` • <a href="/uploads/${esc(a.file_path)}" target="_blank">${icon('file-text', { size: 16 })} ${esc(a.file_name || 'فایل')}</a>` : ''}</div>` : ''}
+        ${a.sub_id ? `<div class="small" style="margin-top:8px;background:var(--bg);border-radius:12px;padding:8px 12px">${icon('upload', { size: 16 })} ${jdate(a.submitted_at)} ${jtime(a.submitted_at)}${a.note ? ` — «${esc(a.note)}»` : ''}${a.file_path ? ` • <a href="/uploads/${esc(a.file_path)}" target="_blank">${icon('file-text', { size: 16 })} ${esc(a.file_name || 'فایل')}</a>` : ''}${a.file_path && isImgPath(a.file_path) ? `<div style="margin-top:8px"><a href="/uploads/${esc(a.file_path)}" target="_blank"><img src="/uploads/${esc(a.file_path)}" alt="${esc(a.file_name || 'تصویر تکلیف')}" style="max-height:140px;border-radius:10px;border:1px solid var(--line)"></a></div>` : ''}${a.teacher_comment ? `<div style="margin-top:6px;color:var(--ink)"><b>نظر معلم:</b> ${esc(a.teacher_comment)}</div>` : ''}</div>` : ''}
         </div></div>
         <div class="row wrap" style="justify-content:space-between;margin-top:12px">${st === 'todo' || st === 'overdue' ? cdHtml(a.deadline) : '<span></span>'}
         <div class="row"><span class="badge yellow">${icon('star', { size: 16 })} ${fa(a.reward_points)} امتیاز</span>${st === 'todo' || st === 'overdue' || (st === 'sent' && !countdown(a.deadline).late) ? `<button class="btn sm ${st === 'overdue' ? 'red' : ''}" data-submit="${a.id}">${a.sub_id ? ' ویرایش ارسال' : ' ارسال تکلیف'}</button>` : ''}</div></div></div>`;
     }).join('') : empty(tab === 'todo' ? 'check-circle' : 'inbox', tab === 'todo' ? 'همه تکالیف را انجام داده‌ای! آفرین!' : 'موردی نیست');
   };
   const cnt = (t) => list.filter((a) => (t === 'todo' ? status(a) === 'todo' : t === 'sent' ? a.sub_id : status(a) === 'overdue')).length;
-  el.innerHTML = `<div class="seg" style="margin-bottom:16px">${[['todo', ' در انتظار'], ['overdue', ' دیرکرد'], ['sent', ' ارسال‌شده'], ['all', 'همه']].map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${l} ${k !== 'all' ? `(${fa(cnt(k))})` : ''}</button>`).join('')}</div><div class="stack" id="asgList"></div>`;
+  const directHtml = hw.uploads.length ? `<div class="card" style="margin-top:18px"><div class="card-title">${icon('image', { size: 18 })} فایل‌ها و عکس‌های ارسالی مستقیم برای معلم</div><div class="stack">${hw.uploads.map((u) => `
+    <div style="background:var(--bg);border-radius:12px;padding:10px 12px"><div class="row wrap between"><div><b>${esc(u.title)}</b>${u.subject ? ` <span class="tiny muted">(${esc(u.subject)})</span>` : ''}<div class="tiny muted">معلم: ${esc(u.teacher_name || '—')} • ${jdate(u.created_at)} ${jtime(u.created_at)}</div></div>${reviewBadge(u.review_status)}</div>
+    ${u.note ? `<div class="small" style="margin-top:6px">«${esc(u.note)}»</div>` : ''}
+    <div class="row wrap" style="margin-top:8px"><a class="btn ghost sm" href="/uploads/${esc(u.file_path)}" target="_blank">${icon('file-text', { size: 15 })} ${esc(u.file_name || 'مشاهده فایل')}</a></div>
+    ${isImgPath(u.file_path) ? `<div style="margin-top:8px"><a href="/uploads/${esc(u.file_path)}" target="_blank"><img src="/uploads/${esc(u.file_path)}" alt="${esc(u.file_name || 'تکلیف')}" style="max-height:150px;border-radius:10px;border:1px solid var(--line)"></a></div>` : ''}
+    ${u.teacher_comment ? `<div class="small" style="margin-top:6px"><b>نظر معلم:</b> ${esc(u.teacher_comment)}</div>` : ''}</div>`).join('')}</div></div>` : '';
+
+  el.innerHTML = `<div class="card" style="margin-bottom:16px;border-right:4px solid var(--brand,#0b6b70)"><div class="row wrap between"><div><div class="card-title" style="margin-bottom:4px">${icon('upload', { size: 18 })} بارگذاری عکس یا فایل تکلیف برای معلم</div><div class="small muted">عکس دفتر، برگه تمرین یا فایل تکلیف انجام‌شده را مستقیماً برای معلم خود بفرستید تا بررسی و تأیید شود.</div></div><button class="btn" id="uploadDirectHw">${icon('image', { size: 16 })} ارسال عکس / فایل تکلیف</button></div></div>
+    <div class="seg" style="margin-bottom:16px">${[['todo', ' در انتظار'], ['overdue', ' دیرکرد'], ['sent', ' ارسال‌شده'], ['all', 'همه']].map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${l} ${k !== 'all' ? `(${fa(cnt(k))})` : ''}</button>`).join('')}</div><div class="stack" id="asgList"></div>${directHtml}`;
   draw();
   on(el, 'click', '[data-tab]', (e, b) => { tab = b.dataset.tab; $$('[data-tab]', el).forEach((x) => x.classList.toggle('on', x === b)); draw(); });
+  on(el, 'click', '#uploadDirectHw', () => {
+    if (!hw.teachers.length) return toast('هنوز معلمی برای کلاس شما ثبت نشده است', 'err');
+    modal({
+      title: `${icon('upload', { size: 16 })} ارسال عکس یا فایل تکلیف برای معلم`,
+      body: `<div class="stack">
+        <div class="field"><label>انتخاب معلم</label><select class="input" name="teacher_id">${hw.teachers.map((t) => `<option value="${t.id}">${esc(t.full_name)}${t.subjects ? ` (${esc(t.subjects)})` : ''}</option>`).join('')}</select></div>
+        <div class="form-grid"><div class="field"><label>عنوان تکلیف</label><input class="input" name="title" required placeholder="مثلاً: تمرین صفحه ۴۵"></div><div class="field"><label>نام درس (اختیاری)</label><input class="input" name="subject" placeholder="مثلاً: ریاضی"></div></div>
+        <div class="field"><label>توضیح برای معلم (اختیاری)</label><textarea class="input" name="note" placeholder="توضیح کوتاه درباره تکلیف..."></textarea></div>
+        <div class="field"><label>عکس یا فایل تکلیف (تصویر، PDF، Word یا ZIP — حداکثر ۸ مگابایت)</label><input class="input" type="file" name="file" accept="image/*,.pdf,.doc,.docx,.zip,.txt" required></div>
+        <div id="hwFilePreview"></div></div>`,
+      onOpen: (m) => {
+        m.querySelector('[name=file]').onchange = (ev) => {
+          const f = ev.target.files[0];
+          const pv = m.querySelector('#hwFilePreview');
+          if (f && f.type.startsWith('image/')) {
+            const url = URL.createObjectURL(f);
+            pv.innerHTML = `<img src="${url}" alt="پیش‌نمایش" style="max-height:170px;border-radius:10px;border:1px solid var(--line)">`;
+          } else pv.innerHTML = '';
+        };
+      },
+      actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
+        label: 'ارسال برای معلم', onClick: async (m) => {
+          const f = m.querySelector('[name=file]').files[0];
+          if (!f) throw new Error('لطفاً عکس یا فایل تکلیف را انتخاب کنید');
+          const file = await fileToData(f);
+          await post('/api/student/homework-uploads', {
+            teacher_id: Number(m.querySelector('[name=teacher_id]').value),
+            title: m.querySelector('[name=title]').value.trim() || 'تکلیف ارسالی',
+            subject: m.querySelector('[name=subject]').value.trim(),
+            note: m.querySelector('[name=note]').value.trim(),
+            file,
+          });
+          toast('فایل تکلیف با موفقیت برای معلم ارسال شد', 'ok');
+          assignments(el);
+        },
+      }],
+    });
+  });
   on(el, 'click', '[data-submit]', (e, b) => {
     const a = list.find((x) => x.id === Number(b.dataset.submit));
     const late = countdown(a.deadline).late;

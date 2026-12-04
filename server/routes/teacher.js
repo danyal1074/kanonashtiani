@@ -240,9 +240,40 @@ export default function register(r) {
     const a = get('SELECT a.*, c.name class_name, c.grade FROM assignments a JOIN classes c ON c.id=a.class_id WHERE a.id=?', Number(ctx.params.id));
     if (!a) fail(404, 'تکلیف یافت نشد');
     ownClass(ctx.user.id, a.class_id);
-    a.students = all(`SELECT u.id, u.full_name, s.avatar, sb.note, sb.file_path, sb.file_name, sb.submitted_at, sb.late FROM students s JOIN users u ON u.id=s.user_id
+    a.students = all(`SELECT u.id, u.full_name, s.avatar, sb.id sub_id, sb.note, sb.file_path, sb.file_name, sb.submitted_at, sb.late,
+      sb.review_status, sb.teacher_comment, sb.reviewed_at
+      FROM students s JOIN users u ON u.id=s.user_id
       LEFT JOIN submissions sb ON sb.assignment_id=? AND sb.student_id=u.id WHERE s.class_id=? AND u.active=1 ORDER BY sb.submitted_at IS NULL, u.full_name`, a.id, a.class_id);
     return a;
+  });
+  r.post('/api/teacher/submissions/:id/review', T, (ctx) => {
+    const sub = get(`SELECT sb.*, a.class_id, a.teacher_id FROM submissions sb JOIN assignments a ON a.id=sb.assignment_id WHERE sb.id=?`, Number(ctx.params.id));
+    if (!sub) fail(404, 'ارسال یافت نشد');
+    ownClass(ctx.user.id, sub.class_id);
+    const status = ctx.body.review_status === 'needs_revision' ? 'needs_revision' : 'approved';
+    const comment = clampStr(ctx.body.teacher_comment, 1000) || null;
+    run(`UPDATE submissions SET review_status=?, teacher_comment=?, reviewed_at=datetime('now'), reviewed_by=? WHERE id=?`,
+      status, comment, ctx.user.id, sub.id);
+    return { ok: true, review_status: status, teacher_comment: comment };
+  });
+  r.get('/api/teacher/homework-uploads', T, (ctx) => {
+    const rows = all(`SELECT h.*, u.full_name student_name, c.name class_name, c.grade
+      FROM homework_uploads h
+      JOIN users u ON u.id=h.student_id
+      LEFT JOIN classes c ON c.id=h.class_id
+      WHERE h.teacher_id=? AND h.center_id=?
+      ORDER BY CASE h.review_status WHEN 'pending' THEN 0 WHEN 'needs_revision' THEN 1 ELSE 2 END, h.id DESC`,
+    ctx.user.id, ctx.user.center_id);
+    return { rows, pendingCount: rows.filter((x) => x.review_status === 'pending').length };
+  });
+  r.post('/api/teacher/homework-uploads/:id/review', T, (ctx) => {
+    const h = get('SELECT * FROM homework_uploads WHERE id=? AND teacher_id=? AND center_id=?', Number(ctx.params.id), ctx.user.id, ctx.user.center_id);
+    if (!h) fail(404, 'فایل تکلیف یافت نشد');
+    const status = ctx.body.review_status === 'needs_revision' ? 'needs_revision' : 'approved';
+    const comment = clampStr(ctx.body.teacher_comment, 1000) || null;
+    run(`UPDATE homework_uploads SET review_status=?, teacher_comment=?, reviewed_at=datetime('now'), reviewed_by=? WHERE id=?`,
+      status, comment, ctx.user.id, h.id);
+    return { ok: true, review_status: status, teacher_comment: comment };
   });
   r.get('/api/teacher/assignments-report', T, (ctx) => {
     const cls = classFilter(ctx.user.id, ctx.query);

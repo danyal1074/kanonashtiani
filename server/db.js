@@ -1070,6 +1070,35 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
     const uCols = database.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
     if (!uCols.includes('counselor_section')) database.exec("ALTER TABLE users ADD COLUMN counselor_section TEXT NOT NULL DEFAULT ''");
   },
+  // نسخه ۲۹: بررسی و تأیید فایل‌های تکلیف توسط معلم و ارسال مستقیم عکس/فایل تکلیف برای معلم
+  (database) => {
+    const subCols = database.prepare('PRAGMA table_info(submissions)').all().map((c) => c.name);
+    if (!subCols.includes('review_status')) database.exec("ALTER TABLE submissions ADD COLUMN review_status TEXT NOT NULL DEFAULT 'pending' CHECK (review_status IN ('pending','approved','needs_revision'))");
+    if (!subCols.includes('teacher_comment')) database.exec('ALTER TABLE submissions ADD COLUMN teacher_comment TEXT');
+    if (!subCols.includes('reviewed_at')) database.exec('ALTER TABLE submissions ADD COLUMN reviewed_at TEXT');
+    if (!subCols.includes('reviewed_by')) database.exec('ALTER TABLE submissions ADD COLUMN reviewed_by INTEGER REFERENCES users(id)');
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS homework_uploads (
+        id INTEGER PRIMARY KEY,
+        center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        teacher_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        class_id INTEGER REFERENCES classes(id) ON DELETE SET NULL,
+        subject TEXT,
+        title TEXT NOT NULL,
+        note TEXT,
+        file_path TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        review_status TEXT NOT NULL DEFAULT 'pending' CHECK (review_status IN ('pending','approved','needs_revision')),
+        teacher_comment TEXT,
+        reviewed_at TEXT,
+        reviewed_by INTEGER REFERENCES users(id),
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS ix_hw_uploads_teacher ON homework_uploads(teacher_id, review_status);
+      CREATE INDEX IF NOT EXISTS ix_hw_uploads_student ON homework_uploads(student_id, id DESC);
+    `);
+  },
 ];
 
 export function migrate(database = db) {
