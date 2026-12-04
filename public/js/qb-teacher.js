@@ -96,6 +96,7 @@ async function renderQuestionsList(body, mode) {
       <div class="row wrap" style="gap:8px;align-items:center">
         <input class="input" id="qbQ" placeholder="جستجوی متن سؤال، مبحث یا شناسه…" style="flex:2 1 200px">
         <select class="input" id="qbBook" style="flex:1 1 150px"><option value="">همه کتاب‌ها</option>${books.map((b) => `<option value="${esc(b.id)}">${esc(b.title)}</option>`).join('')}</select>
+        <select class="input" id="qbCh" style="flex:1 1 150px"><option value="">همه فصل‌ها</option></select>
         <select class="input" id="qbType" style="flex:1 1 130px"><option value="">همه انواع</option>${Object.entries(TYPE_LABELS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
         <select class="input" id="qbDiff" style="flex:1 1 110px"><option value="">همه سطوح</option>${[1, 2, 3, 4, 5].map((d) => `<option value="${d}">دشواری ${fa(d)}</option>`).join('')}</select>
         <select class="input" id="qbSt" style="flex:1 1 130px"><option value="">همه وضعیت‌ها</option>${Object.entries(STATUS_LABELS).map(([k, [v]]) => `<option value="${k}" ${defaultStatus === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
@@ -122,6 +123,7 @@ async function renderQuestionsList(body, mode) {
     const params = new URLSearchParams();
     if ($('#qbQ', body).value.trim()) params.set('q', $('#qbQ', body).value.trim());
     if ($('#qbBook', body).value) params.set('book_id', $('#qbBook', body).value);
+    if ($('#qbCh', body).value) params.set('chapter_id', $('#qbCh', body).value);
     if ($('#qbType', body).value) params.set('type', $('#qbType', body).value);
     if ($('#qbDiff', body).value) params.set('difficulty', $('#qbDiff', body).value);
     if ($('#qbSt', body).value) params.set('status', $('#qbSt', body).value);
@@ -153,7 +155,19 @@ async function renderQuestionsList(body, mode) {
       </table></div>` : empty('inbox', 'سؤالی با این فیلترها یافت نشد');
   }
 
-  for (const id of ['#qbBook', '#qbType', '#qbDiff', '#qbSt', '#qbImg']) $(id, body).onchange = load;
+  $('#qbBook', body).onchange = async () => {
+    const bid = $('#qbBook', body).value;
+    const chSel = $('#qbCh', body);
+    chSel.innerHTML = '<option value="">همه فصل‌ها</option>';
+    if (bid) {
+      try {
+        const det = await api(`/api/qb/books/${encodeURIComponent(bid)}`);
+        chSel.innerHTML += (det.chapters || []).map((c) => `<option value="${c.id}">فصل ${fa(c.number)}: ${esc(c.title)}</option>`).join('');
+      } catch {}
+    }
+    load();
+  };
+  for (const id of ['#qbCh', '#qbType', '#qbDiff', '#qbSt', '#qbImg']) $(id, body).onchange = load;
   let t; for (const id of ['#qbQ', '#qbPg']) $(id, body).oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
   on(body, 'change', '#qbAllChk', (e, c) => {
     $$('.qb-row-chk', body).forEach((x) => { x.checked = c.checked; if (c.checked) selected.add(Number(x.value)); else selected.delete(Number(x.value)); });
@@ -577,7 +591,7 @@ async function renderOfficialExams(body) {
       const chapters = detail.chapters || [];
       const firstNum = defaultChNum || String(chapters[0]?.number || '');
       chBox.innerHTML = `
-        <label>انتخاب فصل‌ها</label>
+        <div class="row between" style="margin-bottom:6px"><label style="margin:0">انتخاب فصل‌ها</label><button type="button" class="btn ghost sm" id="offAllCh">انتخاب همه فصل‌ها</button></div>
         <div class="stack" style="gap:6px;max-height:180px;overflow:auto;padding:8px;border:1px solid var(--line);border-radius:10px;background:#fafcfb">
           ${chapters.map((c) => `
             <label class="row small" style="gap:8px;cursor:pointer">
@@ -585,6 +599,8 @@ async function renderOfficialExams(body) {
               <span>فصل ${fa(c.number)}: ${esc(c.title)} <small class="muted">(${fa(c.q_count ?? 0)} سؤال)</small></span>
             </label>`).join('') || '<div class="tiny muted">فصلی ثبت نشده است</div>'}
         </div>`;
+      const allOffBtn = $('#offAllCh', chBox);
+      if (allOffBtn) allOffBtn.onclick = () => { const cbs = $$('input[name="chapter_ids"]', chBox); const allOn = cbs.every((x) => x.checked); cbs.forEach((x) => { x.checked = !allOn; }); allOffBtn.textContent = allOn ? 'انتخاب همه فصل‌ها' : 'لغو انتخاب همه'; };
       const selCh = chapters.find((c) => String(c.number) === String(firstNum));
       if (selCh) {
         $('#offTitle', body).value = `آزمون فصل ${fa(selCh.number)} (${selCh.title})`;

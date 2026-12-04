@@ -44,9 +44,10 @@ export const nav = (me) => [
   { path: '/lessons', icon: 'book', label: 'درس‌ها' },
   { path: '/schedule', icon: 'calendar', label: 'برنامه هفتگی' },
   { path: '/library', icon: 'book', label: 'کتابخانه' },
-  ...(me.textbooks_enabled ? [{ path: '/textbooks', icon: 'book', label: 'کتاب‌های درسی (دمو)' }] : []),
+  ...(me.textbooks_enabled ? [{ path: '/textbooks', icon: 'book', label: 'کتاب‌های درسی' }] : []),
   { path: '/classes', icon: 'video', label: 'کلاس آنلاین' },
   { path: '/assignments', icon: 'clipboard', label: 'تکالیف' },
+  { path: '/exam-center', icon: 'award', label: 'مرکز آزمون رشد' },
   { path: '/exams', icon: 'file-check', label: 'آزمون‌ها' },
   { path: '/qb-builder', icon: 'sparkles', label: 'ساخت آزمون' },
   { path: '/results', icon: 'award', label: 'کارنامه و نتایج' },
@@ -319,7 +320,7 @@ async function study(el) {
       <form class="card span2 stack" id="srForm" style="gap:12px">
         <div class="card-title"><span class="ib">${icon('file-text', { size: 18 })}</span>ثبت گزارش دستی مطالعه روزانه به مشاور</div>
         <p class="small muted" style="margin:0">زمان مطالعه و تعداد تست هر درس را جداگانه وارد کنید تا مشاور دقیقاً گزارش روزانه شما را ببیند.</p>
-        <div class="field" style="max-width:300px"><label>تاریخ مطالعه (شمسی)</label>${dateField('srDate', todayYmd, { minYear: 1403, maxYear: 1407 })}</div>
+        <div class="field" style="max-width:300px"><label>تاریخ مطالعه (شمسی)</label><div id="srDateWrap">${dateField('srDate', todayYmd, { minYear: 1403, maxYear: 1407 })}</div></div>
         <datalist id="srSubjList">${subjects.map((s) => `<option value="${esc(s)}">`).join('')}</datalist>
         <div class="stack" id="srRows" style="gap:10px"></div>
         <div><button type="button" class="btn soft sm" id="srAddRow">${icon('plus', { size: 15 })} افزودن درس دیگر</button></div>
@@ -389,8 +390,8 @@ async function study(el) {
     srRowsBox.innerHTML = '';
     (rep.items || []).forEach((it) => addSrRow(it));
     $('#srNote', el).value = rep.note || '';
-    const [yy, mm, dd] = rep.report_date.split('-');
-    if (yy && $('#srDateY', el)) { /* handled by dateField if needed */ }
+    const dWrap = $('#srDateWrap', el);
+    if (dWrap) dWrap.innerHTML = dateField('srDate', rep.report_date, { minYear: 1403, maxYear: 1407 });
     toast(`گزارش ${jdate(rep.report_date)} برای ویرایش بارگذاری شد`, 'ok');
   });
   on(el, 'click', '[data-sr-rm]', async (_e, b) => {

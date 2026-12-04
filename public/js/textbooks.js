@@ -328,6 +328,13 @@ export async function textbookView(el, { id }) {
     const step = spread ? 2 : 1;
     if (current < to) { current = Math.min(to, current + step); show(1); }
   };
+  const onTbKey = (e) => {
+    if (!el.isConnected) return document.removeEventListener('keydown', onTbKey);
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+    if (e.key === 'ArrowLeft') $('#tbNext', el)?.click();
+    if (e.key === 'ArrowRight') $('#tbPrev', el)?.click();
+  };
+  document.addEventListener('keydown', onTbKey);
   $('#tbPageInput', el).onchange = (e) => {
     const p = Number(en(e.target.value.trim()));
     if (Number.isInteger(p) && p >= 1 && p <= book.printed_pages) {

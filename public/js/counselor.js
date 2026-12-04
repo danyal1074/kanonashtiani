@@ -231,15 +231,25 @@ function qbAttemptsCard(list, individual=false){
  return card('آزمون‌های کتاب و بانک سؤال', list?.length ? `<div class="stack" style="gap:8px">${list.map(x=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px;border:1px solid #e2e8f0;border-radius:10px"><div>${!individual?`<b><a href="#/students/${x.student_id}">${esc(x.student_name)}</a></b> · `:''}<b>${esc(x.title)}</b> <small class="muted">(${esc(x.book_title||'')})</small></div><strong>${percent(x.percent)}</strong></div>`).join('')}</div>` : noData('آزمونی ثبت نشده است'), 'trophy');
 }
 async function submissionsView(el,_p,me){
- setHead('گزارش‌های ارسالی به معلم و مشاور', sectionLabel(me));
- const students=await api(`${END}/students`);let days=30,id='',subTab='all';
+ setHead('گزارش‌های ارسالی به معلم و مشاور', sectionLabel(me), '<button class="btn sm ghost" id="coSubCsv">' + coIcon('download', 16) + ' خروجی گزارش</button>');
+ const students=await api(`${END}/students`);let days=30,id='',subTab='all',lastData=null;
  const draw=async()=>{
   const d=await api(`${END}/student-submissions?days=${days}${id?'&student_id='+id:''}`);
+  lastData=d;
   el.innerHTML=`<div class="co-study-page">${filterBar(students,id)}${tabs([['all','همه گزارش‌ها'],['study','گزارش مطالعه (مشاور)'],['assignments','تکالیف (معلم)'],['exams','آزمون‌های فصلی']],subTab,'co-sub-tabs')}${subTab==='all'||subTab==='study'?manualReportsCard(d.study_reports||[],false):''}${subTab==='all'||subTab==='assignments'?assignmentsCard(d.assignments||[],false):''}${subTab==='all'||subTab==='exams'?qbAttemptsCard(d.qb_exams||[],false):''}</div>`;
   $('#coStudent',el).onchange=async e=>{id=e.target.value;await draw();};
   on(el,'click','.co-sub-tabs [data-tab]',async(_e,b)=>{subTab=b.dataset.tab;await draw();});
  };
  await draw();
+ $('#coSubCsv')?.addEventListener('click',()=>{
+  const rows=[['نوع گزارش','نام دانش‌آموز','پایه','عنوان / درس','جزئیات / نتیجه','تاریخ']];
+  for(const r of lastData?.study_reports||[]) rows.push(['مطالعه دستی',r.student_name,gradeName(r.grade),`${r.total_minutes} دقیقه`,(r.items||[]).map(i=>`${i.subject}:${i.minutes}د`).join(' | '),jdate(r.report_date)]);
+  for(const a of lastData?.assignments||[]) rows.push(['تکلیف معلم',a.student_name,gradeName(a.grade),a.title,a.subject,jdate(a.submitted_at)]);
+  for(const q of lastData?.qb_exams||[]) rows.push(['آزمون فصلی',q.student_name,gradeName(q.grade),q.title,`${q.percent ?? 0}%`,jdate(q.submitted_at)]);
+  const cell=v=>`"${String(v??'').replace(/^[=+\-@\t\r]/,"'").replace(/"/g,'""')}"`;
+  const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+  const a=document.createElement('a');a.href=url;a.download=`section-submissions-${today()}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('خروجی گزارش آماده شد','ok');
+ });
 }
 
 export const counselorViews = { dashboard, studentsView, profileView, studyView, examsView, plansView, sessionsView, reportsView, submissionsView };

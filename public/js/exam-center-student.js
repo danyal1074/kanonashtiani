@@ -124,7 +124,9 @@ async function renderChapterBuilder(body, qParams) {
     const chs = detail.chapters || [];
     const targetCh = preCh || String(chs[0]?.number || '');
     if (s === 'chapter') {
-      box.innerHTML = `<div class="field"><label>انتخاب فصل‌های کتاب</label><div class="stack" style="gap:6px;max-height:200px;overflow:auto;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fafcfb">${chs.map((c) => `<label class="row small" style="gap:8px;cursor:pointer"><input type="checkbox" name="chapter_ids" value="${c.id}" ${String(c.number) === String(targetCh) ? 'checked' : ''}><span>فصل ${fa(c.number)}: ${esc(c.title)} <small class="muted">(${fa(c.q_count ?? 0)} سؤال)</small></span></label>`).join('') || '<div class="tiny muted">فصلی ثبت نشده</div>'}</div></div>`;
+      box.innerHTML = `<div class="field"><div class="row between" style="margin-bottom:6px"><label style="margin:0">انتخاب فصل‌های کتاب</label><button type="button" class="btn ghost sm" id="ecAllCh">انتخاب همه فصل‌ها</button></div><div class="stack" style="gap:6px;max-height:200px;overflow:auto;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fafcfb">${chs.map((c) => `<label class="row small" style="gap:8px;cursor:pointer"><input type="checkbox" name="chapter_ids" value="${c.id}" ${String(c.number) === String(targetCh) ? 'checked' : ''}><span>فصل ${fa(c.number)}: ${esc(c.title)} <small class="muted">(${fa(c.q_count ?? 0)} سؤال)</small></span></label>`).join('') || '<div class="tiny muted">فصلی ثبت نشده</div>'}</div></div>`;
+      const allBtn = $('#ecAllCh', box);
+      if (allBtn) allBtn.onclick = () => { const cbs = $$('input[name="chapter_ids"]', box); const allOn = cbs.every((x) => x.checked); cbs.forEach((x) => { x.checked = !allOn; }); allBtn.textContent = allOn ? 'انتخاب همه فصل‌ها' : 'لغو انتخاب همه'; };
     } else if (s === 'lesson') {
       box.innerHTML = `<div class="field"><label>انتخاب درس</label><select class="input" name="lesson_id">${(detail.lessons || []).map((l) => `<option value="${l.id}">${esc(l.title)}</option>`).join('') || '<option value="">درسی ثبت نشده</option>'}</select></div>`;
     } else {
