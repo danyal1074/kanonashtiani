@@ -232,7 +232,7 @@ async function results(el) {
     <section class="student-exam-summary student-panel"><div><h2>میانگین آزمون‌های من</h2><strong>${mean == null ? '—' : pct(mean)}</strong><small>${fa(list.length)} آزمون ثبت‌شده</small></div>${studentDesign.art('trophy')}</section>
     ${chrono.length > 1 ? `<section class="student-panel"><h2>${studentDesign.art('chart')}روند پیشرفت تحصیلی</h2>${lineChart(chrono.map(r=>jdate(r.created_at,{year:false})),[{name:'درصد آزمون',color:'#08bb61',values:chrono.map(r=>r.percent)}],{max:100,height:180})}</section>` : ''}
     <section class="student-panel"><h2>${studentDesign.art('books')}میانگین درس‌ها</h2>${studentDesign.averagesHtml(studentDesign.lessonAverages(list))}</section>
-    ${reports.length ? `<section class="student-panel"><h2>${studentDesign.art('exam')}کارنامه‌های جامع برپا</h2>${L.barpaList(reports)}</section>` : ''}
+    ${reports.length ? `${L.barpaComparisonHtml(reports)}<section class="student-panel"><h2>${studentDesign.art('exam')}کارنامه‌های جامع برپا</h2>${L.barpaList(reports)}</section>` : ''}
     <div class="seg" role="tablist" aria-label="نوع آزمون">${[['all','همه آزمون‌ها'],['online','آزمون‌های آنلاین'],['kanoon','آزمون‌های کانون']].map(([key,label])=>`<button role="tab" aria-selected="${key===tab}" class="${key===tab?'on':''}" data-result-tab="${key}">${label}</button>`).join('')}</div>
     <div class="student-exam-results" id="studentExamResults"></div></div>`;
   const draw = () => {
