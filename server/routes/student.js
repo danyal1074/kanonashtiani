@@ -18,7 +18,8 @@ function topStudiers(centerId, grade, from, to) {
 
 export function classAssignments(classId, sid) {
   return all(`SELECT a.id, a.title, a.description, a.subject, a.deadline, a.reward_points, a.created_at, u.full_name teacher,
-    sb.id sub_id, sb.submitted_at, sb.late, sb.note, sb.file_path, sb.file_name
+    sb.id sub_id, sb.submitted_at, sb.late, sb.note, sb.file_path, sb.file_name,
+    sb.review_status, sb.teacher_comment, sb.reviewed_at
     FROM assignments a LEFT JOIN users u ON u.id=a.teacher_id LEFT JOIN submissions sb ON sb.assignment_id=a.id AND sb.student_id=?
     WHERE a.class_id=? ORDER BY a.deadline DESC`, sid, classId);
 }
@@ -146,11 +147,47 @@ export default function register(r) {
     const fileName = ctx.body.file ? clampStr(ctx.body.file.name, 120) : (prev?.file_name ?? null);
     tx(() => {
       run(`INSERT INTO submissions (assignment_id, student_id, note, file_path, file_name, late) VALUES (?,?,?,?,?,?)
-        ON CONFLICT(assignment_id, student_id) DO UPDATE SET note=excluded.note, file_path=excluded.file_path, file_name=excluded.file_name, late=excluded.late, submitted_at=datetime('now')`,
+        ON CONFLICT(assignment_id, student_id) DO UPDATE SET note=excluded.note, file_path=excluded.file_path, file_name=excluded.file_name, late=excluded.late, submitted_at=datetime('now'), review_status='pending', teacher_comment=NULL, reviewed_at=NULL, reviewed_by=NULL`,
       a.id, ctx.user.id, note, file, fileName, late);
       if (!late && a.reward_points > 0) addPoints(ctx.user.id, a.reward_points, 'تکلیف', `ارسال به‌موقع تکلیف «${a.title}»`, `asg:${a.id}`);
     });
     return { ok: true, late: !!late, reward: late ? 0 : a.reward_points };
+  });
+
+  r.get('/api/student/homework-uploads', S, (ctx) => {
+    const s = studentInfo(ctx.user.id);
+    const uploads = all(`SELECT h.*, u.full_name teacher_name
+      FROM homework_uploads h LEFT JOIN users u ON u.id=h.teacher_id
+      WHERE h.student_id=? ORDER BY h.id DESC`, ctx.user.id);
+    const teachers = all(`SELECT u.id, u.full_name,
+      COALESCE(GROUP_CONCAT(DISTINCT COALESCE(NULLIF(tc.subject,''), NULLIF(sc.subject,''))), '') subjects
+      FROM users u
+      LEFT JOIN teacher_classes tc ON tc.teacher_id=u.id AND tc.class_id=?
+      LEFT JOIN schedule sc ON sc.teacher_id=u.id AND sc.class_id=?
+      WHERE u.center_id=? AND u.role='teacher' AND u.active=1
+        AND (tc.teacher_id IS NOT NULL OR sc.teacher_id IS NOT NULL OR NOT EXISTS (
+          SELECT 1 FROM teacher_classes tc2 WHERE tc2.class_id=?
+        ))
+      GROUP BY u.id
+      ORDER BY u.full_name`, s?.class_id || 0, s?.class_id || 0, ctx.user.center_id, s?.class_id || 0);
+    return { uploads, teachers };
+  });
+
+  r.post('/api/student/homework-uploads', S, (ctx) => {
+    const s = studentInfo(ctx.user.id);
+    const teacherId = Number(ctx.body.teacher_id);
+    const teacher = get(`SELECT id, full_name FROM users WHERE id=? AND center_id=? AND role='teacher' AND active=1`, teacherId, ctx.user.center_id);
+    if (!teacher) fail(400, 'معلم انتخاب‌شده معتبر نیست');
+    if (!ctx.body.file || !ctx.body.file.data) fail(400, 'لطفاً عکس یا فایل تکلیف را انتخاب کنید');
+    const title = clampStr(ctx.body.title, 120) || 'تکلیف ارسالی';
+    const subject = clampStr(ctx.body.subject, 60) || '';
+    const note = clampStr(ctx.body.note, 2000) || '';
+    const filePath = saveUpload(ctx.body.file);
+    const fileName = clampStr(ctx.body.file.name, 120) || 'homework';
+    const info = run(`INSERT INTO homework_uploads (center_id, student_id, teacher_id, class_id, subject, title, note, file_path, file_name)
+      VALUES (?,?,?,?,?,?,?,?,?)`,
+    ctx.user.center_id, ctx.user.id, teacher.id, s?.class_id || null, subject, title, note, filePath, fileName);
+    return { ok: true, id: Number(info.lastInsertRowid), file_path: filePath, file_name: fileName };
   });
 
   // ---------- آزمون آنلاین ----------

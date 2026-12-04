@@ -10,6 +10,8 @@ export function canReadUpload(user, name) {
   if (payment) return user.role === 'admin' || (user.center_id === payment.center_id && (user.role === 'manager' || (user.role === 'student' && user.id === payment.student_id)));
   const submissions = all('SELECT s.student_id,a.center_id,a.class_id,a.teacher_id FROM submissions s JOIN assignments a ON a.id=s.assignment_id WHERE s.file_path=? OR s.file_path=?',name,url);
   if (submissions.length) return submissions.some(s => user.role === 'admin' || (user.center_id === s.center_id && (user.role === 'manager' || user.id === s.student_id || (user.role === 'teacher' && (s.teacher_id === user.id || get('SELECT 1 FROM teacher_classes WHERE teacher_id=? AND class_id=?',user.id,s.class_id) || get('SELECT 1 FROM schedule WHERE teacher_id=? AND class_id=?',user.id,s.class_id))))));
+  const hwUploads = all('SELECT student_id,teacher_id,center_id FROM homework_uploads WHERE file_path=? OR file_path=?',name,url);
+  if (hwUploads.length) return hwUploads.some(h => user.role === 'admin' || (user.center_id === h.center_id && (user.role === 'manager' || user.id === h.student_id || user.id === h.teacher_id)));
   if (user.role === 'admin') return true;
   const material = get('SELECT center_id,grade FROM materials WHERE url=?',url);
   if (material) {
