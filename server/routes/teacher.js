@@ -475,7 +475,7 @@ export default function register(r) {
   });
 
   // ---------- ویدیو و جزوه ----------
-  const ALLOWED_MAT_EXT = new Set(['.pdf', '.mp4', '.mov', '.mkv', '.avi', '.webm', '.m4v', '.jpg', '.jpeg', '.png', '.webp', '.zip', '.doc', '.docx', '.ppt', '.pptx', '.mp3']);
+  const ALLOWED_MAT_EXT = new Set(['.pdf', '.mp4', '.mov', '.mkv', '.avi', '.webm', '.m4v', '.jpg', '.jpeg', '.png', '.webp', '.zip', '.rar', '.7z', '.doc', '.docx', '.ppt', '.pptx', '.xls', '.xlsx', '.txt', '.mp3', '.wav', '.m4a']);
 
   r.get('/api/teacher/materials', T, (ctx) => all('SELECT * FROM materials WHERE center_id=? ORDER BY id DESC', ctx.user.center_id));
   r.post('/api/teacher/materials', T, (ctx) => {
