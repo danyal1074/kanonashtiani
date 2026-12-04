@@ -11,6 +11,7 @@ import { questionBankView, qbBookDetailView } from './qb-teacher.js';
 export const nav = (me) => [
   { path: '/home', icon: 'chart', label: 'داشبورد' },
   { path: '/students', icon: 'users', label: 'مدیریت دانش‌آموزان' },
+  { path: '/database', icon: 'database', label: 'بانک اطلاعاتی کانون' },
   { path: '/staff', icon: 'board', label: 'معلمان، کلاس‌ها و برنامه' },
   { path: '/counselors', icon: 'users', label: 'مدیریت مشاوران' },
   { path: '/meetings', icon: 'clipboard', label: 'مصوبات جلسات' },
@@ -1585,11 +1586,174 @@ async function accountingClassic(el, _p, me) {
 }
 
 
+// ================= بانک اطلاعاتی کانون =================
+async function centerDatabase(el) {
+  setHead('بانک اطلاعاتی کانون', 'فیلتر پیشرفته اطلاعات شناسایی افراد و کلاس‌ها با خروجی فوری اکسل و PDF');
+  const md = await meta();
+  let scope = 'students';
+  const filters = { q: '', grade: '', class_id: '', gender: '', school: '', pay: '', profile: '', role: '' };
+  const defaultCols = {
+    students: ['full_name', 'national_code', 'grade', 'class_name', 'father_name', 'parent_phone', 'school'],
+    staff: ['full_name', 'role_label', 'national_code', 'mobile', 'classes_summary'],
+    classes: ['name', 'grade', 'student_count', 'male_count', 'female_count', 'teachers_summary'],
+  };
+  let selectedCols = new Set(defaultCols[scope]);
+  let lastData = { rows: [], columns: [], total: 0 };
+
+  const fmtCell = (k, val) => {
+    if (val == null || val === '') return '—';
+    if (k === 'grade') return `پایه ${gradeName(val)}`;
+    if (['national_code', 'parent_phone', 'phone2', 'mobile', 'birth_date', 'student_count', 'male_count', 'female_count'].includes(k)) return fa(val);
+    return esc(val);
+  };
+
+  const activeParams = () => {
+    const p = new URLSearchParams({ scope });
+    Object.entries(filters).forEach(([k, v]) => { if (v) p.set(k, v); });
+    if (selectedCols.size) p.set('cols', [...selectedCols].join(','));
+    return p;
+  };
+
+  const renderFilters = () => {
+    const clsOpts = md.classes.filter((c) => !filters.grade || c.grade === Number(filters.grade));
+    if (scope === 'staff') {
+      return `
+        <input class="input" id="dbQ" placeholder="جست‌وجوی نام، کد ملی، نام کاربری یا موبایل..." value="${esc(filters.q)}" style="flex:2 1 220px">
+        <select class="input" id="dbRole" style="flex:1 1 140px"><option value="">همهٔ سمت‌ها</option><option value="teacher" ${filters.role === 'teacher' ? 'selected' : ''}>معلمان</option><option value="counselor" ${filters.role === 'counselor' ? 'selected' : ''}>مشاوران</option></select>
+        <select class="input" id="dbGender" style="flex:1 1 120px"><option value="">همهٔ جنسیت‌ها</option><option value="m" ${filters.gender === 'm' ? 'selected' : ''}>مرد</option><option value="f" ${filters.gender === 'f' ? 'selected' : ''}>زن</option></select>
+      `;
+    }
+    if (scope === 'classes') {
+      return `
+        <input class="input" id="dbQ" placeholder="جست‌وجوی نام کلاس..." value="${esc(filters.q)}" style="flex:2 1 220px">
+        <select class="input" id="dbGrade" style="flex:1 1 140px"><option value="">همهٔ پایه‌ها</option>${md.grades.map((g) => `<option value="${g}" ${Number(filters.grade) === g ? 'selected' : ''}>پایه ${gradeName(g)}</option>`).join('')}</select>
+      `;
+    }
+    return `
+      <input class="input" id="dbQ" placeholder="جست‌وجوی نام، کد ملی، نام پدر/مادر، موبایل یا مدرسه..." value="${esc(filters.q)}" style="flex:2 1 240px">
+      <select class="input" id="dbGrade" style="flex:1 1 130px"><option value="">همهٔ پایه‌ها</option>${md.grades.map((g) => `<option value="${g}" ${Number(filters.grade) === g ? 'selected' : ''}>پایه ${gradeName(g)}</option>`).join('')}</select>
+      <select class="input" id="dbClass" style="flex:1 1 140px"><option value="">همهٔ کلاس‌ها</option>${clsOpts.map((c) => `<option value="${c.id}" ${Number(filters.class_id) === c.id ? 'selected' : ''}>${gradeName(c.grade)} ${esc(c.name)}</option>`).join('')}</select>
+      <select class="input" id="dbGender" style="flex:1 1 115px"><option value="">جنسیت</option><option value="m" ${filters.gender === 'm' ? 'selected' : ''}>پسر</option><option value="f" ${filters.gender === 'f' ? 'selected' : ''}>دختر</option></select>
+      <select class="input" id="dbSchool" style="flex:1 1 140px"><option value="">همهٔ مدارس</option>${(md.schools || []).map((s) => `<option value="${esc(s)}" ${filters.school === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
+      <select class="input" id="dbPay" style="flex:1 1 135px"><option value="">وضعیت شهریه</option><option value="paid" ${filters.pay === 'paid' ? 'selected' : ''}>پرداخت‌شده</option><option value="unpaid" ${filters.pay === 'unpaid' ? 'selected' : ''}>پرداخت‌نشده</option><option value="pending" ${filters.pay === 'pending' ? 'selected' : ''}>در انتظار تأیید</option><option value="locked" ${filters.pay === 'locked' ? 'selected' : ''}>قفل‌شده</option><option value="free" ${filters.pay === 'free' ? 'selected' : ''}>معاف</option></select>
+      <select class="input" id="dbProfile" style="flex:1 1 135px"><option value="">وضعیت پرونده</option><option value="done" ${filters.profile === 'done' ? 'selected' : ''}>تکمیل‌شده</option><option value="missing" ${filters.profile === 'missing' ? 'selected' : ''}>ناقص</option></select>
+    `;
+  };
+
+  const renderTable = () => {
+    const cols = lastData.columns.filter(([k]) => selectedCols.has(k));
+    const activeCols = cols.length ? cols : lastData.columns;
+    $('#dbCount', el).textContent = `${fa(lastData.total)} رکورد یافت شد`;
+    $('#dbColBar', el).innerHTML = lastData.columns.map(([k, lbl]) => `
+      <button type="button" class="chip ${selectedCols.has(k) ? 'on' : ''}" data-db-col="${k}">${esc(lbl)}</button>
+    `).join('');
+    $('#dbTableBox', el).innerHTML = lastData.rows.length
+      ? `<table class="table"><thead><tr><th>#</th>${activeCols.map(([, l]) => `<th>${esc(l)}</th>`).join('')}</tr></thead>
+         <tbody>${lastData.rows.map((r, i) => `<tr><td>${fa(i + 1)}</td>${activeCols.map(([k]) => `<td class="${['national_code', 'parent_phone', 'phone2', 'mobile'].includes(k) ? 'num' : ''}">${fmtCell(k, r[k])}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+      : empty('search', 'با فیلترهای انتخاب‌شده موردی یافت نشد');
+  };
+
+  const load = async () => {
+    lastData = await api(`/api/manager/database?${activeParams()}`);
+    renderTable();
+  };
+
+  const drawShell = async () => {
+    el.innerHTML = `
+      <div class="seg" style="margin-bottom:14px">
+        <button type="button" data-db-scope="students" class="${scope === 'students' ? 'on' : ''}">${icon('users', { size: 15 })} دانش‌آموزان</button>
+        <button type="button" data-db-scope="staff" class="${scope === 'staff' ? 'on' : ''}">${icon('board', { size: 15 })} معلمان و مشاوران</button>
+        <button type="button" data-db-scope="classes" class="${scope === 'classes' ? 'on' : ''}">${icon('layers', { size: 15 })} کلاس‌ها</button>
+      </div>
+      <div class="card" style="margin-bottom:14px">
+        <div class="row wrap" style="gap:8px;margin-bottom:10px" id="dbFilterRow">${renderFilters()}<button type="button" class="btn ghost sm" id="dbClearBtn">${icon('x', { size: 14 })} پاک‌کردن فیلترها</button></div>
+        <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:6px">
+          <div class="row wrap between" style="margin-bottom:6px"><span class="tiny muted bold">ستون‌های نمایش و خروجی:</span><div class="row" style="gap:6px"><button type="button" class="btn ghost sm" id="dbColsAll">انتخاب همه</button><button type="button" class="btn ghost sm" id="dbColsDef">حالت پیش‌فرض</button></div></div>
+          <div class="row wrap" style="gap:6px" id="dbColBar"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row wrap between" style="margin-bottom:12px;gap:8px">
+          <b id="dbCount" class="small">در حال بارگذاری...</b>
+          <div class="row wrap" style="gap:8px">
+            <button type="button" class="btn sm" id="dbExportXlsx">${icon('download', { size: 15 })} خروجی اکسل (.xlsx)</button>
+            <button type="button" class="btn soft sm" id="dbExportPdf">${icon('printer', { size: 15 })} خروجی PDF / چاپ</button>
+          </div>
+        </div>
+        <div class="table-wrap" style="max-height:560px" id="dbTableBox"></div>
+      </div>`;
+
+    let qTimer;
+    $('#dbFilterRow', el).oninput = (ev) => {
+      if (ev.target.id === 'dbQ') {
+        clearTimeout(qTimer);
+        qTimer = setTimeout(() => { filters.q = ev.target.value.trim(); load(); }, 250);
+      }
+    };
+    $('#dbFilterRow', el).onchange = (ev) => {
+      const id = ev.target.id;
+      if (id === 'dbGrade') { filters.grade = ev.target.value; filters.class_id = ''; $('#dbFilterRow', el).querySelector('#dbClass') && ($('#dbFilterRow', el).innerHTML = renderFilters() + '<button type="button" class="btn ghost sm" id="dbClearBtn">پاک‌کردن فیلترها</button>'); }
+      if (id === 'dbClass') filters.class_id = ev.target.value;
+      if (id === 'dbGender') filters.gender = ev.target.value;
+      if (id === 'dbSchool') filters.school = ev.target.value;
+      if (id === 'dbPay') filters.pay = ev.target.value;
+      if (id === 'dbProfile') filters.profile = ev.target.value;
+      if (id === 'dbRole') filters.role = ev.target.value;
+      load();
+    };
+    await load();
+  };
+
+  on(el, 'click', '[data-db-scope]', (_e, b) => {
+    scope = b.dataset.dbScope;
+    Object.keys(filters).forEach((k) => { filters[k] = ''; });
+    selectedCols = new Set(defaultCols[scope]);
+    drawShell();
+  });
+  on(el, 'click', '#dbClearBtn', () => {
+    Object.keys(filters).forEach((k) => { filters[k] = ''; });
+    drawShell();
+  });
+  on(el, 'click', '[data-db-col]', (_e, b) => {
+    const k = b.dataset.dbCol;
+    if (selectedCols.has(k) && selectedCols.size > 1) selectedCols.delete(k);
+    else selectedCols.add(k);
+    renderTable();
+  });
+  on(el, 'click', '#dbColsAll', () => { selectedCols = new Set(lastData.columns.map(([k]) => k)); renderTable(); });
+  on(el, 'click', '#dbColsDef', () => { selectedCols = new Set(defaultCols[scope]); renderTable(); });
+  on(el, 'click', '#dbExportXlsx', () => {
+    const a = document.createElement('a');
+    a.href = `/api/manager/database/export.xlsx?${activeParams()}`;
+    a.download = `kanon-database-${scope}.xlsx`;
+    a.click();
+    toast('فایل اکسل آماده و دانلود شد', 'ok');
+  });
+  on(el, 'click', '#dbExportPdf', () => {
+    const cols = lastData.columns.filter(([k]) => selectedCols.has(k));
+    const activeCols = cols.length ? cols : lastData.columns;
+    const scopeName = { students: 'دانش‌آموزان', staff: 'معلمان و مشاوران', classes: 'کلاس‌ها' }[scope];
+    printOverlay(`<div dir="rtl" style="padding:18px;font-family:Vazirmatn,Tahoma,sans-serif">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0b6b70;padding-bottom:10px;margin-bottom:12px">
+        <div><h2 style="margin:0;color:#0b6b70">بانک اطلاعاتی کانون — ${scopeName}</h2><div style="font-size:12px;color:#64748b;margin-top:4px">${esc(state.me?.center?.name || 'کانون نخبه‌پروری')} · تعداد: ${fa(lastData.total)} مورد</div></div>
+        <div style="font-size:12px;color:#475569">${jdate(state.me?.today || new Date().toISOString().slice(0, 10))}</div>
+      </div>
+      <table style="width:100%;border-collapse:collapse;font-size:11px">
+        <thead><tr style="background:#f1f5f9">${['ردیف', ...activeCols.map(([, l]) => l)].map((h) => `<th style="border:1px solid #cbd5e1;padding:6px;text-align:right">${esc(h)}</th>`).join('')}</tr></thead>
+        <tbody>${lastData.rows.map((r, i) => `<tr><td style="border:1px solid #cbd5e1;padding:5px">${fa(i + 1)}</td>${activeCols.map(([k]) => `<td style="border:1px solid #cbd5e1;padding:5px">${fmtCell(k, r[k])}</td>`).join('')}</tr>`).join('')}</tbody>
+      </table>
+    </div>`, { title: `بانک اطلاعاتی کانون — ${scopeName}` });
+  });
+
+  await drawShell();
+}
+
 export const routes = [
   { path: '/home', view: home },
   { path: '/counselors', view: counselors },
   { path: '/meetings', view: meetings },
   { path: '/students', view: (el, p, me) => (isNewLook() ? students : studentsClassic)(el, p, me) },
+  { path: '/database', view: centerDatabase },
   { path: '/staff', view: staff },
   { path: '/timetable', view: managerTimetable },
   { path: '/fees', view: (el, p, me) => (isNewLook() ? fees : feesClassic)(el, p, me) },
