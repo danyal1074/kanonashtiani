@@ -367,6 +367,176 @@ export default function register(r) {
     ctx.res.end(buf);
   });
 
+  // ---------- بانک اطلاعاتی کانون (کوئری و خروجی اکسل با فیلتر و ستون‌های انتخابی) ----------
+  function queryDatabase(ctx) {
+    const scope = ['students', 'staff', 'classes'].includes(ctx.query.scope) ? ctx.query.scope : 'students';
+    const q = clampStr(ctx.query.q, 60);
+    const grade = Number(ctx.query.grade) || 0;
+    const cls = Number(ctx.query.class_id) || 0;
+    const gender = ctx.query.gender || '';
+    const school = clampStr(ctx.query.school, 80);
+    const pay = ctx.query.pay || '';
+    const profile = ctx.query.profile || '';
+    const roleFilter = ctx.query.role || '';
+    const cid = ctx.user.center_id;
+    const payFa = { paid: 'پرداخت‌شده', pending: 'در انتظار تأیید', unpaid: 'پرداخت‌نشده', rejected: 'ردشده', free: 'معاف' };
+
+    if (scope === 'staff') {
+      const where = ['u.center_id=?', 'u.active=1', "(u.role IN ('teacher','counselor') OR u.is_counselor=1)"];
+      const p = [cid];
+      if (roleFilter === 'teacher') where.push("u.role='teacher'");
+      else if (roleFilter === 'counselor') where.push("(u.role='counselor' OR u.is_counselor=1)");
+      if (gender) { where.push('u.gender=?'); p.push(gender); }
+      if (q) { where.push('(u.full_name LIKE ? OR u.national_code LIKE ? OR u.username LIKE ? OR u.mobile LIKE ?)'); p.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`); }
+      const raw = all(`SELECT u.id, u.full_name, u.role, u.is_counselor, u.counselor_section, u.username, u.national_code, u.mobile, u.gender
+        FROM users u WHERE ${where.join(' AND ')} ORDER BY u.role, u.full_name`, ...p);
+      const rows = raw.map((u) => {
+        const tCls = all(`SELECT c.grade, c.name, GROUP_CONCAT(tc.subject, '، ') subj FROM teacher_classes tc JOIN classes c ON c.id=tc.class_id WHERE tc.teacher_id=? GROUP BY c.id ORDER BY c.grade, c.name`, u.id);
+        const roleLabel = u.role === 'counselor' ? (u.counselor_section === 'elementary' ? 'مشاور (مسئول ابتدایی)' : u.counselor_section === 'middle1' ? 'مشاور (مسئول متوسطه اول)' : 'مشاور') : (u.is_counselor ? 'معلم / مشاور' : 'معلم');
+        return {
+          id: u.id,
+          full_name: u.full_name,
+          role_label: roleLabel,
+          username: u.username || '',
+          national_code: u.national_code || '',
+          mobile: u.mobile || '',
+          gender_label: u.gender === 'f' ? 'زن' : 'مرد',
+          classes_summary: tCls.map((c) => `پایه ${c.grade} ${c.name}${c.subj ? ` (${c.subj})` : ''}`).join(' | ') || '—',
+        };
+      });
+      return { scope, rows, total: rows.length };
+    }
+
+    if (scope === 'classes') {
+      const where = ['c.center_id=?'];
+      const p = [cid];
+      if (grade) { where.push('c.grade=?'); p.push(grade); }
+      if (q) { where.push('c.name LIKE ?'); p.push(`%${q}%`); }
+      const raw = all(`SELECT c.id, c.name, c.grade FROM classes c WHERE ${where.join(' AND ')} ORDER BY c.grade, c.name`, ...p);
+      const rows = raw.map((c) => {
+        const stCount = get(`SELECT COUNT(*) n, SUM(CASE WHEN u.gender='m' THEN 1 ELSE 0 END) m, SUM(CASE WHEN u.gender='f' THEN 1 ELSE 0 END) f
+          FROM students s JOIN users u ON u.id=s.user_id WHERE s.class_id=? AND u.active=1`, c.id);
+        const teachers = all(`SELECT u.full_name, GROUP_CONCAT(tc.subject, '، ') subj FROM teacher_classes tc JOIN users u ON u.id=tc.teacher_id WHERE tc.class_id=? AND u.active=1 GROUP BY u.id ORDER BY u.full_name`, c.id);
+        const subjects = all(`SELECT DISTINCT subject FROM teacher_classes WHERE class_id=? ORDER BY subject`, c.id).map((x) => x.subject).join('، ');
+        return {
+          id: c.id,
+          name: c.name,
+          grade: c.grade,
+          student_count: stCount?.n || 0,
+          male_count: stCount?.m || 0,
+          female_count: stCount?.f || 0,
+          subjects: subjects || '—',
+          teachers_summary: teachers.map((t) => `${t.full_name} (${t.subj})`).join(' | ') || '—',
+        };
+      });
+      return { scope, rows, total: rows.length };
+    }
+
+    const where = ['u.center_id=?', "u.role='student'", 'u.active=1'];
+    const p = [cid];
+    if (grade) { where.push('s.grade=?'); p.push(grade); }
+    if (cls) { where.push('s.class_id=?'); p.push(cls); }
+    if (gender) { where.push('u.gender=?'); p.push(gender); }
+    if (school) { where.push('s.school=?'); p.push(school); }
+    if (profile === 'done') where.push('s.profile_done=1');
+    else if (profile === 'missing') where.push('s.profile_done=0');
+    if (q) {
+      where.push('(u.full_name LIKE ? OR u.national_code LIKE ? OR u.username LIKE ? OR s.parent_phone LIKE ? OR s.father_name LIKE ? OR s.mother_name LIKE ? OR s.school LIKE ?)');
+      p.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+    }
+    const raw = all(`SELECT u.id, u.full_name, u.username, u.national_code, u.gender, s.grade, c.name class_name,
+      s.school, s.father_name, s.mother_name, s.parent_phone, s.phone2, s.birth_date, s.address, s.profile_done
+      FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id
+      WHERE ${where.join(' AND ')} ORDER BY s.grade, c.name, u.full_name`, ...p);
+    let rows = raw.map((x) => {
+      const fs = feeStatus(x.id);
+      const payKey = fs.locked ? 'locked' : fs.status;
+      return {
+        id: x.id,
+        full_name: x.full_name,
+        username: x.username || '',
+        national_code: x.national_code || '',
+        gender_label: x.gender === 'f' ? 'دختر' : 'پسر',
+        grade: x.grade,
+        class_name: x.class_name || '—',
+        school: x.school || '',
+        father_name: x.father_name || '',
+        mother_name: x.mother_name || '',
+        parent_phone: x.parent_phone || '',
+        phone2: x.phone2 || '',
+        birth_date: x.birth_date || '',
+        address: x.address || '',
+        pay_key: payKey,
+        pay_label: fs.locked ? 'قفل‌شده' : (payFa[fs.status] || 'نامشخص'),
+        profile_label: x.profile_done ? 'تکمیل‌شده' : 'ناقص',
+      };
+    });
+    if (pay) rows = rows.filter((r) => r.pay_key === pay);
+    return { scope, rows, total: rows.length };
+  }
+
+  const DB_COLS = {
+    students: [
+      ['full_name', 'نام و نام خانوادگی'],
+      ['national_code', 'کد ملی'],
+      ['username', 'نام کاربری'],
+      ['gender_label', 'جنسیت'],
+      ['grade', 'پایه'],
+      ['class_name', 'کلاس'],
+      ['school', 'مدرسه'],
+      ['father_name', 'نام پدر'],
+      ['mother_name', 'نام مادر'],
+      ['parent_phone', 'موبایل والدین'],
+      ['phone2', 'شماره تماس دوم'],
+      ['birth_date', 'تاریخ تولد'],
+      ['address', 'نشانی'],
+      ['pay_label', 'وضعیت شهریه'],
+      ['profile_label', 'وضعیت پرونده'],
+    ],
+    staff: [
+      ['full_name', 'نام و نام خانوادگی'],
+      ['role_label', 'سمت'],
+      ['national_code', 'کد ملی'],
+      ['username', 'نام کاربری'],
+      ['mobile', 'موبایل'],
+      ['gender_label', 'جنسیت'],
+      ['classes_summary', 'کلاس‌ها و دروس'],
+    ],
+    classes: [
+      ['name', 'نام کلاس'],
+      ['grade', 'پایه'],
+      ['student_count', 'تعداد دانش‌آموز'],
+      ['male_count', 'پسر'],
+      ['female_count', 'دختر'],
+      ['subjects', 'دروس'],
+      ['teachers_summary', 'معلمان کلاس'],
+    ],
+  };
+
+  r.get('/api/manager/database', M, (ctx) => {
+    const res = queryDatabase(ctx);
+    return { ...res, columns: DB_COLS[res.scope] };
+  });
+
+  r.get('/api/manager/database/export.xlsx', M, (ctx) => {
+    const res = queryDatabase(ctx);
+    const allCols = DB_COLS[res.scope];
+    const reqCols = String(ctx.query.cols || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const activeCols = reqCols.length ? allCols.filter(([k]) => reqCols.includes(k)) : allCols;
+    const cols = activeCols.length ? activeCols : allCols;
+    const sheet = [
+      cols.map(([, label]) => label),
+      ...res.rows.map((row) => cols.map(([k]) => row[k] ?? '')),
+    ];
+    const buf = buildXlsx(sheet);
+    ctx.handled = true;
+    ctx.res.writeHead(200, {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="kanon-database-${res.scope}.xlsx"`,
+    });
+    ctx.res.end(buf);
+  });
+
   r.get('/api/manager/students/:id', M, (ctx) => {
     const s = ownStudent(ctx, ctx.params.id);
     return { ...studentDetail({ id: s.id, full_name: s.full_name, national_code: s.national_code, grade: s.grade, class_id: s.class_id, class_name: s.class_name, school: s.school, avatar: s.avatar, birth_date: s.birth_date, center_id: s.center_id }), fee: feeStatus(s.id) };
