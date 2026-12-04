@@ -241,6 +241,55 @@ export default function register(r) {
     return { ok: true, today: get('SELECT COALESCE(SUM(minutes),0) m FROM pomodoros WHERE student_id=? AND date=?', ctx.user.id, today).m };
   });
 
+  // ---------- گزارش دستی مطالعه روزانه به مشاور ----------
+  r.get('/api/student/study-reports', S, (ctx) => {
+    const rows = all('SELECT id, report_date, items_json, total_minutes, note, updated_at FROM study_reports WHERE student_id=? ORDER BY report_date DESC, id DESC LIMIT 30', ctx.user.id);
+    return rows.map((x) => {
+      let items = [];
+      try { items = JSON.parse(x.items_json || '[]'); } catch {}
+      return { id: x.id, report_date: x.report_date, items: Array.isArray(items) ? items : [], total_minutes: x.total_minutes, note: x.note || '', updated_at: x.updated_at };
+    });
+  });
+
+  r.post('/api/student/study-reports', S, (ctx) => {
+    const reportDate = /^\d{4}-\d{2}-\d{2}$/.test(String(ctx.body.report_date || '')) ? String(ctx.body.report_date) : ymd();
+    const rawItems = Array.isArray(ctx.body.items) ? ctx.body.items : [];
+    const items = [];
+    let totalMinutes = 0;
+    for (const it of rawItems.slice(0, 30)) {
+      const subject = clampStr(it?.subject || '', 60);
+      const minutes = Math.round(Number(it?.minutes || 0));
+      const tests = Math.max(0, Math.round(Number(it?.tests || 0)));
+      const note = clampStr(it?.note || '', 200);
+      if (!subject) continue;
+      if (!(minutes >= 1 && minutes <= 720)) fail(400, `مدت مطالعه درس «${subject}» باید بین ۱ تا ۷۲۰ دقیقه باشد`);
+      totalMinutes += minutes;
+      items.push({ subject, minutes, tests, note });
+    }
+    if (!items.length) fail(400, 'حداقل یک درس با مدت مطالعه وارد کنید');
+    if (totalMinutes > 1440) fail(400, 'مجموع مطالعه یک روز نمی‌تواند بیشتر از ۱۴۴۰ دقیقه باشد');
+    const note = clampStr(ctx.body.note || '', 1000);
+    run(
+      `INSERT INTO study_reports (center_id, student_id, report_date, items_json, total_minutes, note, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+       ON CONFLICT(student_id, report_date) DO UPDATE SET
+         items_json = excluded.items_json,
+         total_minutes = excluded.total_minutes,
+         note = excluded.note,
+         updated_at = datetime('now')`,
+      ctx.user.center_id, ctx.user.id, reportDate, JSON.stringify(items), totalMinutes, note
+    );
+    const saved = get('SELECT id, report_date, items_json, total_minutes, note, updated_at FROM study_reports WHERE student_id=? AND report_date=?', ctx.user.id, reportDate);
+    return { ok: true, report: { ...saved, items } };
+  });
+
+  r.del('/api/student/study-reports/:id', S, (ctx) => {
+    const row = get('SELECT id FROM study_reports WHERE id=? AND student_id=?', Number(ctx.params.id), ctx.user.id);
+    if (!row) fail(404, 'گزارش یافت نشد');
+    run('DELETE FROM study_reports WHERE id=?', row.id);
+    return { ok: true };
+  });
+
   // ---------- پروفایل ----------
   r.get('/api/student/profile', S, (ctx) => {
     const u = ctx.user, s = studentInfo(u.id);

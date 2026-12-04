@@ -1046,6 +1046,25 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
   (database) => {
     seedBuiltinQuestions(database);
   },
+  // نسخه ۲۷: جدول گزارش دستی مطالعه روزانه دانش‌آموز به مشاور (به تفکیک هر درس)
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS study_reports (
+        id INTEGER PRIMARY KEY,
+        center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        report_date TEXT NOT NULL,
+        items_json TEXT NOT NULL DEFAULT '[]',
+        total_minutes INTEGER NOT NULL DEFAULT 0,
+        note TEXT DEFAULT '',
+        created_at TEXT DEFAULT (datetime('now')),
+        updated_at TEXT DEFAULT (datetime('now')),
+        UNIQUE(student_id, report_date)
+      );
+      CREATE INDEX IF NOT EXISTS ix_study_reports_center ON study_reports(center_id, report_date);
+      CREATE INDEX IF NOT EXISTS ix_study_reports_stu ON study_reports(student_id, report_date);
+    `);
+  },
 ];
 
 export function migrate(database = db) {
