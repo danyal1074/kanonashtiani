@@ -141,6 +141,35 @@ export default function register(r) {
   });
   r.get('/api/counselor/study', C, studyData);
   r.get('/api/counselor/pomodoros', C, studyData);
+  r.get('/api/counselor/study-reports', C, (ctx) => {
+    ensureCounselor(ctx);
+    const students = studentRows(ctx);
+    const stuMap = new Map(students.map((s) => [s.id, s]));
+    const allowedIds = [...stuMap.keys()];
+    if (!allowedIds.length) return [];
+    const days = Math.max(1, Math.min(90, Number(ctx.query.days) || 30));
+    const end = ymd(), start = addDays(end, -(days - 1));
+    const filterSid = Number(ctx.query.student_id || 0);
+    if (filterSid && !stuMap.has(filterSid)) return [];
+    const targetIds = filterSid ? [filterSid] : allowedIds;
+    const rows = all(
+      `SELECT id, student_id, report_date, items_json, total_minutes, note, updated_at
+       FROM study_reports
+       WHERE center_id=? AND student_id IN (${targetIds.map(() => '?').join(',')}) AND report_date>=? AND report_date<=?
+       ORDER BY report_date DESC, id DESC LIMIT 100`,
+      ctx.user.center_id, ...targetIds, start, end
+    );
+    return rows.map((r) => {
+      const stu = stuMap.get(r.student_id);
+      let items = [];
+      try { items = JSON.parse(r.items_json || '[]'); } catch {}
+      return {
+        id: r.id, student_id: r.student_id, student_name: stu?.full_name || '', grade: stu?.grade || null,
+        class_name: stu?.class_name || '', report_date: r.report_date,
+        items: Array.isArray(items) ? items : [], total_minutes: r.total_minutes, note: r.note || '', updated_at: r.updated_at,
+      };
+    });
+  });
   r.get('/api/counselor/students/:id', C, (ctx) => {
     const student = ownStudent(ctx, ctx.params.id), summarized = studentRows(ctx).find((s) => s.id === student.id);
     const exams = examRows(ctx).filter((e) => e.student_id === student.id);
@@ -150,6 +179,10 @@ export default function register(r) {
     const ranked = studentRows(ctx).filter((s) => s.grade === student.grade && s.exam_average != null).sort((a, b) => b.exam_average - a.exam_average);
     return { student: { ...student, ...summarized }, stats: { pomodoros: count(pomodoros), daily_average: active_days ? Math.round(pomodoros.reduce((n,p) => n+p.minutes,0) / active_days) : 0, active_days, exam_average: summarized.exam_average, progress: summarized.progress, rank: summarized.exam_average == null ? null : ranked.findIndex((s) => s.id === student.id) + 1 },
       trend: exams.filter((e) => e.percent != null).slice(-12).map((e) => ({ date: e.date, percent: e.percent })), subjects, exams: exams.reverse(), pomodoros,
+      manual_reports: all('SELECT id, report_date, items_json, total_minutes, note, updated_at FROM study_reports WHERE student_id=? ORDER BY report_date DESC, id DESC LIMIT 20', student.id).map((r) => {
+        let items = []; try { items = JSON.parse(r.items_json || '[]'); } catch {}
+        return { id: r.id, report_date: r.report_date, items: Array.isArray(items) ? items : [], total_minutes: r.total_minutes, note: r.note || '', updated_at: r.updated_at };
+      }),
       notes: all(`SELECT n.id,n.body,n.created_at,u.full_name author FROM counselor_notes n LEFT JOIN users u ON u.id=n.counselor_id WHERE n.student_id=? AND n.counselor_id=? ORDER BY n.id DESC`, student.id, ctx.user.id) };
   });
   r.post('/api/counselor/students/:id/notes', C, (ctx) => {

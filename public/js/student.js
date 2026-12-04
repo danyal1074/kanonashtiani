@@ -28,8 +28,8 @@ function prepareDesktopProfile(me) {
 
 import { openPhotoPicker } from './profile-photo.js';
 // پنل دانش‌آموز
-import { api, post, put, esc, fa, hasIcon, AVATAR_ICONS, sgn, num, money, pct, $, $$, on, toast, busy, modal, confirmBox, setHead, avatar, isProfilePhoto, progress, ring, empty, cdHtml, countdown,
-  jdate, jtime, jshort, subjIcon, subjTint, SOFT, SUBJ_COLOR, gradeName, icon, fileToData, beep, confetti, WEEKDAYS, faWeekday, ymdOf, lineChart, barChart, state } from './core.js';
+import { api, post, put, del, esc, fa, hasIcon, AVATAR_ICONS, sgn, num, money, pct, $, $$, on, toast, busy, modal, confirmBox, setHead, avatar, isProfilePhoto, progress, ring, empty, cdHtml, countdown,
+  jdate, jtime, jshort, subjIcon, subjTint, SOFT, SUBJ_COLOR, gradeName, icon, fileToData, beep, confetti, WEEKDAYS, faWeekday, ymdOf, dateField, readDate, lineChart, barChart, state } from './core.js';
 import { messagesView, announcementsView, passwordCard, bindPassword } from './common.js';
 import { gamesHub, mathRush, storyView } from './games.js';
 import { panelShop } from './shop.js';
@@ -283,11 +283,20 @@ setInterval(async () => {
 }, 500);
 
 async function study(el) {
-  setHead('مطالعه با پومودورو', '۲۵ دقیقه تمرکز کامل، ۵ دقیقه استراحت — هر پومودورو ۲ امتیاز');
-  const [d, counselorPlans] = await Promise.all([api('/api/student/study'), api('/api/student/counselor-plans')]);
+  setHead('مطالعه و گزارش کار', 'مدل ۱: تایمر پومودورو (خودکار) · مدل ۲: گزارش دستی روزانه به مشاور');
+  const [d, counselorPlans, manualReports] = await Promise.all([
+    api('/api/student/study'),
+    api('/api/student/counselor-plans'),
+    api('/api/student/study-reports').catch(() => []),
+  ]);
   const goalPct = Math.min(100, Math.round((d.today / d.goal) * 100));
   const subjects = [...new Set([...d.week.plan.map((p) => p.subject), ...d.subjects])];
-  el.innerHTML = `${counselorPlans.length ? `<section class="card" style="margin-bottom:18px"><div class="card-title">${icon('calendar')} برنامه شخصی مشاور</div>${counselorPlans.map(plan => `<div style="margin-bottom:12px"><div class="row between wrap"><b>${esc(plan.counselor)}</b><span class="tiny muted">هفته ${jdate(plan.week_start)}</span></div><div class="list">${plan.tasks.map((t,i) => `<label class="list-item" style="cursor:pointer"><input type="checkbox" data-counselor-plan="${plan.id}" data-task-index="${i}" ${t.done ? 'checked' : ''}><span class="grow"><b class="small">${WEEKDAYS[t.weekday]} · ${esc(t.title)}</b><span class="tiny muted" style="display:block">${esc(t.subject)} · هدف ${fa(t.target)} پومودورو</span></span></label>`).join('')}</div></div>`).join('')}</section>` : ''}<div class="grid c3">
+  const todayYmd = ymdOf(new Date());
+  el.innerHTML = `<div class="chips" id="studyModeTabs" style="margin-bottom:14px">
+    <button type="button" class="chip on" data-smode="pomo">${icon('timer', { size: 16 })} مدل ۱: مطالعه با پومودورو</button>
+    <button type="button" class="chip" data-smode="manual">${icon('file-text', { size: 16 })} مدل ۲: گزارش دستی به مشاور (${fa(manualReports.length)})</button>
+  </div>
+  <div id="studyPomoSection">${counselorPlans.length ? `<section class="card" style="margin-bottom:18px"><div class="card-title">${icon('calendar')} برنامه شخصی مشاور</div>${counselorPlans.map(plan => `<div style="margin-bottom:12px"><div class="row between wrap"><b>${esc(plan.counselor)}</b><span class="tiny muted">هفته ${jdate(plan.week_start)}</span></div><div class="list">${plan.tasks.map((t,i) => `<label class="list-item" style="cursor:pointer"><input type="checkbox" data-counselor-plan="${plan.id}" data-task-index="${i}" ${t.done ? 'checked' : ''}><span class="grow"><b class="small">${WEEKDAYS[t.weekday]} · ${esc(t.title)}</b><span class="tiny muted" style="display:block">${esc(t.subject)} · هدف ${fa(t.target)} پومودورو</span></span></label>`).join('')}</div></div>`).join('')}</section>` : ''}<div class="grid c3">
     <div class="card span2"><div class="pomo" id="pomo"></div></div>
     <div class="stack" style="gap:18px">
       <div class="card tint-green"><div class="card-title"><span class="ib green">${icon('target', { size: 18 })}</span>هدف مطالعه امروز</div>
@@ -304,7 +313,112 @@ async function study(el) {
     </div>
     <div class="card"><div class="card-title"><span class="ib">${icon('receipt', { size: 18 })}</span>جلسه‌های امروز</div>
       <div class="list">${d.sessions.map((s) => `<div class="list-item"><span class="ib">${icon('timer', { size: 18 })}</span><div class="grow"><b class="small">${esc(s.subject)}</b><div class="tiny muted">${fa(s.minutes)} دقیقه • ساعت ${jtime(s.created_at)}</div></div><span class="badge green">${sgn(2)}</span></div>`).join('') || empty('sprout', 'هنوز پومودورویی ثبت نشده')}</div></div>
+  </div></div>
+  <div id="studyManualSection" hidden>
+    <div class="grid c3">
+      <form class="card span2 stack" id="srForm" style="gap:12px">
+        <div class="card-title"><span class="ib">${icon('file-text', { size: 18 })}</span>ثبت گزارش دستی مطالعه روزانه به مشاور</div>
+        <p class="small muted" style="margin:0">زمان مطالعه و تعداد تست هر درس را جداگانه وارد کنید تا مشاور دقیقاً گزارش روزانه شما را ببیند.</p>
+        <div class="field" style="max-width:300px"><label>تاریخ مطالعه (شمسی)</label>${dateField('srDate', todayYmd, { minYear: 1403, maxYear: 1407 })}</div>
+        <datalist id="srSubjList">${subjects.map((s) => `<option value="${esc(s)}">`).join('')}</datalist>
+        <div class="stack" id="srRows" style="gap:10px"></div>
+        <div><button type="button" class="btn soft sm" id="srAddRow">${icon('plus', { size: 15 })} افزودن درس دیگر</button></div>
+        <div class="field"><label>توضیحات یا نکته برای مشاور (اختیاری)</label><textarea class="input" name="note" id="srNote" rows="2" placeholder="مثلاً: امروز تمرین‌های فصل ۲ ریاضی را کامل حل کردم..."></textarea></div>
+        <div class="row between wrap" style="gap:8px"><span class="small bold" id="srTotalLbl">مجموع مطالعه: ۰ دقیقه</span><button type="submit" class="btn">${icon('send', { size: 16 })} ثبت و ارسال به مشاور</button></div>
+      </form>
+      <section class="card stack" style="gap:10px">
+        <div class="card-title"><span class="ib green">${icon('calendar', { size: 18 })}</span>گزارش‌های ثبت‌شده من</div>
+        <div id="srList" class="stack" style="gap:10px"></div>
+      </section>
+    </div>
   </div>`;
+  on(el, 'click', '#studyModeTabs [data-smode]', (_e, b) => {
+    const mode = b.dataset.smode;
+    $$('#studyModeTabs [data-smode]', el).forEach((x) => x.classList.toggle('on', x.dataset.smode === mode));
+    $('#studyPomoSection', el).hidden = mode !== 'pomo';
+    $('#studyManualSection', el).hidden = mode !== 'manual';
+  });
+
+  const srRowsBox = $('#srRows', el);
+  const updateSrTotal = () => {
+    const mins = $$('#srRows [data-sr-min]', el).reduce((s, inp) => s + Math.max(0, Number(inp.value) || 0), 0);
+    $('#srTotalLbl', el).textContent = `مجموع مطالعه: ${fa(mins)} دقیقه`;
+  };
+  const addSrRow = (it = {}) => {
+    const row = document.createElement('div');
+    row.className = 'card flat';
+    row.style.cssText = 'padding:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;align-items:end';
+    row.innerHTML = `
+      <div class="field" style="margin:0"><label class="tiny">نام درس</label><input class="input" list="srSubjList" data-sr-subj value="${esc(it.subject || '')}" placeholder="مثلاً: ریاضی" required></div>
+      <div class="field" style="margin:0"><label class="tiny">مدت (دقیقه)</label><input class="input" type="number" min="1" max="720" data-sr-min value="${Number(it.minutes) || ''}" placeholder="۴۵" required></div>
+      <div class="field" style="margin:0"><label class="tiny">تعداد تست</label><input class="input" type="number" min="0" max="1000" data-sr-tests value="${it.tests != null && it.tests !== '' ? Number(it.tests) : ''}" placeholder="۰"></div>
+      <div class="field" style="margin:0"><label class="tiny">توضیح مبحث</label><input class="input" data-sr-note value="${esc(it.note || '')}" placeholder="مبحث یا صفحه"></div>
+      <button type="button" class="icon-btn" data-sr-del title="حذف درس" style="color:var(--red)">${icon('trash', { size: 16 })}</button>`;
+    srRowsBox.append(row);
+    updateSrTotal();
+  };
+  let reportsCache = manualReports;
+  const renderSrList = () => {
+    $('#srList', el).innerHTML = reportsCache.length ? reportsCache.map((r) => `
+      <div class="card flat stack" style="padding:10px;gap:6px">
+        <div class="row between"><b>${jdate(r.report_date)}</b><span class="badge green">${fa(r.total_minutes)} دقیقه</span></div>
+        <div class="stack" style="gap:4px">${(r.items || []).map((it) => `<div class="tiny row between"><span><b>${esc(it.subject)}</b>${it.note ? ` · <span class="muted">${esc(it.note)}</span>` : ''}</span><span>${fa(it.minutes)} دقیقه${it.tests ? ` · ${fa(it.tests)} تست` : ''}</span></div>`).join('')}</div>
+        ${r.note ? `<div class="tiny muted">${esc(r.note)}</div>` : ''}
+        <div class="row" style="gap:6px;margin-top:4px"><button type="button" class="btn ghost sm" data-sr-edit="${esc(r.report_date)}">ویرایش</button><button type="button" class="btn ghost sm" style="color:var(--red)" data-sr-rm="${r.id}">حذف</button></div>
+      </div>`).join('') : empty('file-text', 'هنوز گزارش دستی ثبت نکرده‌اید');
+  };
+  const existingToday = reportsCache.find((r) => r.report_date === todayYmd);
+  if (existingToday?.items?.length) {
+    existingToday.items.forEach((it) => addSrRow(it));
+    $('#srNote', el).value = existingToday.note || '';
+  } else {
+    addSrRow({ subject: subjects[0] || '' });
+  }
+  renderSrList();
+
+  $('#srAddRow', el).onclick = () => addSrRow({});
+  on(el, 'input', '#srRows [data-sr-min]', updateSrTotal);
+  on(el, 'click', '[data-sr-del]', (_e, b) => {
+    if ($$('#srRows > div', el).length <= 1) return toast('حداقل یک ردیف درس لازم است', 'err');
+    b.closest('#srRows > div').remove();
+    updateSrTotal();
+  });
+  on(el, 'click', '[data-sr-edit]', (_e, b) => {
+    const rep = reportsCache.find((x) => x.report_date === b.dataset.srEdit);
+    if (!rep) return;
+    srRowsBox.innerHTML = '';
+    (rep.items || []).forEach((it) => addSrRow(it));
+    $('#srNote', el).value = rep.note || '';
+    const [yy, mm, dd] = rep.report_date.split('-');
+    if (yy && $('#srDateY', el)) { /* handled by dateField if needed */ }
+    toast(`گزارش ${jdate(rep.report_date)} برای ویرایش بارگذاری شد`, 'ok');
+  });
+  on(el, 'click', '[data-sr-rm]', async (_e, b) => {
+    if (!await confirmBox('این گزارش دستی حذف شود؟')) return;
+    await del(`/api/student/study-reports/${b.dataset.srRm}`);
+    reportsCache = await api('/api/student/study-reports');
+    renderSrList();
+    toast('گزارش حذف شد', 'ok');
+  });
+  $('#srForm', el).onsubmit = (e) => {
+    e.preventDefault();
+    busy(e.submitter, async () => {
+      const report_date = readDate(el, 'srDate') || todayYmd;
+      const items = $$('#srRows > div', el).map((row) => ({
+        subject: $('[data-sr-subj]', row).value.trim(),
+        minutes: Number($('[data-sr-min]', row).value || 0),
+        tests: Number($('[data-sr-tests]', row).value || 0),
+        note: $('[data-sr-note]', row).value.trim(),
+      })).filter((x) => x.subject && x.minutes > 0);
+      if (!items.length) throw Error('حداقل یک درس و مدت مطالعه معتبر وارد کنید');
+      await post('/api/student/study-reports', { report_date, items, note: $('#srNote', el).value.trim() });
+      reportsCache = await api('/api/student/study-reports');
+      renderSrList();
+      const tabBtn = $('#studyModeTabs [data-smode="manual"]', el);
+      if (tabBtn) tabBtn.innerHTML = `${icon('file-text', { size: 16 })} مدل ۲: گزارش دستی به مشاور (${fa(reportsCache.length)})`;
+      toast('گزارش مطالعه روزانه برای مشاور ثبت و ارسال شد', 'ok');
+    });
+  };
   on(el, 'change', '[data-counselor-plan]', async (_e, checkbox) => {
     const done = checkbox.checked;
     checkbox.disabled = true;

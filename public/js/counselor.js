@@ -137,17 +137,29 @@ async function profileView(el,params) {
 }
 function profileContent(d,tab) {
  const s=d.stats;
- if(tab==='study')return studyContent({stats:s,trend:d.pomodoros||[],subjects:aggregateSubjects(d.pomodoros||[])},true);
+ if(tab==='study')return `${studyContent({stats:s,trend:d.pomodoros||[],subjects:aggregateSubjects(d.pomodoros||[])},true)}${manualReportsCard(d.manual_reports||[],true)}`;
  if(tab==='exams')return examList(d.exams||[],true);
  if(tab==='subjects')return card('وضعیت دروس',subjectBars(d.subjects||[]),'users');
  return `<div class="co-profile-summary">${card('رتبه در پایه',`<div class="co-rank">${coIcon('trophy',45)}<strong>${s.rank?num(s.rank):'—'}</strong><small>بر اساس میانگین آزمون‌ها</small></div>`,'trophy')}${card('وضعیت کلی',`<div class="co-single-ring" style="--p:${Math.max(0,Math.min(100,s.progress||0))}"><span>${percent(s.progress)}</span></div>`,'chart')}</div>${card('روند پیشرفت تحصیلی',chart((d.trend||[]).map(t=>({label:jdate(t.date,{year:false}),value:t.percent})),{line:true,percentages:true}),'chart')}<div class="co-three-kpis">${kpi('روزهای فعال',num(s.active_days),'calendar','pink','روز')}${kpi('میانگین روزانه',num(s.daily_average),'timer','blue','دقیقه')}${kpi('کل پومودورو',num(s.pomodoros),'tomato','pink')}</div>${card('وضعیت دروس',subjectBars(d.subjects||[]),'users')}${card('یادداشت‌های پیگیری',`<button class="btn sm" id="coAddNote">${coIcon('plus',17)} افزودن یادداشت</button>${d.notes?.length?`<div class="co-notes">${d.notes.map(n=>`<article><p>${esc(n.body)}</p><small>${esc(n.author||'مشاور')} • ${jdate(n.created_at)}</small></article>`).join('')}</div>`:noData('یادداشتی برای این دانش‌آموز ثبت نشده است')}`,'message')}`;
 }
 function aggregateSubjects(pomodoros){const map=new Map();pomodoros.forEach(p=>{const v=map.get(p.subject)||{subject:p.subject,pomodoros:0,minutes:0};v.pomodoros+=Number(p.pomodoros||1);v.minutes+=Number(p.minutes||0);map.set(p.subject,v);});return [...map.values()];}
 
+function manualReportsCard(reports, individual=false){
+ return card('گزارش‌های دستی مطالعه روزانه (ارسالی دانش‌آموزان)', reports?.length ? `<div class="stack" style="gap:10px">${reports.map(r=>`
+   <div style="border:1px solid #e2e8f0;border-radius:12px;padding:12px;background:#fafcfb">
+     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+       <div>${!individual?`<b><a href="#/students/${r.student_id}">${esc(r.student_name)}</a></b> <small style="color:#64748b">(${esc(r.class_name||gradeName(r.grade))})</small> · `:''}<span>${jdate(r.report_date)}</span></div>
+       <strong style="color:#0b6b70">${fa(r.total_minutes)} دقیقه مطالعه</strong>
+     </div>
+     <div style="display:flex;flex-wrap:wrap;gap:6px">${(r.items||[]).map(it=>`<span style="background:#eef7f5;border:1px solid #cde4df;border-radius:8px;padding:4px 10px;font-size:12.5px"><b>${esc(it.subject)}:</b> ${fa(it.minutes)} دقیقه${it.tests?` · ${fa(it.tests)} تست`:''}${it.note?` (${esc(it.note)})`:''}</span>`).join('')}</div>
+     ${r.note?`<p style="margin:8px 0 0;font-size:12.5px;color:#475569">یادداشت: ${esc(r.note)}</p>`:''}
+   </div>`).join('')}</div>` : noData('هنوز گزارش دستی مطالعه‌ای ثبت نشده است'), 'book');
+}
+
 async function studyView(el) {
- setHead('پومودورو و مطالعه','بررسی زمان مطالعه و تمرکز دانش‌آموزان');
+ setHead('پومودورو و مطالعه','بررسی زمان مطالعه، تمرکز و گزارش‌های دستی دانش‌آموزان');
  const students=await api(`${END}/students`);let days=7,id='';
- const draw=async()=>{const d=await api(`${END}/study?days=${days}${id?'&student_id='+id:''}`);el.innerHTML=`<div class="co-study-page">${filterBar(students,id)}${tabs([['1','روزانه'],['7','هفتگی'],['30','ماهانه']],days,'co-period')}${studyContent(d)}</div>`;bindPeriod(el,async n=>{days=n;await draw();});$('#coStudent',el).onchange=async e=>{id=e.target.value;await draw();};};await draw();
+ const draw=async()=>{const [d, reports]=await Promise.all([api(`${END}/study?days=${days}${id?'&student_id='+id:''}`), api(`${END}/study-reports?days=${days}${id?'&student_id='+id:''}`).catch(()=>[])]);el.innerHTML=`<div class="co-study-page">${filterBar(students,id)}${tabs([['1','روزانه'],['7','هفتگی'],['30','ماهانه']],days,'co-period')}${studyContent(d)}${manualReportsCard(reports,false)}</div>`;bindPeriod(el,async n=>{days=n;await draw();});$('#coStudent',el).onchange=async e=>{id=e.target.value;await draw();};};await draw();
 }
 function studyContent(d,individual=false) {
  const s=d.stats||{},trend=d.trend||[], grouped=new Map();
