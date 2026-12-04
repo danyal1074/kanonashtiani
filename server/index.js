@@ -69,7 +69,7 @@ function checkUnsafeRequest(req, rawBody = false) {
   const contentType=String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
   // Binary routes still reject browser "simple" form content types; Origin and
   // SameSite checks continue to apply. Only explicitly registered raw routes opt in.
-  if (hasBody && (rawBody ? (!contentType || ['text/plain','application/x-www-form-urlencoded','multipart/form-data'].includes(contentType)) : !/^application\/json\b/i.test(contentType))) throw new HttpError(415, rawBody ? 'نوع محتوای فایل معتبر نیست' : 'نوع محتوا باید JSON باشد');
+  if (hasBody && (rawBody ? ['application/x-www-form-urlencoded', 'multipart/form-data'].includes(contentType) : !/^application\/json\b/i.test(contentType))) throw new HttpError(415, rawBody ? 'نوع محتوای فایل معتبر نیست' : 'نوع محتوا باید JSON باشد');
 }
 
 function setSecurityHeaders(req, res) {
