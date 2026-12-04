@@ -490,7 +490,7 @@ export default function register(r) {
     const res = run('INSERT INTO materials (center_id, grade, subject, title, kind, url, size_kb) VALUES (?,?,?,?,?,?,?)', ctx.user.center_id, Number(b.grade) || null, clampStr(b.subject, 40), title, kind, url, size);
     return { ok: true, id: Number(res.lastInsertRowid) };
   });
-  r.post('/api/teacher/materials/upload', { roles: ['teacher'], rawBody: true }, async (ctx) => {
+  r.post('/api/teacher/materials/upload', { roles: ['teacher', 'manager', 'admin'], rawBody: true }, async (ctx) => {
     const title = clampStr(ctx.query.title || '', 150);
     if (!title) fail(400, 'عنوان را وارد کنید');
     const kind = ['video', 'pdf', 'file'].includes(ctx.query.kind) ? ctx.query.kind : 'file';
@@ -503,13 +503,13 @@ export default function register(r) {
     const outName = `${Date.now()}_${crypto.randomBytes(6).toString('hex')}${ext}`;
     const outPath = path.join(UPLOAD_DIR, outName);
     let bytes = 0;
-    const maxBytes = 200 * 1024 * 1024;
-    if (Number(ctx.req.headers['content-length'] || 0) > maxBytes) { ctx.req.resume(); fail(413,'حجم فایل حداکثر ۲۰۰ مگابایت است'); }
+    const maxBytes = 1024 * 1024 * 1024;
+    if (Number(ctx.req.headers['content-length'] || 0) > maxBytes) { ctx.req.resume(); fail(413,'حجم فایل حداکثر ۱ گیگابایت است'); }
     await new Promise((resolve, reject) => {
       const ws = fs.createWriteStream(outPath);
       let settled=false;
       const abort=err=>{if(settled)return;settled=true;ctx.req.unpipe(ws);ws.destroy();ctx.req.resume();ws.once('close',()=>{try{fs.unlinkSync(outPath);}catch{}});reject(err);};
-      ctx.req.on('data', (chunk) => { bytes += chunk.length;if(bytes>maxBytes){try{fail(413,'حجم فایل حداکثر ۲۰۰ مگابایت است');}catch(err){abort(err);}} });
+      ctx.req.on('data', (chunk) => { bytes += chunk.length;if(bytes>maxBytes){try{fail(413,'حجم فایل حداکثر ۱ گیگابایت است');}catch(err){abort(err);}} });
       ctx.req.on('error', abort);
       ctx.req.on('aborted',()=>{try{fail(400,'بارگذاری فایل قطع شد');}catch(err){abort(err);}});
       ws.on('error', abort);
