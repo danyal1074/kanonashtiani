@@ -49,6 +49,23 @@ const kpi = (ico, bg, v, l, href, sub = '') => {
 };
 const PAY = { paid: ['پرداخت‌شده', 'green'], pending: ['در انتظار', 'orange'], unpaid: ['پرداخت‌نشده', 'red'] };
 const REJECT_REASONS = ['تصویر رسید ناخوانا است', 'مبلغ واریزی کمتر از حق عضویت است', 'رسید تکراری است', 'شماره کارت مقصد اشتباه است', 'تاریخ رسید معتبر نیست'];
+
+function editPaymentAmountModal(pid, curAmt, onDone) {
+  modal({
+    title: `${icon('edit', { size: 16 })} ویرایش مبلغ واریزی`,
+    body: `<div class="stack"><div class="field"><label for="edPayAmt">مبلغ جدید (تومان)</label><input class="input ltr" id="edPayAmt" type="number" min="0" step="1000" inputmode="numeric" value="${Number(curAmt) || 580000}" required></div><div class="tiny muted">مبلغ جدید در سوابق پرداخت دانش‌آموز و سند حسابداری به‌روزرسانی می‌شود.</div></div>`,
+    actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
+      label: 'ذخیره مبلغ جدید',
+      onClick: async (m) => {
+        const amt = Math.round(Number(en($('#edPayAmt', m).value).replace(/[,٬\s]/g, '')));
+        if (!Number.isFinite(amt) || amt < 0) { toast('مبلغ معتبر وارد کنید', 'err'); return false; }
+        await post(`/api/manager/payments/${pid}/amount`, { amount: amt });
+        toast(`مبلغ واریزی به ${money(amt)} ویرایش شد`, 'ok');
+        if (onDone) await onDone();
+      },
+    }],
+  });
+}
 const PAY_COLORS = ['#0E9157', '#F2B33D', '#D8262F'];
 
 function downloadCsv(filename, headers, rows) {
@@ -279,6 +296,14 @@ async function students(el) {
           </div>
           <input class="input" id="pfPeriod" name="period" value="${esc(defaultPer)}" placeholder="مثلاً: آذر ۱۴۰۵، آبان ۱۴۰۵، یا کل سال">
         </div>
+        <div class="field">
+          <label for="pfAmount">مبلغ واریزی (تومان)</label>
+          <div class="row" style="gap:8px;align-items:center">
+            <input class="input ltr grow" id="pfAmount" name="amount" type="number" min="0" step="1000" inputmode="numeric" value="580000" readonly>
+            <button type="button" class="btn sm soft" id="pfEditAmt">${icon('edit', { size: 14 })} ویرایش مبلغ</button>
+          </div>
+          <div class="tiny muted" id="pfAmountPreview" style="margin-top:4px">مبلغ پیش‌فرض: ${money(580000)}</div>
+        </div>
         <div class="form-grid">
           <div class="field"><label for="pfMethod">روش پرداخت</label><select class="input" id="pfMethod" name="method"><option value="card">کارت‌به‌کارت / انتقال بانکی</option><option value="cash">نقدی</option><option value="pos">دستگاه پوز کانون</option><option value="buffet">بوفه کانون</option></select></div>
           <div class="field"><label for="pfNote">شماره پیگیری / یادداشت</label><input class="input" id="pfNote" name="note" placeholder="اختیاری"></div>
@@ -286,14 +311,29 @@ async function students(el) {
         <div style="margin-top:8px">
           <b class="small">سوابق پرداخت شهریه ثبت‌شده (${fa(pays.length)} مورد):</b>
           <div class="table-wrap" style="max-height:180px;overflow-y:auto;margin-top:6px">
-            <table class="table"><thead><tr><th>دوره/ماه</th><th>مبلغ</th><th>وضعیت</th><th>تاریخ</th></tr></thead><tbody>
-              ${pays.map((p) => `<tr><td>${esc(p.period || '—')}</td><td class="num">${p.amount ? money(p.amount) : 'ثبت‌شده'}</td><td><span class="badge ${(pBadge[p.status] || ['—', 'gray'])[1]}">${(pBadge[p.status] || [p.status])[0]}</span></td><td class="tiny">${jdate(p.reviewed_at || p.created_at)}</td></tr>`).join('') || '<tr><td colspan="4" class="center muted small">هنوز پرداختی ثبت نشده است</td></tr>'}
+            <table class="table"><thead><tr><th>دوره/ماه</th><th>مبلغ</th><th>وضعیت</th><th>تاریخ</th><th></th></tr></thead><tbody>
+              ${pays.map((p) => `<tr><td>${esc(p.period || '—')}</td><td class="num">${money(p.amount || 580000)}</td><td><span class="badge ${(pBadge[p.status] || ['—', 'gray'])[1]}">${(pBadge[p.status] || [p.status])[0]}</span></td><td class="tiny">${jdate(p.reviewed_at || p.created_at)}</td><td><button type="button" class="btn ghost sm" data-edit-pay="${p.id}" data-amt="${p.amount || 580000}" style="padding:2px 6px;font-size:11px">${icon('edit', { size: 13 })} ویرایش</button></td></tr>`).join('') || '<tr><td colspan="5" class="center muted small">هنوز پرداختی ثبت نشده است</td></tr>'}
             </tbody></table>
           </div>
         </div>
       </form>`,
       onOpen: (m) => {
         on(m, 'click', '[data-set-per]', (ev, bt) => { $('#pfPeriod', m).value = bt.dataset.setPer; });
+        const amtIn = $('#pfAmount', m);
+        const amtPv = $('#pfAmountPreview', m);
+        $('#pfEditAmt', m).onclick = () => {
+          amtIn.readOnly = false;
+          amtIn.focus();
+          amtIn.select();
+          $('#pfEditAmt', m).hidden = true;
+        };
+        amtIn.oninput = () => {
+          const v = Math.round(Number(en(amtIn.value).replace(/[,٬\s]/g, '')) || 0);
+          amtPv.textContent = `مبلغ انتخاب‌شده: ${money(v)}`;
+        };
+        on(m, 'click', '[data-edit-pay]', (_ev, bt) => {
+          editPaymentAmountModal(Number(bt.dataset.editPay), Number(bt.dataset.amt), () => { load(); openPayFeeModal(sid); });
+        });
       },
       actions: [
         ...(isPaid ? [{
@@ -313,8 +353,9 @@ async function students(el) {
           cls: 'green',
           onClick: async (m) => {
             const period = $('#pfPeriod', m).value.trim() || curPer;
-            await post('/api/manager/students/fee-paid', { ids: [s.id], paid: true, period });
-            toast(`پرداخت شهریه (${period}) برای «${s.full_name}» ثبت شد`, 'ok');
+            const amount = Math.max(0, Math.round(Number(en($('#pfAmount', m).value).replace(/[,٬\s]/g, '')) || 580000));
+            await post('/api/manager/students/fee-paid', { ids: [s.id], paid: true, period, amount });
+            toast(`پرداخت شهریه (${money(amount)} - ${period}) برای «${s.full_name}» ثبت شد`, 'ok');
             load();
             return true;
           }
@@ -836,13 +877,14 @@ async function fees(el) {
       : `<div class="row" style="gap:8px;justify-content:flex-end"><span class="badge green">تأیید ${jdate(p.reviewed_at)}</span><button class="btn sm ghost" data-rev="${p.id}">برگشت</button></div>`);
     $('#rq', el).innerHTML = list.length ? `<div class="table-wrap"><table class="table ad-cards"><thead><tr><th>دانش‌آموز</th><th>مبلغ</th><th>نوع</th><th>زمان</th><th>رسید</th><th style="text-align:end">وضعیت / اقدام</th></tr></thead><tbody>${list.map((p) => `<tr>
       <td class="ad-first"><div class="ad-student">${nameAvatar(p.full_name, 'sm')}<span><b>${esc(p.full_name)}</b><small>${gradeName(p.grade)} ${esc(p.class_name || '')}</small></span></div></td>
-      <td data-l="مبلغ"><b>${money(p.amount)}</b>${p.system_fee ? `<div class="tiny muted">شامل اشتراک ${money(p.system_fee)}</div>` : ''}</td>
+      <td data-l="مبلغ"><div class="row" style="gap:4px;align-items:center"><b>${money(p.amount || 580000)}</b><button type="button" class="icon-btn" data-edit-pay="${p.id}" data-amt="${p.amount || 580000}" title="ویرایش مبلغ واریزی">${icon('edit', { size: 14 })}</button></div>${p.system_fee ? `<div class="tiny muted">شامل اشتراک ${money(p.system_fee)}</div>` : ''}</td>
       <td data-l="نوع"><span class="badge ${p.invoice_id ? 'blue' : ''}">${p.invoice_id ? `فاکتور #${fa(p.invoice_id)}` : 'حق عضویت'}</span></td>
       <td data-l="زمان" class="small muted">${timeAgo(p.created_at)}</td>
       <td data-l="رسید">${p.receipt_path ? `<button type="button" class="btn sm ghost" data-img="/uploads/${esc(p.receipt_path)}" data-who="${esc(p.full_name)}">${icon('eye', { size: 15 })} مشاهده</button>` : '<span class="muted small">بدون تصویر</span>'}</td>
       <td class="ad-act" style="text-align:end">${act(p)}</td></tr>`).join('')}</tbody></table></div>${all_.length > RP ? `<div class="ad-pager" style="padding-inline:0"><span>${fa(rpage * RP + 1)} تا ${fa(rpage * RP + list.length)} از ${fa(all_.length)}${all_.length >= 200 ? ' (۲۰۰ مورد اخیر)' : ''}</span><span class="row" style="gap:6px"><button class="btn ghost sm" data-rp="-1" ${rpage === 0 ? 'disabled' : ''}>${icon('chevron-right', { size: 15 })} قبلی</button><button class="btn ghost sm" data-rp="1" ${(rpage + 1) * RP >= all_.length ? 'disabled' : ''}>بعدی ${icon('chevron-left', { size: 15 })}</button></span></div>` : ''}` : empty(tab === 'pending' ? 'check-circle' : 'inbox', tab === 'pending' ? 'رسیدی در صف بررسی نیست' : 'موردی در این بخش نیست');
   };
   on(el, 'click', '[data-rp]', (e, b) => { rpage = Math.max(0, rpage + Number(b.dataset.rp)); drawQueue(); });
+  on(el, 'click', '[data-edit-pay]', (e, b) => editPaymentAmountModal(Number(b.dataset.editPay), Number(b.dataset.amt), drawQueue));
   on(el, 'click', '[data-img]', (e, b) => modal({ title: `رسید ${esc(b.dataset.who)}`, wide: true, body: `<img src="${esc(b.dataset.img)}" alt="تصویر رسید ${esc(b.dataset.who)}" style="width:100%;max-height:70vh;object-fit:contain;background:var(--surface-2);border-radius:10px" onerror="this.replaceWith(Object.assign(document.createElement('p'),{className:'muted',textContent:'تصویر رسید قابل نمایش نیست.'}))">`, actions: [{ label: 'بستن', cls: 'ghost', value: true }, { label: 'باز کردن در تب جدید', cls: 'soft', onClick: () => { window.open(b.dataset.img, '_blank', 'noopener'); return false; } }] }));
   drawQueue();
   if ($('#rSearch', el)) $('#rSearch', el).oninput = () => { rpage = 0; drawQueue(); };
@@ -1307,6 +1349,14 @@ async function studentsClassic(el) {
           </div>
           <input class="input" id="pfPeriod" name="period" value="${esc(defaultPer)}" placeholder="مثلاً: آذر ۱۴۰۵، آبان ۱۴۰۵، یا کل سال">
         </div>
+        <div class="field">
+          <label for="pfAmount">مبلغ واریزی (تومان)</label>
+          <div class="row" style="gap:8px;align-items:center">
+            <input class="input ltr grow" id="pfAmount" name="amount" type="number" min="0" step="1000" inputmode="numeric" value="580000" readonly>
+            <button type="button" class="btn sm soft" id="pfEditAmt">${icon('edit', { size: 14 })} ویرایش مبلغ</button>
+          </div>
+          <div class="tiny muted" id="pfAmountPreview" style="margin-top:4px">مبلغ پیش‌فرض: ${money(580000)}</div>
+        </div>
         <div class="form-grid">
           <div class="field"><label for="pfMethod">روش پرداخت</label><select class="input" id="pfMethod" name="method"><option value="card">کارت‌به‌کارت / انتقال بانکی</option><option value="cash">نقدی</option><option value="pos">دستگاه پوز کانون</option><option value="buffet">بوفه کانون</option></select></div>
           <div class="field"><label for="pfNote">شماره پیگیری / یادداشت</label><input class="input" id="pfNote" name="note" placeholder="اختیاری"></div>
@@ -1314,14 +1364,29 @@ async function studentsClassic(el) {
         <div style="margin-top:8px">
           <b class="small">سوابق پرداخت شهریه ثبت‌شده (${fa(pays.length)} مورد):</b>
           <div class="table-wrap" style="max-height:180px;overflow-y:auto;margin-top:6px">
-            <table class="table"><thead><tr><th>دوره/ماه</th><th>مبلغ</th><th>وضعیت</th><th>تاریخ</th></tr></thead><tbody>
-              ${pays.map((p) => `<tr><td>${esc(p.period || '—')}</td><td class="num">${p.amount ? money(p.amount) : 'ثبت‌شده'}</td><td><span class="badge ${(pBadge[p.status] || ['—', 'gray'])[1]}">${(pBadge[p.status] || [p.status])[0]}</span></td><td class="tiny">${jdate(p.reviewed_at || p.created_at)}</td></tr>`).join('') || '<tr><td colspan="4" class="center muted small">هنوز پرداختی ثبت نشده است</td></tr>'}
+            <table class="table"><thead><tr><th>دوره/ماه</th><th>مبلغ</th><th>وضعیت</th><th>تاریخ</th><th></th></tr></thead><tbody>
+              ${pays.map((p) => `<tr><td>${esc(p.period || '—')}</td><td class="num">${money(p.amount || 580000)}</td><td><span class="badge ${(pBadge[p.status] || ['—', 'gray'])[1]}">${(pBadge[p.status] || [p.status])[0]}</span></td><td class="tiny">${jdate(p.reviewed_at || p.created_at)}</td><td><button type="button" class="btn ghost sm" data-edit-pay="${p.id}" data-amt="${p.amount || 580000}" style="padding:2px 6px;font-size:11px">${icon('edit', { size: 13 })} ویرایش</button></td></tr>`).join('') || '<tr><td colspan="5" class="center muted small">هنوز پرداختی ثبت نشده است</td></tr>'}
             </tbody></table>
           </div>
         </div>
       </form>`,
       onOpen: (m) => {
         on(m, 'click', '[data-set-per]', (ev, bt) => { $('#pfPeriod', m).value = bt.dataset.setPer; });
+        const amtIn = $('#pfAmount', m);
+        const amtPv = $('#pfAmountPreview', m);
+        $('#pfEditAmt', m).onclick = () => {
+          amtIn.readOnly = false;
+          amtIn.focus();
+          amtIn.select();
+          $('#pfEditAmt', m).hidden = true;
+        };
+        amtIn.oninput = () => {
+          const v = Math.round(Number(en(amtIn.value).replace(/[,٬\s]/g, '')) || 0);
+          amtPv.textContent = `مبلغ انتخاب‌شده: ${money(v)}`;
+        };
+        on(m, 'click', '[data-edit-pay]', (_ev, bt) => {
+          editPaymentAmountModal(Number(bt.dataset.editPay), Number(bt.dataset.amt), () => { load(); openPayFeeModal(sid); });
+        });
       },
       actions: [
         ...(isPaid ? [{
@@ -1341,8 +1406,9 @@ async function studentsClassic(el) {
           cls: 'green',
           onClick: async (m) => {
             const period = $('#pfPeriod', m).value.trim() || curPer;
-            await post('/api/manager/students/fee-paid', { ids: [s.id], paid: true, period });
-            toast(`پرداخت شهریه (${period}) برای «${s.full_name}» ثبت شد`, 'ok');
+            const amount = Math.max(0, Math.round(Number(en($('#pfAmount', m).value).replace(/[,٬\s]/g, '')) || 580000));
+            await post('/api/manager/students/fee-paid', { ids: [s.id], paid: true, period, amount });
+            toast(`پرداخت شهریه (${money(amount)} - ${period}) برای «${s.full_name}» ثبت شد`, 'ok');
             load();
             return true;
           }

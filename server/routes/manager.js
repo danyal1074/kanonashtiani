@@ -608,17 +608,39 @@ export default function register(r) {
   };
   r.post('/api/manager/students/fee-paid', M, (ctx) => {
     const ids = pickStudents(ctx), paid = ctx.body.paid !== false, period = clampStr(ctx.body.period, 30) || undefined;
+    const amount = ctx.body.amount !== undefined && ctx.body.amount !== null && ctx.body.amount !== '' ? Math.max(0, Math.round(Number(ctx.body.amount))) : undefined;
     if (!ids.length) fail(400, 'دانش‌آموزی انتخاب نشده است');
     const out = { ok: true, count: ids.length, changed: 0, already: 0, unset: 0 };
     tx(() => {
       for (const id of ids) {
         if (paid) {
-          const r_ = markFeePaid(ctx.user.center_id, id, { period });
+          const r_ = markFeePaid(ctx.user.center_id, id, { period, amount });
           if (r_?.result === 'already') out.already++; else if (r_) { out.changed++; if (r_.result === 'unset') out.unset++; }
         } else out.changed += unmarkFeePaid(ctx.user.center_id, id, clampStr(ctx.body.reason, 200) || undefined, ctx.user.id) ? 1 : 0;
       }
     });
     return out;
+  });
+
+  r.post('/api/manager/payments/:id/amount', M, (ctx) => {
+    const p = get(`SELECT p.*, u.center_id, u.full_name FROM payments p JOIN users u ON u.id=p.student_id WHERE p.id=?`, Number(ctx.params.id));
+    if (!p || p.center_id !== ctx.user.center_id) fail(404, 'تراکنش یافت نشد');
+    const amount = Math.round(Number(ctx.body.amount));
+    if (!Number.isFinite(amount) || amount < 0) fail(400, 'مبلغ نامعتبر است');
+    tx(() => {
+      run('UPDATE payments SET amount=? WHERE id=?', amount, p.id);
+      if (p.status === 'approved') {
+        const existingTx = get('SELECT id FROM transactions WHERE center_id=? AND ref=?', ctx.user.center_id, `pay:${p.id}`);
+        if (existingTx) {
+          run('UPDATE transactions SET amount=? WHERE id=?', amount, existingTx.id);
+        } else if (amount > 0) {
+          run('INSERT INTO transactions (center_id, type, amount, title, category, date, ref) VALUES (?,?,?,?,?,?,?)',
+            ctx.user.center_id, 'income', amount, `حق عضویت ${p.period || ''} - ${p.full_name}`.trim(), 'حق عضویت', ymd(), `pay:${p.id}`);
+        }
+      }
+      if (p.invoice_id) recalcInvoice(p.invoice_id);
+    });
+    return { ok: true, id: p.id, amount };
   });
   r.post('/api/manager/students/move', M, (ctx) => {
     const c = ownClass(ctx, ctx.body.class_id), ids = pickStudents(ctx);

@@ -379,7 +379,7 @@ export const periodLabel = () => { const [y, m] = jMonthOf(ymd()); return `${JMO
 
 // علامت‌گذاری پرداخت‌شده توسط مدیر (یا ثبت‌نام گروهی). اگر مبلغ حق عضویت هنوز تعیین نشده باشد، پرداخت با مبلغ صفر ثبت می‌شود
 // و وقتی مبلغ تعیین شد، مبلغ و سند حسابداری آن کامل می‌شود (backfillZeroPayments).
-export function markFeePaid(centerId, sid, { period } = {}) {
+export function markFeePaid(centerId, sid, { period, amount: customAmount } = {}) {
   const fs = feeStatus(sid);
   if (!fs) return null;
   const label = period || periodLabel();
@@ -388,14 +388,16 @@ export function markFeePaid(centerId, sid, { period } = {}) {
     (!p.period && !period && fs.status === 'paid')
   ));
   if (alreadyForLabel) return { result: 'already' };
+  const hasCustom = customAmount !== undefined && customAmount !== null && customAmount !== '' && Number.isFinite(Number(customAmount)) && Number(customAmount) >= 0;
   const name = get('SELECT full_name FROM users WHERE id=?', sid)?.full_name || '';
   const pending = get("SELECT id, amount FROM payments WHERE student_id=? AND invoice_id IS NULL AND status='pending' ORDER BY id DESC", sid);
   let pid, amount;
   if (pending) {
-    pid = pending.id; amount = pending.amount;
-    run("UPDATE payments SET status='approved', reviewed_at=datetime('now'), period=? WHERE id=?", label, pid);
+    pid = pending.id;
+    amount = hasCustom ? Math.round(Number(customAmount)) : pending.amount;
+    run("UPDATE payments SET status='approved', amount=?, reviewed_at=datetime('now'), period=? WHERE id=?", amount, label, pid);
   } else {
-    amount = fs.total || 0;
+    amount = hasCustom ? Math.round(Number(customAmount)) : (fs.total || 0);
     pid = Number(run("INSERT INTO payments (student_id, amount, system_fee, status, fee_type, reviewed_at, period, manual) VALUES (?,?,?,'approved','tuition',datetime('now'),?,1)", sid, amount, fs.system_fee || 0, label).lastInsertRowid);
   }
   if (amount > 0) run('INSERT INTO transactions (center_id, type, amount, title, category, date, ref) VALUES (?,?,?,?,?,?,?)', centerId, 'income', amount, `حق عضویت ${label} - ${name}`, 'حق عضویت', ymd(), `pay:${pid}`);
