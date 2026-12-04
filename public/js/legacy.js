@@ -287,6 +287,16 @@ export async function barpaDetail(el, p) {
       ${stat('کل سؤال‌ها', nv(r.total_questions), '', '#3b82f6')}
     </div>
 
+    ${r.file_path ? `
+      <div class="card" style="margin-bottom:16px;border-right:4px solid #2563eb;background:#f8faff">
+        <div class="row wrap between">
+          <div><div class="card-title" style="margin-bottom:4px">${icon('file-text', { size: 17 })} فایل کارنامه رسمی ارسال‌شده</div><div class="tiny muted">${esc(r.file_name || 'فایل کارنامه')}</div></div>
+          <a class="btn sm" href="/uploads/${esc(r.file_path)}" target="_blank">${icon('download', { size: 15 })} مشاهده / دانلود فایل کارنامه</a>
+        </div>
+        ${/\.(png|jpe?g|webp|gif)$/i.test(r.file_path) ? `<div style="margin-top:10px"><a href="/uploads/${esc(r.file_path)}" target="_blank"><img src="/uploads/${esc(r.file_path)}" alt="${esc(r.file_name || 'کارنامه')}" style="max-width:100%;max-height:360px;border-radius:10px;border:1px solid var(--line)"></a></div>` : ''}
+      </div>
+    ` : ''}
+
     ${singleBarpaAnalysisHtml(r)}
 
     <!-- Subject Breakdown Table -->
@@ -887,6 +897,36 @@ export async function mgrBarpa(el) {
       <div id="barpaUploadStatus" class="small bold" style="margin-top:10px;display:none;color:#1e40af"></div>
     </section>
 
+    <!-- Single Student File Upload Card (Fallback for failed/unmatched reports) -->
+    <section class="card" id="bpSingleUploadCard" style="margin-bottom:16px;border:1.5px solid #0b6b70;background:#f6fbfa">
+      <div class="row between wrap" style="gap:10px;margin-bottom:10px">
+        <div>
+          <div style="font-weight:900;font-size:15px;color:#0b6b70;display:flex;align-items:center;gap:8px">
+            <span class="ib">${icon('upload', { size: 18 })}</span>
+            <span>ارسال فردی کارنامه با انتخاب فایل (برای موارد خطادار)</span>
+          </div>
+          <div class="tiny muted" style="margin-top:4px">اگر ارسال کارنامهٔ دانش‌آموزی در آپلود گروهی خطا داد یا تطبیق نخورد، می‌توانید دانش‌آموز را انتخاب کرده و فایل PDF یا تصویر کارنامهٔ او را به‌صورت فردی مستقیماً در پنلش ثبت کنید.</div>
+        </div>
+      </div>
+      <div class="row wrap" style="gap:10px;align-items:flex-end">
+        <div class="field" style="flex:1.4 1 200px">
+          <label for="bpSingleStBtn">دانش‌آموز</label>
+          <input type="hidden" id="bpSingleSt">
+          <button type="button" class="btn soft" id="bpSingleStBtn" style="width:100%;justify-content:flex-start">${icon('search', { size: 16 })} <span id="bpSingleStName">انتخاب دانش‌آموز</span></button>
+        </div>
+        ${exams.length ? `<div class="field" style="flex:1.4 1 200px"><label for="bpSingleExamPick">انتخاب از آزمون‌های ثبت‌شده (اختیاری)</label><select class="input" id="bpSingleExamPick"><option value="">آزمون جدید / دلخواه</option>${exams.map((x) => `<option value="${esc(x.exam_id)}" data-title="${esc(x.exam_title)}" data-grade="${esc(x.grade || 'نهم')}">${esc(x.exam_title)}</option>`).join('')}</select></div>` : ''}
+        <div class="field" style="flex:1.5 1 200px"><label for="bpSingleTitle">عنوان آزمون</label><input class="input" id="bpSingleTitle" maxlength="120" value="آزمون جامع طرح برپا"></div>
+        <div class="field" style="flex:0.8 1 110px"><label for="bpSingleGrade">پایه</label><select class="input" id="bpSingleGrade">${['چهارم', 'پنجم', 'ششم', 'هفتم', 'هشتم', 'نهم'].map((g) => `<option${g === 'نهم' ? ' selected' : ''}>${g}</option>`).join('')}</select></div>
+        <div class="field" style="flex:0.6 1 90px"><label for="bpSingleStage">مرحله</label><input class="input" id="bpSingleStage" type="number" min="1" max="20" inputmode="numeric"></div>
+      </div>
+      <div class="row wrap" style="gap:8px;margin-top:12px;align-items:center">
+        <input type="file" id="bpSingleFileInput" accept=".pdf,image/*" style="display:none">
+        <button class="btn soft" id="bpSinglePickBtn" type="button">${icon('file-text', { size: 16 })} انتخاب فایل کارنامه (PDF یا تصویر)</button>
+        <button class="btn" id="bpSingleSendBtn" type="button" disabled>${icon('upload', { size: 16 })} ارسال فردی کارنامه</button>
+        <span id="bpSingleStatus" class="small muted"></span>
+      </div>
+    </section>
+
     ${exams.length ? `<section class="card" id="bpExams" style="margin-bottom:16px">
       <div class="card-title">${icon('database', { size: 18 })} آزمون‌های ثبت‌شده (${num(exams.length)})</div>
       <p class="small muted" style="margin-top:0">اگر فایل اشتباه آپلود شده، آزمون را حذف کنید و فایل درست را دوباره آپلود کنید. حذف، کارنامه همه‌ی دانش‌آموزان آن آزمون را از پنل‌هایشان برمی‌دارد.</p>
@@ -1000,6 +1040,55 @@ export async function mgrBarpa(el) {
     $('#bpSt', el).value = st.id;
     $('#bpStName', el).textContent = st.name;
   };
+
+  // Single-student Barpa file upload handlers
+  let selectedSingleFile = null;
+  const sPickBtn = $('#bpSinglePickBtn', el);
+  const sFileIn = $('#bpSingleFileInput', el);
+  const sSendBtn = $('#bpSingleSendBtn', el);
+  const sStatus = $('#bpSingleStatus', el);
+  const sExamPick = $('#bpSingleExamPick', el);
+  if (sExamPick) {
+    sExamPick.onchange = () => {
+      const opt = sExamPick.selectedOptions[0];
+      if (opt && opt.value) {
+        $('#bpSingleTitle', el).value = opt.dataset.title || '';
+        $('#bpSingleGrade', el).value = opt.dataset.grade || 'نهم';
+      }
+    };
+  }
+  $('#bpSingleStBtn', el).onclick = async () => {
+    const st = await pickStudent('انتخاب دانش‌آموز برای ارسال فردی کارنامه');
+    if (!st) return;
+    $('#bpSingleSt', el).value = st.id;
+    $('#bpSingleStName', el).textContent = st.name;
+  };
+  sPickBtn.onclick = () => sFileIn.click();
+  sFileIn.onchange = () => {
+    if (sFileIn.files && sFileIn.files[0]) {
+      selectedSingleFile = sFileIn.files[0];
+      sStatus.textContent = `فایل انتخاب‌شده: ${selectedSingleFile.name} (${Math.round(selectedSingleFile.size / 1024)} کیلوبایت)`;
+      sSendBtn.disabled = false;
+    }
+  };
+  sSendBtn.onclick = () => busy(sSendBtn, async () => {
+    const sid = Number($('#bpSingleSt', el).value);
+    if (!sid) return toast('ابتدا دانش‌آموز را انتخاب کنید', 'err');
+    if (!selectedSingleFile) return toast('فایل کارنامه را انتخاب کنید', 'err');
+    sStatus.textContent = 'در حال ارسال و ثبت کارنامه فردی...';
+    const file = await fileToData(selectedSingleFile);
+    const examPickVal = sExamPick ? sExamPick.value : '';
+    const res = await post('/api/manager/barpa-exams/upload-single', {
+      student_id: sid,
+      file,
+      exam_id: examPickVal || undefined,
+      exam_title: $('#bpSingleTitle', el).value.trim() || undefined,
+      grade: $('#bpSingleGrade', el).value,
+      stage: $('#bpSingleStage', el).value || undefined,
+    });
+    toast(`کارنامه فردی برای «${res.student_name}» ثبت شد${res.parsed ? ' (استخراج کامل خودکار انجام شد)' : ' (فایل کارنامه پیوست شد)'}`, 'ok');
+    await mgrBarpa(el);
+  });
 
   // Manual Form Submit Handler
   $('#bpForm', el).onsubmit = (e) => {

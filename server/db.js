@@ -1099,6 +1099,12 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
       CREATE INDEX IF NOT EXISTS ix_hw_uploads_student ON homework_uploads(student_id, id DESC);
     `);
   },
+  // نسخه ۳۰: ذخیره فایل کارنامه فردی برپا برای موارد خطادار
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(comprehensive_exam_reports)').all().map((c) => c.name);
+    if (!cols.includes('file_path')) database.exec('ALTER TABLE comprehensive_exam_reports ADD COLUMN file_path TEXT');
+    if (!cols.includes('file_name')) database.exec('ALTER TABLE comprehensive_exam_reports ADD COLUMN file_name TEXT');
+  },
 ];
 
 export function migrate(database = db) {
