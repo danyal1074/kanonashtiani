@@ -29,10 +29,10 @@ body.student-ui { --student-header-size:92px; --student-dock-space:104px; backgr
 .student-portrait.has-own-photo { padding:8px; }
 .student-portrait.has-own-photo .student-character { width:85%; height:96%; max-width:220px; object-fit:cover; border-radius:24px; border:3px solid #fff; }
 .student-status-grid { gap:12px; min-height:0; }
-.student-rank { min-height:0; height:100%; padding:12px 18px; border-radius:24px; background:radial-gradient(circle at 10% 5%,#c57eff,transparent 66%),linear-gradient(120deg,#8a3ee9,#5122ae); }
-.student-rank h2 { font-size:16px; }
-.student-rank strong { font-size:clamp(27px,4svh,42px); margin:2px 0; }
-.student-rank .student-art { width:35%; height:95%; max-height:105px; }
+.student-rank { min-height:0; height:100%; padding:10px 15px; border-radius:20px; background:radial-gradient(circle at 10% 5%,#c57eff,transparent 66%),linear-gradient(120deg,#8a3ee9,#5122ae); box-shadow:0 8px 20px rgba(81,34,174,.18); }
+.student-rank h2 { font-size:14px; }
+.student-rank strong { font-size:clamp(24px,3.5svh,34px); margin:1px 0; }
+.student-rank .student-art { width:30%; height:85%; max-height:82px; }
 .student-rank small { font-size:11px; }
 .student-rank-caption { font-size:11px; margin-top:3px; }
 .student-level { padding:14px 18px; gap:16px; min-height:0; height:100%; border-radius:24px; }

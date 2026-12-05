@@ -51,10 +51,10 @@
  body.student-secondary .student-welcome-kicker { font-size:12px; }
  body.student-secondary .student-portrait { padding-top:12px; }
  body.student-secondary .student-status-grid { grid-column:2; grid-row:1; grid-template-columns:minmax(0,1fr); grid-template-rows:1fr 1fr; gap:12px; }
- body.student-secondary .student-rank { padding:12px 20px; border-radius:23px; }
- body.student-secondary .student-rank h2 { font-size:15px; }
- body.student-secondary .student-rank strong { font-size:39px; line-height:1.1; margin-block:0; }
- body.student-secondary .student-rank .student-art { max-height:92px; width:30%; }
+ body.student-secondary .student-rank { padding:10px 16px; border-radius:20px; box-shadow:0 8px 20px rgba(11,107,112,.16); }
+ body.student-secondary .student-rank h2 { font-size:13.5px; opacity:.92; }
+ body.student-secondary .student-rank strong { font-size:32px; line-height:1.05; margin-block:2px; }
+ body.student-secondary .student-rank .student-art { max-height:74px; width:26%; }
  body.student-secondary .student-rank-caption { display:none; }
  body.student-secondary .student-rank small { font-size:12px; }
  body.student-secondary .student-level { padding:12px 20px; flex-direction:row; justify-content:space-between; gap:12px; }

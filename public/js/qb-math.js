@@ -3,6 +3,14 @@ import { esc } from './core.js';
 
 function texToHtml(tex) {
   let s = esc(String(tex || '').trim());
+  s = s.replace(/\\text\{([^{}]+)\}/g, '$1');
+  s = s.replace(/\\mathbb\{R\}/g, 'مجموعه اعداد حقیقی');
+  s = s.replace(/\\mathbb\{Q\}'/g, 'مجموعه اعداد گنگ');
+  s = s.replace(/\\mathbb\{Q\}/g, 'مجموعه اعداد گویا');
+  s = s.replace(/\\mathbb\{Z\}/g, 'مجموعه اعداد صحیح');
+  s = s.replace(/\\mathbb\{N\}/g, 'مجموعه اعداد طبیعی');
+  s = s.replace(/\\mathbb\{W\}/g, 'مجموعه اعداد حسابی');
+  s = s.replace(/\\mathbb\{([A-Za-z]+)\}/g, '$1');
   s = s.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '<span class="qb-frac"><span class="qb-num">$1</span><span class="qb-den">$2</span></span>');
   s = s.replace(/\\sqrt\{([^{}]+)\}/g, '<span class="qb-sqrt">√<span class="qb-rad">$1</span></span>');
   s = s.replace(/\^\{([^{}]+)\}/g, '<sup>$1</sup>').replace(/\^([0-9a-zA-Z+-])/g, '<sup>$1</sup>');
@@ -10,6 +18,8 @@ function texToHtml(tex) {
   const map = {
     '\\times': '×', '\\cdot': '·', '\\div': '÷', '\\pm': '±',
     '\\leq': '≤', '\\geq': '≥', '\\neq': '≠', '\\approx': '≈',
+    '\\cup': '∪', '\\cap': '∩', '\\in': '∈', '\\notin': '∉',
+    '\\subset': '⊂', '\\subseteq': '⊆', '\\emptyset': '∅', '\\setminus': '−',
     '\\pi': 'π', '\\alpha': 'α', '\\beta': 'β', '\\theta': 'θ',
     '\\degree': '°', '\\infty': '∞', '\\rightarrow': '→', '\\leftarrow': '←',
     '\\angle': '∠', '\\triangle': '△', '\\perp': '⊥', '\\parallel': '∥',
@@ -20,8 +30,13 @@ function texToHtml(tex) {
 }
 
 export function renderMathHtml(raw) {
-  const txt = String(raw ?? '');
-  if (!txt.includes('$')) return esc(txt).replace(/\n/g, '<br>');
+  let txt = String(raw ?? '');
+  // حذف پرانتزهای لاتین مثل ($\mathbb{R}$) وقتی بلافاصله پس از معادل فارسی آمده‌اند
+  txt = txt.replace(/\s*\(\s*\$?\s*\\mathbb\{[A-Za-z]+\}'?\s*\$?\s*\)/g, '');
+  if (!txt.includes('$')) {
+    if (/\\(mathbb|frac|sqrt|times|div|leq|geq|neq|cup|cap|pi)/.test(txt)) return texToHtml(txt).replace(/\n/g, '<br>');
+    return esc(txt).replace(/\n/g, '<br>');
+  }
   // جداسازی $$...$$ و $...$
   const parts = [];
   let i = 0;
