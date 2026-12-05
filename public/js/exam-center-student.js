@@ -5,7 +5,7 @@ import { renderMathHtml } from './qb-math.js';
 export async function studentExamCenterView(el, params = {}) {
   const qParams = new URLSearchParams((location.hash.split('?')[1] || ''));
   const tab = qParams.get('tab') || params.tab || 'home';
-  setHead('مرکز آزمون رشد', 'ساخت آزمون فصل‌به‌فصل، تمرین سریع، دفترچه اشتباهات و کارنامه');
+  setHead('مرکز آزمون', 'ساخت آزمون فصل‌به‌فصل، تمرین سریع، دفترچه اشتباهات و کارنامه');
 
   const tabs = [
     ['home', 'خانه مرکز آزمون'],

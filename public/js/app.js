@@ -186,7 +186,6 @@ async function render() {
   try {
     await found.r.view(view, found.params, me);
     if (token === rendering && ['/home', '/profile'].includes(path) && me.user.role === 'student') profileBanner(me);
-    if (token === rendering && me.textbooks_enabled && ['/more','/library','/materials'].includes(path)) view.insertAdjacentHTML('afterbegin', `<a class="card tb-entry" href="#/textbooks">${icon('book',{size:26})}<span><b>کتاب‌های درسی من</b><small>نسخهٔ دمو · مطالعه و انتخاب فصل یا صفحه</small></span>${icon('chevron-left',{size:18})}</a>`);
     if (token === rendering) {
       if (path === '/home' && !['student', 'teacher', 'manager', 'counselor'].includes(me.user.role)) decorateDashboard(view, me, panel.nav(me));
       if (me.user.role === 'manager') lookModules.ui.decorateManager(view, me, path, panel.nav(me));
@@ -212,23 +211,22 @@ function fullscreen(html, onReady) {
   });
 }
 
-// یادآوری غیراجباری: اطلاعات پروفایل که ثبت نشده‌اند را دانش‌آموز هر وقت خواست پر می‌کند
+// یادآوری پاپ‌آپ غیراجباری در بالای صفحه: اطلاعات پروفایل که ثبت نشده‌اند
 function profileBanner(me) {
-  document.querySelector('.profile-hint')?.remove();
+  document.querySelector('.profile-hint-popup')?.remove();
   const miss = me?.student?.missing || [];
   if (me?.user?.role !== 'student' || !miss.length) return;
   try { if (sessionStorage.getItem('roshd-info-hint')) return; } catch { /* */ }
-  const target = document.querySelector('#view .elementary-first-screen, #view .student-first-screen')
-    || document.querySelector('.main .topbar')
-    || document.querySelector('#view');
-  if (!target) return;
-  const bar = document.createElement('div');
-  bar.className = 'profile-hint';
-  bar.innerHTML = `<span class="grow"><b>پروفایلت را کامل کن</b><small>${esc(miss.map((m) => m.label).join('، '))}</small></span><div class="row profile-hint-actions"><button class="btn sm" data-fill>تکمیل اطلاعات</button><button class="btn sm ghost" data-later>بعداً</button></div>`;
-  target.insertAdjacentElement('afterend', bar);
-  const hide = () => { try { sessionStorage.setItem('roshd-info-hint', '1'); } catch { /* */ } bar.remove(); };
-  bar.querySelector('[data-later]').onclick = hide;
-  bar.querySelector('[data-fill]').onclick = () => { hide(); openInfoForm(me); };
+  const wrap = document.createElement('div');
+  wrap.className = 'profile-hint-popup';
+  wrap.setAttribute('role', 'dialog');
+  wrap.setAttribute('aria-label', 'تکمیل اطلاعات پروفایل');
+  wrap.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:1200;width:min(560px,calc(100vw - 24px));background:linear-gradient(135deg,#ffffff 0%,#f0f7ff 100%);border:1.5px solid #93c5fd;box-shadow:0 14px 36px rgba(15,23,42,.18);border-radius:16px;padding:12px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap';
+  wrap.innerHTML = `<span class="grow"><b>پروفایلت را کامل کن</b><div class="tiny muted">${esc(miss.map((m) => m.label).join('، '))}</div></span><div class="row" style="gap:6px"><button type="button" class="btn sm" data-fill>تکمیل اطلاعات</button><button type="button" class="btn sm ghost" data-later>بعداً</button></div>`;
+  document.body.append(wrap);
+  const hide = () => { try { sessionStorage.setItem('roshd-info-hint', '1'); } catch { /* */ } wrap.remove(); };
+  wrap.querySelector('[data-later]').onclick = hide;
+  wrap.querySelector('[data-fill]').onclick = () => { hide(); openInfoForm(me); };
 }
 async function openInfoForm(me) {
   const miss = me.student?.missing || [];

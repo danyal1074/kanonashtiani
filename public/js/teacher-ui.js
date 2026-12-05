@@ -41,7 +41,7 @@ export const nav = (me) => [
   { path: '/reports', icon: 'chart', label: 'گزارش‌ها' },
   { path: '/messages', icon: 'message', label: 'ارتباطات', badge: me.unread },
   { path: '/materials', icon: 'video', label: 'محتوای آموزشی' },
-  ...(me.textbooks_enabled ? [{ path: '/textbooks', icon: 'book', label: 'کتاب‌های درسی (دمو)' }] : []),
+  ...(me.textbooks_enabled ? [{ path: '/textbooks', icon: 'book', label: 'کتاب‌های درسی' }] : []),
   { path: '/timetable', icon: 'calendar', label: 'برنامه هفتگی من' },
   { path: '/plans', icon: 'calendar', label: 'تقویم و برنامه' },
   ...(me.is_counselor ? [{ path: '/counselor', icon: 'users', label: 'میز کار مشاور' }] : []),
