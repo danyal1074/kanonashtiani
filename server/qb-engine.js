@@ -62,14 +62,17 @@ export function selectQuestionsForExam({
   }
 
   const filterDiff = (list) => {
-    if (difficultyMode === 'easy') return list.filter((q) => q.difficulty <= 2);
-    if (difficultyMode === 'medium') return list.filter((q) => q.difficulty === 3);
-    if (difficultyMode === 'hard') return list.filter((q) => q.difficulty >= 4);
+    if (difficultyMode === 'easy') return list.filter((q) => q.difficulty === 1);
+    if (difficultyMode === 'medium') return list.filter((q) => q.difficulty === 2);
+    if (difficultyMode === 'hard') return list.filter((q) => q.difficulty === 3 || q.difficulty === 5);
     return list;
   };
 
-  if (difficultyMode !== 'mixed') {
-    const strict = filterDiff(pool);
+  if (difficultyMode !== 'mixed' && difficultyMode !== 'combined') {
+    let strict = filterDiff(pool);
+    if (!strict.length && difficultyMode === 'easy') strict = pool.filter((q) => q.difficulty <= 2);
+    if (!strict.length && difficultyMode === 'medium') strict = pool.filter((q) => q.difficulty === 2 || q.difficulty === 3);
+    if (!strict.length && difficultyMode === 'hard') strict = pool.filter((q) => q.difficulty >= 3);
     if (strict.length) pool = strict;
   }
 
@@ -101,14 +104,17 @@ export function selectQuestionsForExam({
     }
   };
 
-  if (difficultyMode === 'mixed') {
+  if (difficultyMode === 'mixed' || difficultyMode === 'combined') {
+    const nComb = Math.max(1, Math.round(target * 0.25));
+    const rem = target - nComb;
     const totalRatio = (mixRatio.easy || 30) + (mixRatio.medium || 50) + (mixRatio.hard || 20) || 100;
-    const nEasy = Math.round((target * (mixRatio.easy || 30)) / totalRatio);
-    const nMed = Math.round((target * (mixRatio.medium || 50)) / totalRatio);
-    const nHard = Math.max(0, target - nEasy - nMed);
-    pickFrom(pool.filter((q) => q.difficulty <= 2), nEasy);
-    pickFrom(pool.filter((q) => q.difficulty === 3), nMed);
-    pickFrom(pool.filter((q) => q.difficulty >= 4), nHard);
+    const nEasy = Math.round((rem * (mixRatio.easy || 30)) / totalRatio);
+    const nMed = Math.round((rem * (mixRatio.medium || 50)) / totalRatio);
+    const nHard = Math.max(0, rem - nEasy - nMed);
+    pickFrom(pool.filter((q) => q.difficulty === 4), nComb);
+    pickFrom(pool.filter((q) => q.difficulty === 1), nEasy);
+    pickFrom(pool.filter((q) => q.difficulty === 2), nMed);
+    pickFrom(pool.filter((q) => q.difficulty === 3 || q.difficulty === 5), nHard);
   }
   if (picked.length < target) pickFrom(pool, target - picked.length);
 

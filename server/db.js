@@ -1109,6 +1109,11 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
   (database) => {
     seedBuiltinQuestions(database);
   },
+  // نسخه ۳۲: توزیع متعادل ۴ سطح (آسان، متوسط، سخت، ترکیبی) و افزودن سؤالات تشریحی برای تمام فصل‌ها
+  (database) => {
+    database.exec("UPDATE questions SET difficulty = ((id % 4) + 1) WHERE external_id LIKE 'PRO-%'");
+    seedBuiltinQuestions(database);
+  },
 ];
 
 export function migrate(database = db) {

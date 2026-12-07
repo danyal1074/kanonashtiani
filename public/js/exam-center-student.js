@@ -107,10 +107,25 @@ async function renderChapterBuilder(body, qParams) {
         <div class="qb-pills" id="ecCntPills">${[5, 10, 20, 30].map((n) => `<button type="button" class="chip ${n === 5 ? 'on' : ''}" data-cnt="${n}">${fa(n)} سؤال</button>`).join('')}</div>
         <div class="row" style="gap:8px;margin-top:8px"><span class="tiny muted">یا تعداد دلخواه:</span><input class="input" type="number" id="ecCntVal" name="question_count" min="1" max="50" value="5" style="width:90px"></div>
       </div>
+      <div class="form-grid">
+        <div class="field"><label>۴) نوع آزمون</label>
+          <select class="input" name="exam_kind" id="ecKind">
+            <option value="test" selected>تستی (صدور کارنامه فوری)</option>
+            <option value="descriptive">تشریحی (پاسخ‌نامه تشریحی)</option>
+          </select>
+        </div>
+        <div class="field"><label>۵) سطح سؤالات</label>
+          <select class="input" name="difficulty_mode" id="ecDiff">
+            <option value="mixed" selected>ترکیبی (همه سطوح)</option>
+            <option value="easy">آسان</option>
+            <option value="medium">متوسط</option>
+            <option value="hard">سخت</option>
+          </select>
+        </div>
+      </div>
       <details class="card flat" style="padding:10px 14px">
-        <summary style="cursor:pointer;font-weight:700;font-size:13px">تنظیمات پیشرفته اختیاری (سطح، زمان، حالت تمرینی/آزمونی)</summary>
+        <summary style="cursor:pointer;font-weight:700;font-size:13px">تنظیمات زمان و حالت آزمون (اختیاری)</summary>
         <div class="form-grid" style="margin-top:10px">
-          <div class="field"><label>سطح دشواری</label><select class="input" name="difficulty_mode"><option value="mixed">ترکیبی (پیش‌فرض)</option><option value="easy">آسان</option><option value="medium">متوسط</option><option value="hard">سخت</option></select></div>
           <div class="field"><label>مدت آزمون (دقیقه، ۰ = بدون زمان)</label><input class="input" type="number" name="duration_minutes" min="0" max="180" value="0"></div>
           <div class="field"><label>حالت</label><select class="input" name="practice_mode"><option value="practice">حالت تمرینی (یادگیری)</option><option value="exam">حالت آزمونی (شبیه‌ساز)</option></select></div>
         </div>
@@ -156,6 +171,7 @@ async function renderChapterBuilder(body, qParams) {
       return;
     }
     busy(e.submitter, async () => {
+      const isDesc = f.exam_kind?.value === 'descriptive';
       const res = await post('/api/qb/exams/build', {
         book_id: f.book_id.value,
         scope_type: scope,
@@ -163,6 +179,8 @@ async function renderChapterBuilder(body, qParams) {
         lesson_id: f.lesson_id?.value ? Number(f.lesson_id.value) : undefined,
         question_count: Number(f.question_count.value),
         difficulty_mode: f.difficulty_mode.value,
+        include_descriptive: isDesc,
+        types: isDesc ? ['descriptive'] : ['single_choice', 'true_false', 'numeric'],
         duration_minutes: Number(f.duration_minutes.value || 0),
       });
       if (res.shortage > 0) toast(`تعداد سؤالات موجود در این محدوده ${fa(res.question_count)} عدد بود.`, '', 5000);
