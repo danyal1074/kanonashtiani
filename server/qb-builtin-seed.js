@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { buildMathQuestions } from './qb-seed-math.js';
 import { buildScience456Questions } from './qb-seed-science-456.js';
 import { buildScience789Questions } from './qb-seed-science-789.js';
+import { buildProChapterQuestions } from './qb-seed-pro.js';
 
 function hashQ(q) {
   return crypto.createHash('sha256').update(`${q.book_id}:${q.external_id}:${q.stem}`).digest('hex');
@@ -149,9 +150,19 @@ export const BUILTIN_QUESTIONS = [
 ];
 
 export function seedBuiltinQuestions(database) {
-  const getEd = database.prepare('SELECT id FROM textbook_editions WHERE book_id=? AND is_default=1 ORDER BY id DESC LIMIT 1');
-  const getCh = database.prepare('SELECT id FROM textbook_chapters WHERE edition_id=? AND number=?');
-  const hasQ = database.prepare('SELECT id FROM questions WHERE book_id=? AND external_id=?');
+  const edMap = new Map();
+  for (const r of database.prepare('SELECT id, book_id FROM textbook_editions WHERE is_default=1 ORDER BY id DESC').all()) {
+    if (!edMap.has(r.book_id)) edMap.set(r.book_id, r.id);
+  }
+  const chMap = new Map();
+  for (const r of database.prepare('SELECT id, edition_id, number FROM textbook_chapters').all()) {
+    chMap.set(`${r.edition_id}:${r.number}`, r.id);
+  }
+  const seen = new Set();
+  for (const r of database.prepare('SELECT book_id, external_id FROM questions WHERE external_id IS NOT NULL').all()) {
+    seen.add(`${r.book_id}:${r.external_id}`);
+  }
+
   const insQ = database.prepare(
     `INSERT INTO questions (
       center_id, external_id, book_id, edition_id, chapter_id, primary_page, topic,
@@ -161,26 +172,43 @@ export function seedBuiltinQuestions(database) {
   );
   const insSrc = database.prepare('INSERT INTO question_sources (question_id, edition_id, chapter_id, page_number, is_primary) VALUES (?,?,?,?,1)');
 
+  const insertBatch = (list) => {
+    let count = 0;
+    for (const q of list) {
+      const key = `${q.book_id}:${q.external_id}`;
+      if (seen.has(key)) continue;
+      const edId = edMap.get(q.book_id);
+      if (!edId) continue;
+      const chId = chMap.get(`${edId}:${q.chapter}`) || null;
+      const res = insQ.run(
+        q.external_id, q.book_id, edId, chId, q.primary_page, q.topic,
+        q.type, q.difficulty, q.stem, JSON.stringify(q.content_flags),
+        JSON.stringify(q.options), JSON.stringify(q.answer), q.explanation,
+        JSON.stringify(q.assets), hashQ(q)
+      );
+      insSrc.run(Number(res.lastInsertRowid), edId, chId, q.primary_page);
+      seen.add(key);
+      count++;
+    }
+    return count;
+  };
+
   let inserted = 0;
-  const ALL_QUESTIONS = [
+  const baseQuestions = [
     ...BUILTIN_QUESTIONS,
     ...buildMathQuestions({ SC, TF, NUM }),
     ...buildScience456Questions({ SC, TF, NUM }),
     ...buildScience789Questions({ SC, TF, NUM }),
   ];
-  for (const q of ALL_QUESTIONS) {
-    if (hasQ.get(q.book_id, q.external_id)) continue;
-    const ed = getEd.get(q.book_id);
-    if (!ed) continue;
-    const ch = getCh.get(ed.id, q.chapter);
-    const res = insQ.run(
-      q.external_id, q.book_id, ed.id, ch?.id || null, q.primary_page, q.topic,
-      q.type, q.difficulty, q.stem, JSON.stringify(q.content_flags),
-      JSON.stringify(q.options), JSON.stringify(q.answer), q.explanation,
-      JSON.stringify(q.assets), hashQ(q)
-    );
-    insSrc.run(Number(res.lastInsertRowid), ed.id, ch?.id || null, q.primary_page);
-    inserted++;
+  let ownTx = false;
+  try { database.exec('BEGIN'); ownTx = true; } catch { ownTx = false; }
+  try {
+    inserted += insertBatch(baseQuestions);
+    inserted += insertBatch(buildProChapterQuestions(database, { SC, TF, NUM }));
+    if (ownTx) database.exec('COMMIT');
+  } catch (e) {
+    if (ownTx) try { database.exec('ROLLBACK'); } catch {}
+    throw e;
   }
   return inserted;
 }

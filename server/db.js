@@ -1105,6 +1105,10 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
     if (!cols.includes('file_path')) database.exec('ALTER TABLE comprehensive_exam_reports ADD COLUMN file_path TEXT');
     if (!cols.includes('file_name')) database.exec('ALTER TABLE comprehensive_exam_reports ADD COLUMN file_name TEXT');
   },
+  // نسخه ۳۱: تکمیل بانک سؤالات مرکز آزمون (حداقل ۲۰۰ سؤال استاندارد برای هر فصل از تمام کتاب‌ها)
+  (database) => {
+    seedBuiltinQuestions(database);
+  },
 ];
 
 export function migrate(database = db) {
