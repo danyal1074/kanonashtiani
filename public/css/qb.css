@@ -3,7 +3,7 @@
 .qb-tabs { display: flex; gap: 6px; flex-wrap: wrap; padding: 6px; background: var(--surface, #fff); border: 1px solid var(--line, #e7ebf0); border-radius: 14px; }
 .qb-tab { padding: 7px 12px; border-radius: 10px; font-size: 12.5px; font-weight: 700; color: var(--muted, #66748a); text-decoration: none; transition: background .15s, color .15s; }
 .qb-tab:hover { background: var(--sand-100, #f0f3f6); color: var(--ink, #0f1b2d); }
-.qb-tab.on { background: var(--brand, #0b6b70); color: #fff; }
+a.qb-tab.on, .qb-tab.on { background: var(--brand, #0b6b70); color: #fff !important; }
 
 .qb-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .qb-kpi { display: flex; flex-direction: column; gap: 4px; padding: 14px; }

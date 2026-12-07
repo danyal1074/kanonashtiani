@@ -304,7 +304,10 @@ export async function boot() {
   } else render();
 }
 
-window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', () => {
+  document.querySelectorAll('.modal-back,.modal-bg').forEach((m) => m.remove());
+  render();
+});
 window.addEventListener('roshd:locked', async () => { await loadMe(); root.innerHTML = ''; location.hash = '#/payment'; render(); });
 window.roshdRefresh = refreshMe;
 startPwa();
