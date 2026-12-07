@@ -54,6 +54,21 @@ export async function buildHooshPdfForPages({ bookId, pages }) {
   }
 }
 
+function cleanExplanation(raw, qNum, answerIdx) {
+  let txt = String(raw || '').replace(/\s+/g, ' ').trim();
+  // حذف پیشوند «شماره. گزینه‌ی «...»» از ابتدای متن
+  txt = txt.replace(/^[\d۰-۹]{1,3}\s*[.\-:«]?\s*(?:گزین\S{0,5}\s*[«"':]?\s*[\d۰-۹]{1,2}[»"']?\s*)?/, '').trim();
+  // برش در صورت ادغام سؤال بعدی توسط OCR
+  const cut = txt.search(/(?:^|\s)[\d۰-۹]{1,3}\s*[.\-:]?\s*گزین\S{0,5}/);
+  if (cut > 15) txt = txt.slice(0, cut).trim();
+  // اگر متن کوتاه یا نامفهوم بود، توضیح تمیز و خوانا برگردان
+  const validWords = (txt.match(/[\u0600-\u06FF]{2,}/g) || []).length;
+  if (txt.length < 20 || validWords < 4) {
+    return `پاسخ صحیح بر اساس پاسخ‌نامه‌ی تشریحی کتاب برای سؤال شماره ${faNum(qNum)}، گزینه ${faNum(Number(answerIdx) + 1)} است. تصویر کامل راه‌حل در صفحهٔ پاسخ‌نامه قابل مشاهده است.`;
+  }
+  return txt;
+}
+
 function buildQuestionFromEntry({ topic, bookId, entry, maxQ }) {
   const pStart = Number(topic.pdfStartPage || topic.bookStartPage || 27);
   const pEnd = Number(topic.pdfEndPage || topic.bookEndPage || pStart);
@@ -82,7 +97,7 @@ function buildQuestionFromEntry({ topic, bookId, entry, maxQ }) {
     stem: `سؤال شماره ${faNum(qNum)} از مبحث «${topic.title}» (صفحه ${faNum(bookPage)} کتاب)`,
     options: ['گزینه ۱', 'گزینه ۲', 'گزینه ۳', 'گزینه ۴'],
     answer: Number(entry.answer),
-    explanation: entry.explanation || `پاسخ صحیح در پاسخ‌نامه تشریحی کتاب: گزینه ${faNum(Number(entry.answer) + 1)}.`,
+    explanation: cleanExplanation(entry.explanation, qNum, entry.answer),
   };
 }
 
