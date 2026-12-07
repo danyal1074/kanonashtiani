@@ -658,6 +658,7 @@ const baseRoutes = [
   { path: '/study', view: study },
   { path: '/path', view: learningPath },
   { path: '/games', view: gamesHub },
+  { path: '/challenges', view: studentDesign.challenges },
   { path: '/games/math', view: mathRush },
   { path: '/games/story', view: storyView },
   { path: '/messages', view: messagesView },

@@ -24,7 +24,7 @@ const shortcuts = [
   ['/lessons','books','درس‌ها','blue'], ['/assignments','clipboard','تکلیف‌ها','purple'],
   ['/exams','exam','آزمون‌ها','purple'], ['/classes','online','کلاس آنلاین','blue'],
   ['/schedule','calendar','برنامه هفتگی','purple'], ['/results','chart','پیشرفت من','blue'],
-  ['/games','trophy','چالش‌ها','gold'], ['/games','gamepad','بازی آموزشی','purple']
+  ['/challenges','trophy','چالش‌ها','gold'], ['/games','gamepad','بازی آموزشی','purple']
 ];
 const tile = ([href, image, label, tint], badge = '') => `<a class="student-feature ${tint}" href="#${href}">${art(image)}<b>${label}</b>${badge}</a>`;
 const levelCard = (d) => `<a class="student-level student-panel" href="#/roadmap"><div class="student-level-copy"><h2>سطح پیشرفت من</h2><div class="student-progress" role="progressbar" aria-label="پیشرفت سطح" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${d.level.progress}"><i style="width:${d.level.progress}%"></i></div><small>${d.level.next ? `${num(d.level.next.min - d.level.next.need)} از ${num(d.level.next.min)} امتیاز` : `${num(d.points)} امتیاز · بالاترین سطح`}</small></div><div class="student-level-medal">${art('crown')}<small>سطح</small><b>${esc(d.level.name)}</b></div></a>`;
@@ -95,6 +95,36 @@ export async function weeklyTopView(el, _p, me) {
   const d = await api('/api/student/dashboard');
   el.innerHTML = weeklyTopGradesHtml(d.weeklyTopGrades, d.grade, me.user.id) || empty('trophy', 'هنوز رتبه‌بندی هفتگی ثبت نشده است');
   bindWeeklyTopTabs(el, d.weeklyTopGrades, me.user.id);
+}
+
+export async function challenges(el) {
+  setHead('چالش‌ها و جوایز', 'مأموریت‌های روزانه را کامل کن و نشان‌های افتخار بگیر');
+  const [rm, study, asgs, results] = await Promise.all([
+    api('/api/student/roadmap'),
+    api('/api/student/study'),
+    api('/api/student/assignments'),
+    api('/api/student/results'),
+  ]);
+  const doneAsgs = asgs.filter((a) => a.sub_id && !a.late).length;
+  const highExams = results.filter((r) => Number(r.percent) >= 80).length;
+  const missions = [
+    ['/study', 'هدف مطالعه امروز', `${num(study.today)} از ${num(study.goal)} دقیقه`, study.goal > 0 ? Math.min(100, Math.round((study.today / study.goal) * 100)) : 100],
+    ['/assignments', 'ارسال به‌موقع تکالیف', `${num(doneAsgs)} از ${num(asgs.length)} تکلیف`, asgs.length ? Math.min(100, Math.round((doneAsgs / asgs.length) * 100)) : 100],
+    ['/exams', 'آزمون‌های درخشان (۸۰٪ به بالا)', `${num(highExams)} آزمون موفق از ${num(results.length)} آزمون`, results.length ? Math.min(100, Math.round((highExams / results.length) * 100)) : 0],
+  ];
+  el.innerHTML = `<div class="stack" style="gap:16px">
+    <section class="student-panel"><h2>${art('target')}چالش‌های فعال من</h2>
+      <div class="stack" style="gap:10px">${missions.map(([href, title, sub, val]) => `
+        <a href="#${href}" class="card flat" style="display:block;padding:12px 14px;text-decoration:none">
+          <div class="row between wrap" style="margin-bottom:6px"><b>${esc(title)}</b><span class="badge ${val >= 100 ? 'green' : 'yellow'}">${pct(val)}</span></div>
+          <div class="tiny muted" style="margin-bottom:6px">${esc(sub)}</div>
+          <div class="student-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${val}"><i style="width:${val}%"></i></div>
+        </a>`).join('')}</div>
+    </section>
+    <section class="student-panel"><h2>${art('trophy')}نشان‌ها و مدال‌های من</h2>
+      <div class="student-badges">${(rm.badges || []).map((b) => `<div class="${b.unlocked ? 'unlocked' : ''}">${b.unlocked ? art('trophy') : icon('lock', { size: 40 })}<b>${esc(b.title)}</b><small>${esc(b.desc)}</small><span>${b.unlocked ? 'دریافت شده' : 'قفل'}</span></div>`).join('')}</div>
+    </section>
+  </div>`;
 }
 
 function subjectArt(subject) {
