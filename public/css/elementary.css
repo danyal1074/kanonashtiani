@@ -32,11 +32,11 @@ body.student-elementary .elementary-native .level { top:auto; bottom:8%; left:40
 body.student-elementary .elementary-native .level .ttl { font-size:15px; padding-right:16px; }
 body.student-elementary .elementary-native .level .badge { left:15px; width:34px; height:34px; top:-5px; background:none; padding:0; border:0; border-radius:0; min-width:0; box-shadow:none; }
 body.student-elementary .elementary-native .level .score { font-size:11px; }
-body.student-elementary .elementary-native .grid { height:auto; padding:0 10px; grid-template-rows:repeat(3,minmax(0,1fr)); }
-body.student-elementary .elementary-native .tile { height:100%; min-height:88px; padding:8px 4px; border-radius:20px; }
+body.student-elementary .elementary-native .grid { height:auto; padding:0 10px; grid-template-rows:none; grid-auto-rows:1fr; align-content:start; }
+body.student-elementary .elementary-native .tile { height:auto; min-height:92px; padding:10px 4px; border-radius:20px; justify-content:center; gap:6px; }
 body.student-elementary .elementary-native .tile > span:last-child { font-size:13px; }
-body.student-elementary .elementary-native .tile .ai { width:52px; height:52px; max-height:none; margin-bottom:5px; }
-body.student-elementary .elementary-native .tile .ai img { height:100%; max-height:52px; width:auto; }
+body.student-elementary .elementary-native .tile .ai { display:flex; align-items:center; justify-content:center; width:50px; height:50px; max-height:none; margin:0 auto; }
+body.student-elementary .elementary-native .tile .ai img { height:100%; max-height:50px; width:auto; margin:0 auto; }
 body.student-elementary .elementary-native .banner { width:calc(100% - 20px); height:auto; margin:0 10px; --img-path:url('/img/elementary/path.jpg'); }
 body.student-elementary .elementary-native .banner .txt { top:8px; right:14px; width:47%; }
 body.student-elementary .elementary-native .banner h3 { font-size:18px; }
@@ -164,7 +164,7 @@ body.student-elementary:not(.student-home) .elementary-shell-header .ep-shell-ba
  body.student-elementary { --ep-header:58px;--ep-dock:84px; }
  body.student-elementary .app,body.student-elementary .elementary-shell-header { max-width:960px; }
  body.student-elementary .elementary-shell-header .brand img { width:42px;height:42px; }
- body.student-elementary .elementary-first-screen { grid-template-columns:1fr 1fr;grid-template-rows:minmax(0,1.05fr) minmax(0,1fr);gap:8px; }
+ body.student-elementary .elementary-first-screen { grid-template-columns:1fr 1fr;grid-template-rows:auto auto;gap:10px; }
  body.student-elementary .elementary-first-screen .scene { grid-column:1;grid-row:1; }
  body.student-elementary .elementary-first-screen .grid { grid-column:2;grid-row:1;gap:6px;padding-inline-start:0; }
  body.student-elementary .elementary-first-screen .banner { grid-column:1;grid-row:2; }
@@ -180,9 +180,9 @@ body.student-elementary:not(.student-home) .elementary-shell-header .ep-shell-ba
  body.student-elementary .elementary-native .level .score { top:32px;font-size:11px; }
  body.student-elementary .elementary-native .level .badge { width:25px;height:25px; }
  body.student-elementary .elementary-native .level .go { top:16px; }
- body.student-elementary .elementary-native .tile { padding:8px 4px;border-radius:18px;min-height:80px; }
- body.student-elementary .elementary-native .tile .ai { width:44px;height:44px;max-height:none;margin-bottom:4px; }
- body.student-elementary .elementary-native .tile .ai img { max-height:44px; }
+ body.student-elementary .elementary-native .tile { padding:8px 4px;border-radius:18px;min-height:82px;height:auto;justify-content:center;gap:5px; }
+ body.student-elementary .elementary-native .tile .ai { display:flex;align-items:center;justify-content:center;width:44px;height:44px;max-height:none;margin:0 auto; }
+ body.student-elementary .elementary-native .tile .ai img { max-height:44px;margin:0 auto; }
  body.student-elementary .elementary-native .tile > span:last-child { font-size:12px;line-height:1.4; }
  body.student-elementary .elementary-native .banner h3 { font-size:16px; }
  body.student-elementary .elementary-native .banner p { font-size:11px; }
