@@ -1137,6 +1137,13 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
       CREATE INDEX IF NOT EXISTS ix_hoosh_attempts_stu ON hoosh_attempts(student_id, id DESC);
     `);
   },
+  // نسخه ۳۴: به‌روزرسانی تعداد کل صفحات کتاب‌های هوش شامل بخش پاسخ‌نامه تشریحی
+  (database) => {
+    database.exec(`
+      UPDATE exam_books SET pages_count = 706 WHERE id = 'hoosh_6';
+      UPDATE exam_books SET pages_count = 722 WHERE id = 'hoosh_8_9';
+    `);
+  },
 ];
 
 export function migrate(database = db) {

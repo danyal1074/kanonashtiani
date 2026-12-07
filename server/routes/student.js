@@ -663,7 +663,8 @@ export default function register(r) {
     const book = get('SELECT * FROM exam_books WHERE id=? AND (center_id=? OR center_id IS NULL)', id, ctx.user.center_id);
     if (!book) fail(404, 'کتاب آزمون یافت نشد');
     const n = Number(ctx.params.n);
-    if (!Number.isInteger(n) || n < 1 || (book.pages_count && n > book.pages_count)) {
+    const maxPages = Math.max(book.pages_count || 0, id === 'hoosh_6' ? 706 : (id === 'hoosh_8_9' ? 722 : 0));
+    if (!Number.isInteger(n) || n < 1 || (maxPages && n > maxPages)) {
       fail(400, 'شماره صفحه نامعتبر است');
     }
     const pageFile = resolveBookPage(id, n);

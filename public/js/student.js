@@ -1,6 +1,6 @@
 import { studentAvatarAsset } from './student-avatars.js';
 import { studentExamCenterView } from './exam-center-student.js';
-import { studentHooshStudioView, studentHooshExamView } from './hoosh-student.js?v=20261207b';
+import { studentHooshStudioView, studentHooshExamView } from './hoosh-student.js?v=20261207c';
 matchMedia('(min-width:1100px)').addEventListener('change', () => {
   if (document.body.classList.contains('student-ui')) document.querySelector('.scrim')?.click();
 });
