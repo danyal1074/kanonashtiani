@@ -153,9 +153,11 @@ export async function studentHooshExamView(el, { id }) {
   if (d.submitted) {
     setHead('کارنامه دقیق استودیوی هوش', `${esc(d.title)} · ${esc(d.scope_label || '')}`,
       `<a class="btn ghost sm" href="#/hoosh-studio">بازگشت به استودیوی هوش</a>`);
+    const rawPct = d.raw_percent ?? (d.total_questions ? Math.round((d.correct_count / d.total_questions) * 1000) / 10 : 0);
     el.innerHTML = `<div class="stack" style="gap:16px">
       <div class="qb-kpis">
-        <div class="card qb-kpi"><small>درصد کسب‌شده</small><b>${pct(d.percent)}</b></div>
+        <div class="card qb-kpi"><small>درصد خالص (با نمره منفی)</small><b>${pct(d.percent)}</b></div>
+        <div class="card qb-kpi"><small>درصد خام (بدون نمره منفی)</small><b>${pct(rawPct)}</b></div>
         <div class="card qb-kpi"><small>تراز تخمینی هوش</small><b>${fa(d.estimated_traz)}</b></div>
         <div class="card qb-kpi"><small>صحیح</small><b class="pos">${fa(d.correct_count)}</b></div>
         <div class="card qb-kpi"><small>غلط</small><b class="neg">${fa(d.wrong_count)}</b></div>
@@ -163,9 +165,19 @@ export async function studentHooshExamView(el, { id }) {
       </div>
       <section class="card">
         <div class="card-title">${icon('chart', { size: 18 })} تحلیل عملکرد به تفکیک مبحث</div>
-        <div class="stack" style="gap:10px">${(d.by_topic || []).map((t) => {
-          const rate = t.total ? Math.round((t.correct / t.total) * 100) : 0;
-          return `<div><div class="row between small"><b>${esc(t.label)}</b><span>${fa(t.correct)} از ${fa(t.total)} (${pct(rate)})</span></div>${progress(rate, rate >= 70 ? 'green' : rate >= 40 ? 'orange' : 'red')}</div>`;
+        <div class="stack" style="gap:12px">${(d.by_topic || []).map((t) => {
+          const net = t.net_percent ?? (t.total ? Math.max(0, Math.round(((t.correct * 3 - t.wrong) / (t.total * 3)) * 1000) / 10) : 0);
+          const raw = t.raw_percent ?? (t.total ? Math.round((t.correct / t.total) * 1000) / 10 : 0);
+          const statusTxt = net >= 70 ? 'تسلط عالی' : net >= 45 ? 'قابل قبول' : 'نیازمند مرور و تمرین';
+          const badgeCls = net >= 70 ? 'green' : net >= 45 ? 'orange' : 'red';
+          const pageHint = t.bookStartPage ? ` · مرور صفحات ${fa(t.bookStartPage)}${t.bookEndPage && t.bookEndPage !== t.bookStartPage ? ' تا ' + fa(t.bookEndPage) : ''}` : '';
+          return `<div>
+            <div class="row between wrap small" style="margin-bottom:4px">
+              <b>${esc(t.label)} <span class="badge ${badgeCls}">${statusTxt}</span></b>
+              <span>درصد خالص: <b>${pct(net)}</b> · خام: ${pct(raw)} (${fa(t.correct)} صحیح، ${fa(t.wrong)} غلط، ${fa(t.blank)} نزده)${pageHint}</span>
+            </div>
+            ${progress(net, badgeCls)}
+          </div>`;
         }).join('')}</div>
       </section>
       <section class="card stack" style="gap:12px">
@@ -174,11 +186,14 @@ export async function studentHooshExamView(el, { id }) {
           <div class="card flat stack" style="gap:6px;padding:12px">
             <div class="row between wrap">
               <b>سؤال ${fa(i + 1)} (${q.status === 'correct' ? '✅ صحیح' : q.status === 'wrong' ? '❌ غلط' : '⚪ نزده'})</b>
-              <a class="btn ghost sm" href="${esc(q.pageUrl)}" target="_blank">${icon('book', { size: 14 })} مشاهده صفحه ${fa(q.bookPage)} کتاب</a>
+              <div class="row" style="gap:6px">
+                <a class="btn ghost sm" href="${esc(q.pageUrl)}" target="_blank">${icon('book', { size: 14 })} صفحه ${fa(q.bookPage)} کتاب</a>
+                ${q.ansPageUrl ? `<a class="btn ghost sm" href="${esc(q.ansPageUrl)}" target="_blank">${icon('file-text', { size: 14 })} صفحه پاسخ‌نامه</a>` : ''}
+              </div>
             </div>
             <div>${renderMathHtml(q.stem)}</div>
-            <div class="small muted">پاسخ شما: <b>${q.student_answer != null ? esc(q.options[q.student_answer] || '—') : '—'}</b> · پاسخ صحیح: <b class="pos">${esc(q.options[q.answer] || '')}</b></div>
-            ${q.explanation ? `<div class="small" style="background:#fff;padding:8px;border-radius:8px"><b>تحلیل:</b> ${renderMathHtml(q.explanation)}</div>` : ''}
+            <div class="small muted">پاسخ شما: <b>${q.student_answer != null ? esc(q.options[q.student_answer] || '—') : '—'}</b> · پاسخ صحیح کتاب: <b class="pos">${esc(q.options[q.answer] || '')}</b></div>
+            ${q.explanation ? `<div class="small" style="background:#fff;padding:8px;border-radius:8px;line-height:1.8"><b>تحلیل پاسخ‌نامه:</b> ${renderMathHtml(q.explanation)}</div>` : ''}
           </div>`).join('')}
       </section>
     </div>`;
@@ -197,17 +212,21 @@ export async function studentHooshExamView(el, { id }) {
 
   el.innerHTML = `<form id="hzExamForm" class="stack" style="gap:14px">
     ${d.questions.map((q, i) => `
-      <div class="card stack" style="gap:10px">
+      <div class="card stack" style="gap:10px" data-book-id="${esc(d.book_id)}" data-cur-page="${Number(q.pdfPage || 27)}" data-min-page="${Number(q.pdfStartPage || q.pdfPage || 27)}" data-max-page="${Number(q.pdfEndPage || q.pdfPage || 27)}">
         <div class="row between wrap">
           <b>سؤال ${fa(i + 1)} از ${fa(d.total_questions)}</b>
           <div class="row" style="gap:6px">
             <span class="badge">${esc(q.topicTitle)}</span>
-            <button type="button" class="btn ghost sm" data-hz-page="${esc(q.pageUrl)}">${icon('eye', { size: 14 })} صفحه ${fa(q.bookPage)} کتاب</button>
+            <button type="button" class="btn ghost sm" data-hz-step="-1">صفحه قبل</button>
+            <button type="button" class="btn ghost sm" data-hz-page="${esc(q.pageUrl)}">${icon('eye', { size: 14 })} نمایش/بستن صفحه ${fa(q.bookPage)}</button>
+            <button type="button" class="btn ghost sm" data-hz-step="1">صفحه بعد</button>
           </div>
         </div>
-        <div class="hz-page-box" hidden></div>
-        <div style="font-size:15px;line-height:1.8">${renderMathHtml(q.stem)}</div>
-        <div class="options" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
+        <div style="font-size:15px;line-height:1.8;font-weight:700">${renderMathHtml(q.stem)}</div>
+        <div class="hz-page-box" style="text-align:center">
+          <img src="${esc(q.pageUrl)}" alt="صفحه ${fa(q.bookPage)} کتاب" loading="lazy" style="max-width:100%;max-height:560px;border-radius:10px;border:1px solid var(--line);background:#fff">
+        </div>
+        <div class="options" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
           ${q.options.map((opt, oi) => `
             <label class="option" style="cursor:pointer">
               <input type="radio" name="q_${esc(q.id)}" value="${oi}" hidden>
@@ -231,9 +250,17 @@ export async function studentHooshExamView(el, { id }) {
   on(el, 'click', '[data-hz-page]', (_e, btn) => {
     const box = btn.closest('.card').querySelector('.hz-page-box');
     box.hidden = !box.hidden;
-    if (!box.hidden && !box.innerHTML) {
-      box.innerHTML = `<img src="${esc(btn.dataset.hzPage)}" alt="صفحه کتاب" style="max-width:100%;max-height:420px;border-radius:10px;border:1px solid var(--line)">`;
-    }
+  });
+  on(el, 'click', '[data-hz-step]', (_e, btn) => {
+    const card = btn.closest('.card');
+    const minP = Number(card.dataset.minPage || 1);
+    const maxP = Number(card.dataset.maxPage || minP);
+    const nextP = Math.min(maxP, Math.max(minP, Number(card.dataset.curPage || minP) + Number(btn.dataset.hzStep)));
+    card.dataset.curPage = String(nextP);
+    const box = card.querySelector('.hz-page-box');
+    box.hidden = false;
+    const img = box.querySelector('img');
+    if (img) img.src = `/api/student/hoosh/books/${encodeURIComponent(card.dataset.bookId)}/pages/${nextP}`;
   });
   $('#hzExamForm', el).onsubmit = (e) => {
     e.preventDefault();
