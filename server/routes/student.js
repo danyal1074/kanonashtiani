@@ -755,12 +755,30 @@ export default function register(r) {
       const isCorr = hasAns && Number(given) === Number(q.answer);
       const status = !hasAns ? 'blank' : (isCorr ? 'correct' : 'wrong');
       const tk = q.topicTitle || 'مبحث';
-      const stat = byTopic.get(tk) || { label: tk, correct: 0, wrong: 0, blank: 0, total: 0 };
+      const stat = byTopic.get(tk) || {
+        label: tk,
+        correct: 0,
+        wrong: 0,
+        blank: 0,
+        total: 0,
+        bookStartPage: q.bookPage,
+        bookEndPage: q.bookPage,
+      };
       stat.total++;
       stat[status]++;
+      if (q.bookPage) {
+        stat.bookStartPage = Math.min(stat.bookStartPage || q.bookPage, q.bookPage);
+        stat.bookEndPage = Math.max(stat.bookEndPage || q.bookPage, q.bookPage);
+      }
       byTopic.set(tk, stat);
       return { ...q, student_answer: hasAns ? Number(given) : null, status };
     });
+    const byTopicList = [...byTopic.values()].map((s) => ({
+      ...s,
+      net_percent: Math.max(0, Math.round(((s.correct * 3 - s.wrong) / ((s.total || 1) * 3)) * 1000) / 10),
+      raw_percent: Math.round((s.correct / (s.total || 1)) * 1000) / 10,
+    }));
+    const rawPercent = Math.round((row.correct_count / (row.total_questions || 1)) * 1000) / 10;
     const estTraz = Math.round(4500 + (row.percent / 100) * 3500);
     return {
       id: row.id,
@@ -769,6 +787,7 @@ export default function register(r) {
       scope_label: row.scope_label,
       submitted: true,
       percent: row.percent,
+      raw_percent: rawPercent,
       estimated_traz: estTraz,
       correct_count: row.correct_count,
       wrong_count: row.wrong_count,
@@ -776,7 +795,7 @@ export default function register(r) {
       total_questions: row.total_questions,
       elapsed_seconds: row.elapsed_seconds,
       created_at: row.created_at,
-      by_topic: [...byTopic.values()],
+      by_topic: byTopicList,
       items,
     };
   });
