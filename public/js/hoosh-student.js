@@ -1,0 +1,248 @@
+// استودیوی هوش دانش‌آموز: دانلود PDF مبحثی + آزمون استخراج‌شده از کتاب + کارنامه دقیق
+import { api, post, esc, fa, num, pct, $, $$, on, toast, busy, setHead, empty, icon, progress, jdate } from './core.js';
+import { renderMathHtml } from './qb-math.js';
+
+export async function studentHooshStudioView(el) {
+  setHead('استودیوی هوش و استعداد تحلیلی', 'انتخاب فصل یا مبحث، دانلود PDF مبحثی و آزمون هوشمند با کارنامه دقیق');
+  const [books, attempts] = await Promise.all([
+    api('/api/student/hoosh/books'),
+    api('/api/student/hoosh/attempts').catch(() => []),
+  ]);
+  if (!books.length) {
+    el.innerHTML = `<div class="card">${empty('sparkles', 'هنوز کتاب هوشی فعال نشده است')}</div>`;
+    return;
+  }
+
+  let activeBookId = books[0].id;
+  let topics = await api(`/api/student/hoosh/books/${encodeURIComponent(activeBookId)}/topics`);
+  let activeSection = 'all';
+  let activeChapter = 'all';
+  let searchQ = '';
+  const selectedIds = new Set();
+
+  const renderTopics = () => {
+    const sections = [...new Map(topics.map((t) => [t.sectionId, t.sectionTitle])).entries()];
+    const chapters = [...new Map(
+      topics.filter((t) => activeSection === 'all' || String(t.sectionId) === activeSection)
+        .map((t) => [t.chapterId, t.chapterTitle])
+    ).entries()];
+
+    $('#hzSec', el).innerHTML = `<option value="all">همه بخش‌ها</option>${sections.map(([id, title]) => `<option value="${id}" ${String(id) === activeSection ? 'selected' : ''}>${esc(title)}</option>`).join('')}`;
+    $('#hzCh', el).innerHTML = `<option value="all">همه فصل‌ها</option>${chapters.map(([id, title]) => `<option value="${id}" ${String(id) === activeChapter ? 'selected' : ''}>${esc(title)}</option>`).join('')}`;
+
+    const qNorm = searchQ.trim().replace(/ي/g, 'ی').replace(/ك/g, 'ک');
+    const filtered = topics.filter((t) => {
+      if (activeSection !== 'all' && String(t.sectionId) !== activeSection) return false;
+      if (activeChapter !== 'all' && String(t.chapterId) !== activeChapter) return false;
+      if (qNorm && !(t.title || '').includes(qNorm) && !(t.chapterTitle || '').includes(qNorm)) return false;
+      return true;
+    });
+
+    if (!selectedIds.size && filtered.length) selectedIds.add(Number(filtered[0].id));
+
+    $('#hzTopicList', el).innerHTML = filtered.length ? filtered.map((t) => `
+      <label class="row between wrap" style="padding:9px 12px;border-radius:10px;background:${selectedIds.has(Number(t.id)) ? 'rgba(11,107,112,.08)' : '#fafcfb'};border:1px solid ${selectedIds.has(Number(t.id)) ? '#0b6b70' : 'var(--line)'};cursor:pointer">
+        <div class="row" style="gap:8px">
+          <input type="checkbox" class="hz-cb" value="${t.id}" ${selectedIds.has(Number(t.id)) ? 'checked' : ''}>
+          <div><b>${esc(t.title)}</b><div class="tiny muted">${esc(t.sectionTitle)} · ${esc(t.chapterTitle)}</div></div>
+        </div>
+        <span class="badge">ص ${fa(t.bookStartPage)} تا ${fa(t.bookEndPage)} (${fa(t.pageCount)} ص)</span>
+      </label>`).join('') : empty('search', 'مبحثی با این فیلتر یافت نشد');
+
+    $('#hzSelInfo', el).textContent = `${fa(selectedIds.size)} مبحث انتخاب شده`;
+  };
+
+  el.innerHTML = `<div class="stack" style="gap:16px">
+    <section class="card">
+      <div class="card-title">${icon('sparkles', { size: 18 })} ۱) انتخاب کتاب و مباحث کتاب هوش کمپلکس</div>
+      <div class="form-grid" style="margin-bottom:10px">
+        <div class="field"><label for="hzBook">کتاب هوش</label>
+          <select class="input" id="hzBook">${books.map((b) => `<option value="${esc(b.id)}">${esc(b.title)} (${fa(b.pages_count)} صفحه)</option>`).join('')}</select>
+        </div>
+        <div class="field"><label for="hzSec">بخش</label><select class="input" id="hzSec"></select></div>
+        <div class="field"><label for="hzCh">فصل</label><select class="input" id="hzCh"></select></div>
+      </div>
+      <div class="row wrap between" style="gap:8px;margin-bottom:10px">
+        <input class="input grow" id="hzSearch" placeholder="جست‌وجوی نام مبحث یا فصل..." style="min-width:200px">
+        <div class="row" style="gap:6px">
+          <button type="button" class="btn ghost sm" id="hzSelectChBtn">انتخاب کل فصل/فیلتر</button>
+          <button type="button" class="btn ghost sm" id="hzClearSelBtn">پاک‌کردن</button>
+        </div>
+      </div>
+      <div id="hzTopicList" class="stack" style="gap:6px;max-height:280px;overflow:auto;padding:4px"></div>
+      <div class="tiny muted" id="hzSelInfo" style="margin-top:8px"></div>
+    </section>
+
+    <div class="grid c2" style="gap:14px">
+      <section class="card" style="border-right:4px solid #2563eb;background:#f8faff">
+        <div class="card-title">${icon('download', { size: 18 })} ۲) دانلود PDF مبحث انتخاب‌شده</div>
+        <p class="small muted">صفحات واقعی کتاب هوش کمپلکس دقیقاً مطابق مباحث انتخاب‌شده به‌صورت یک فایل PDF مرتب برای مطالعه آفلاین دانلود می‌شود.</p>
+        <button type="button" class="btn soft" id="hzDownloadPdfBtn">${icon('file-text', { size: 16 })} دانلود PDF مباحث انتخاب‌شده</button>
+      </section>
+
+      <section class="card" style="border-right:4px solid #0b6b70;background:#f6fbfa">
+        <div class="card-title">${icon('award', { size: 18 })} ۳) آزمون استخراج‌شده از مبحث + کارنامه دقیق</div>
+        <p class="small muted">سؤالات هوش و استعداد تحلیلی مربوط به مباحث انتخاب‌شده استخراج و با کارنامه و تحلیل مبحثی ارائه می‌شود.</p>
+        <div class="row wrap" style="gap:8px;align-items:center">
+          <select class="input" id="hzCount" style="width:130px">${[5, 10, 15, 20, 30].map((n) => `<option value="${n}" ${n === 10 ? 'selected' : ''}>${fa(n)} سؤال</option>`).join('')}</select>
+          <button type="button" class="btn" id="hzStartExamBtn">${icon('play', { size: 16 })} شروع آزمون و صدور کارنامه</button>
+        </div>
+      </section>
+    </div>
+
+    ${attempts.length ? `<section class="card">
+      <div class="card-title">${icon('chart', { size: 18 })} سوابق آزمون‌های استودیوی هوش</div>
+      <div class="stack" style="gap:8px">${attempts.map((a) => `
+        <a class="row between wrap" href="#/hoosh-exam/${a.id}" style="padding:10px 12px;border-radius:10px;background:var(--bg);text-decoration:none">
+          <div><b>${esc(a.title)}</b><div class="tiny muted">${esc(a.scope_label || '')} · ${jdate(a.created_at)}</div></div>
+          <div class="row" style="gap:8px"><span class="badge ${a.percent >= 70 ? 'green' : a.percent >= 40 ? 'yellow' : 'red'}">${pct(a.percent)}</span><span class="tiny muted">${fa(a.correct_count)} درست</span></div>
+        </a>`).join('')}</div>
+    </section>` : ''}
+  </div>`;
+
+  renderTopics();
+
+  $('#hzBook', el).onchange = async (e) => {
+    activeBookId = e.target.value;
+    activeSection = 'all';
+    activeChapter = 'all';
+    selectedIds.clear();
+    topics = await api(`/api/student/hoosh/books/${encodeURIComponent(activeBookId)}/topics`);
+    renderTopics();
+  };
+  $('#hzSec', el).onchange = (e) => { activeSection = e.target.value; activeChapter = 'all'; renderTopics(); };
+  $('#hzCh', el).onchange = (e) => { activeChapter = e.target.value; renderTopics(); };
+  $('#hzSearch', el).oninput = (e) => { searchQ = e.target.value; renderTopics(); };
+  on(el, 'change', '.hz-cb', (_e, cb) => {
+    const id = Number(cb.value);
+    if (cb.checked) selectedIds.add(id);
+    else selectedIds.delete(id);
+    $('#hzSelInfo', el).textContent = `${fa(selectedIds.size)} مبحث انتخاب شده`;
+  });
+  $('#hzSelectChBtn', el).onclick = () => {
+    $$('.hz-cb', el).forEach((cb) => { cb.checked = true; selectedIds.add(Number(cb.value)); });
+    renderTopics();
+  };
+  $('#hzClearSelBtn', el).onclick = () => {
+    selectedIds.clear();
+    $$('.hz-cb', el).forEach((cb) => { cb.checked = false; });
+    $('#hzSelInfo', el).textContent = '۰ مبحث انتخاب شده';
+  };
+  $('#hzDownloadPdfBtn', el).onclick = () => {
+    if (!selectedIds.size) return toast('حداقل یک مبحث انتخاب کنید', 'err');
+    const url = `/api/student/hoosh/download-pdf?book_id=${encodeURIComponent(activeBookId)}&topic_ids=${[...selectedIds].join(',')}`;
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `hoosh-${activeBookId}.pdf`;
+    a.click();
+    toast('در حال آماده‌سازی و دانلود فایل PDF مبحث...', 'ok');
+  };
+  $('#hzStartExamBtn', el).onclick = () => busy($('#hzStartExamBtn', el), async () => {
+    if (!selectedIds.size) return toast('حداقل یک مبحث انتخاب کنید', 'err');
+    const res = await post('/api/student/hoosh/exams/build', {
+      book_id: activeBookId,
+      topic_ids: [...selectedIds],
+      count: Number($('#hzCount', el).value || 10),
+    });
+    location.hash = `#/hoosh-exam/${res.id}`;
+  });
+}
+
+export async function studentHooshExamView(el, { id }) {
+  const d = await api(`/api/student/hoosh/attempts/${id}`);
+  if (d.submitted) {
+    setHead('کارنامه دقیق استودیوی هوش', `${esc(d.title)} · ${esc(d.scope_label || '')}`,
+      `<a class="btn ghost sm" href="#/hoosh-studio">بازگشت به استودیوی هوش</a>`);
+    el.innerHTML = `<div class="stack" style="gap:16px">
+      <div class="qb-kpis">
+        <div class="card qb-kpi"><small>درصد کسب‌شده</small><b>${pct(d.percent)}</b></div>
+        <div class="card qb-kpi"><small>تراز تخمینی هوش</small><b>${fa(d.estimated_traz)}</b></div>
+        <div class="card qb-kpi"><small>صحیح</small><b class="pos">${fa(d.correct_count)}</b></div>
+        <div class="card qb-kpi"><small>غلط</small><b class="neg">${fa(d.wrong_count)}</b></div>
+        <div class="card qb-kpi"><small>نزده</small><b>${fa(d.blank_count)}</b></div>
+      </div>
+      <section class="card">
+        <div class="card-title">${icon('chart', { size: 18 })} تحلیل عملکرد به تفکیک مبحث</div>
+        <div class="stack" style="gap:10px">${(d.by_topic || []).map((t) => {
+          const rate = t.total ? Math.round((t.correct / t.total) * 100) : 0;
+          return `<div><div class="row between small"><b>${esc(t.label)}</b><span>${fa(t.correct)} از ${fa(t.total)} (${pct(rate)})</span></div>${progress(rate, rate >= 70 ? 'green' : rate >= 40 ? 'orange' : 'red')}</div>`;
+        }).join('')}</div>
+      </section>
+      <section class="card stack" style="gap:12px">
+        <div class="card-title">${icon('book', { size: 18 })} پاسخ‌نامه تشریحی و مرجع صفحات کتاب</div>
+        ${d.items.map((q, i) => `
+          <div class="card flat stack" style="gap:6px;padding:12px">
+            <div class="row between wrap">
+              <b>سؤال ${fa(i + 1)} (${q.status === 'correct' ? '✅ صحیح' : q.status === 'wrong' ? '❌ غلط' : '⚪ نزده'})</b>
+              <a class="btn ghost sm" href="${esc(q.pageUrl)}" target="_blank">${icon('book', { size: 14 })} مشاهده صفحه ${fa(q.bookPage)} کتاب</a>
+            </div>
+            <div>${renderMathHtml(q.stem)}</div>
+            <div class="small muted">پاسخ شما: <b>${q.student_answer != null ? esc(q.options[q.student_answer] || '—') : '—'}</b> · پاسخ صحیح: <b class="pos">${esc(q.options[q.answer] || '')}</b></div>
+            ${q.explanation ? `<div class="small" style="background:#fff;padding:8px;border-radius:8px"><b>تحلیل:</b> ${renderMathHtml(q.explanation)}</div>` : ''}
+          </div>`).join('')}
+      </section>
+    </div>`;
+    return;
+  }
+
+  setHead(esc(d.title), esc(d.scope_label || ''), `<span class="badge" id="hzTimer">۰۰:۰۰</span>`);
+  const startedAt = Date.now();
+  const answers = {};
+  const tmr = setInterval(() => {
+    const node = $('#hzTimer', el);
+    if (!node) return clearInterval(tmr);
+    const sec = Math.floor((Date.now() - startedAt) / 1000);
+    node.textContent = `${fa(String(Math.floor(sec / 60)).padStart(2, '0'))}:${fa(String(sec % 60).padStart(2, '0'))}`;
+  }, 1000);
+
+  el.innerHTML = `<form id="hzExamForm" class="stack" style="gap:14px">
+    ${d.questions.map((q, i) => `
+      <div class="card stack" style="gap:10px">
+        <div class="row between wrap">
+          <b>سؤال ${fa(i + 1)} از ${fa(d.total_questions)}</b>
+          <div class="row" style="gap:6px">
+            <span class="badge">${esc(q.topicTitle)}</span>
+            <button type="button" class="btn ghost sm" data-hz-page="${esc(q.pageUrl)}">${icon('eye', { size: 14 })} صفحه ${fa(q.bookPage)} کتاب</button>
+          </div>
+        </div>
+        <div class="hz-page-box" hidden></div>
+        <div style="font-size:15px;line-height:1.8">${renderMathHtml(q.stem)}</div>
+        <div class="options" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
+          ${q.options.map((opt, oi) => `
+            <label class="option" style="cursor:pointer">
+              <input type="radio" name="q_${esc(q.id)}" value="${oi}" hidden>
+              <span class="k">${fa(oi + 1)}</span>
+              <span>${renderMathHtml(opt)}</span>
+            </label>`).join('')}
+        </div>
+      </div>`).join('')}
+    <div class="row" style="justify-content:flex-end;gap:10px">
+      <a class="btn ghost" href="#/hoosh-studio">انصراف</a>
+      <button type="submit" class="btn green lg" id="hzSubmitBtn">${icon('check', { size: 18 })} ثبت نهایی و مشاهده کارنامه</button>
+    </div>
+  </form>`;
+
+  on(el, 'change', 'input[type=radio]', (_e, inp) => {
+    const qid = inp.name.slice(2);
+    answers[qid] = Number(inp.value);
+    const card = inp.closest('.card');
+    $$('.option', card).forEach((o) => o.classList.toggle('selected', o.contains(inp)));
+  });
+  on(el, 'click', '[data-hz-page]', (_e, btn) => {
+    const box = btn.closest('.card').querySelector('.hz-page-box');
+    box.hidden = !box.hidden;
+    if (!box.hidden && !box.innerHTML) {
+      box.innerHTML = `<img src="${esc(btn.dataset.hzPage)}" alt="صفحه کتاب" style="max-width:100%;max-height:420px;border-radius:10px;border:1px solid var(--line)">`;
+    }
+  });
+  $('#hzExamForm', el).onsubmit = (e) => {
+    e.preventDefault();
+    busy($('#hzSubmitBtn', el), async () => {
+      clearInterval(tmr);
+      const elapsed_seconds = Math.floor((Date.now() - startedAt) / 1000);
+      await post(`/api/student/hoosh/attempts/${id}/submit`, { answers, elapsed_seconds });
+      toast('آزمون ثبت شد و کارنامه آماده است', 'ok');
+      studentHooshExamView(el, { id });
+    });
+  };
+}
