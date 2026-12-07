@@ -16,7 +16,7 @@ function texToHtml(tex) {
   s = s.replace(/\^\{([^{}]+)\}/g, '<sup>$1</sup>').replace(/\^([0-9a-zA-Z+-])/g, '<sup>$1</sup>');
   s = s.replace(/_\{([^{}]+)\}/g, '<sub>$1</sub>').replace(/_([0-9a-zA-Z])/g, '<sub>$1</sub>');
   const map = {
-    '\\times': '×', '\\cdot': '·', '\\div': '÷', '\\pm': '±',
+    '\\times': '×', '\\cdot': '·', '\\div': '÷', '\\pm': '±', '\\star': '★',
     '\\leq': '≤', '\\geq': '≥', '\\neq': '≠', '\\approx': '≈',
     '\\cup': '∪', '\\cap': '∩', '\\in': '∈', '\\notin': '∉',
     '\\subset': '⊂', '\\subseteq': '⊆', '\\emptyset': '∅', '\\setminus': '−',
@@ -34,7 +34,7 @@ export function renderMathHtml(raw) {
   // حذف پرانتزهای لاتین مثل ($\mathbb{R}$) وقتی بلافاصله پس از معادل فارسی آمده‌اند
   txt = txt.replace(/\s*\(\s*\$?\s*\\mathbb\{[A-Za-z]+\}'?\s*\$?\s*\)/g, '');
   if (!txt.includes('$')) {
-    if (/\\(mathbb|frac|sqrt|times|div|leq|geq|neq|cup|cap|pi)/.test(txt)) return texToHtml(txt).replace(/\n/g, '<br>');
+    if (/\\(mathbb|frac|sqrt|times|div|leq|geq|neq|cup|cap|pi|star)/.test(txt)) return texToHtml(txt).replace(/\n/g, '<br>');
     return esc(txt).replace(/\n/g, '<br>');
   }
   // جداسازی $$...$$ و $...$
