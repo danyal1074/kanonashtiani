@@ -85,7 +85,7 @@ body.student-ui {
 .student-level-medal > .student-art { position:absolute; top:-40px; width:57px; height:48px; }
 .student-level-medal small { font-size:14px; font-weight:800; }
 .student-level-medal b { font-size:25px; font-weight:900; }
-.student-features { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:13px; direction:ltr; }
+.student-features { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; direction:ltr; }
 .student-feature { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; min-height:135px; padding:10px 6px; border:2px solid #fff; border-radius:27px; box-shadow:0 5px 7px #1a83ed45,inset 0 2px 3px #fff; color:var(--ink); text-align:center; direction:rtl; transition:box-shadow .18s,background-color .18s; }
 .student-feature b { font-size:19px; font-weight:900; line-height:1.6; }
 .student-feature .student-art { width:80px; height:74px; }
