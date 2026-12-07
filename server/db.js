@@ -1144,6 +1144,36 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
       UPDATE exam_books SET pages_count = 722 WHERE id = 'hoosh_8_9';
     `);
   },
+  // نسخه ۳۵: افزودن آزمون PDF، زمان شروع و تصادفی‌سازی سؤالات (الهام از وبلایت)
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(exams)').all().map((c) => c.name);
+    if (!cols.includes('pdf_path')) database.exec('ALTER TABLE exams ADD COLUMN pdf_path TEXT');
+    if (!cols.includes('starts_at')) database.exec('ALTER TABLE exams ADD COLUMN starts_at TEXT');
+    if (!cols.includes('shuffle_questions')) database.exec('ALTER TABLE exams ADD COLUMN shuffle_questions INTEGER DEFAULT 0');
+  },
+  // نسخه ۳۶: آینهٔ کلاس‌های «کلاس مجازی» در پنل (فقط-خواندنی از کلاس مجازی) + عضویت دانش‌آموزان
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS classroom_classes (
+        ext_id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        grade INTEGER,
+        subject TEXT,
+        mode TEXT,
+        teacher_name TEXT,
+        scheduled_at TEXT,
+        duration_min INTEGER,
+        archived INTEGER NOT NULL DEFAULT 0,
+        synced_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS classroom_class_members (
+        ext_id TEXT NOT NULL,
+        student_id INTEGER NOT NULL,
+        PRIMARY KEY (ext_id, student_id)
+      );
+      CREATE INDEX IF NOT EXISTS ix_ccm_student ON classroom_class_members(student_id);
+    `);
+  },
 ];
 
 export function migrate(database = db) {

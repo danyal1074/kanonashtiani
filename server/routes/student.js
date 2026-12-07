@@ -244,11 +244,23 @@ export default function register(r) {
   r.post('/api/student/exams/:id/start', S, (ctx) => {
     const e = examFor(ctx);
     if (get('SELECT 1 FROM exam_results WHERE exam_id=? AND student_id=?', e.id, ctx.user.id)) fail(400, 'این آزمون را قبلاً داده‌ای');
+    if (e.starts_at && Date.now() < new Date(e.starts_at).getTime()) fail(400, 'زمان شروع این آزمون هنوز نرسیده است');
     if (e.deadline && Date.now() > new Date(e.deadline).getTime()) fail(400, 'مهلت شرکت در این آزمون به پایان رسیده است');
     run('INSERT OR IGNORE INTO exam_attempts (exam_id, student_id, started_at) VALUES (?,?,?)', e.id, ctx.user.id, nowIso());
     const at = get('SELECT started_at FROM exam_attempts WHERE exam_id=? AND student_id=?', e.id, ctx.user.id);
-    const qs = JSON.parse(e.questions).map((q) => ({ text: q.text, options: q.options, subject: q.subject, ...(q.image ? { image: q.image } : {}) }));
-    return { id: e.id, title: e.title, duration_min: e.duration_min, started_at: at.started_at, server_now: nowIso(), questions: qs };
+    const rawQs = JSON.parse(e.questions).map((q, idx) => ({ idx, text: q.text, options: q.options, subject: q.subject, ...(q.image ? { image: q.image } : {}) }));
+    let order = rawQs.map((q) => q.idx);
+    if (e.shuffle_questions && !e.pdf_path && rawQs.length > 1) {
+      let seed = (e.id * 9301 + ctx.user.id * 49297) % 233280;
+      for (let i = order.length - 1; i > 0; i--) {
+        seed = (seed * 9301 + 49297) % 233280;
+        const j = seed % (i + 1);
+        [order[i], order[j]] = [order[j], order[i]];
+      }
+    }
+    const qs = order.map((idx) => { const { idx: _, ...safe } = rawQs[idx]; return safe; });
+    const pdf_url = e.pdf_path ? (String(e.pdf_path).startsWith('/') ? e.pdf_path : `/uploads/${e.pdf_path}`) : null;
+    return { id: e.id, title: e.title, duration_min: e.duration_min, started_at: at.started_at, server_now: nowIso(), pdf_url, order, questions: qs };
   });
   r.post('/api/student/exams/:id/submit', S, (ctx) => {
     const e = examFor(ctx);
@@ -261,9 +273,14 @@ export default function register(r) {
       fail(400, 'مهلت پاسخ‌دهی به آزمون به پایان رسیده است');
     }
     const qs = JSON.parse(e.questions);
-    const answers = qs.map((_, i) => {
+    const order = Array.isArray(ctx.body.order) && ctx.body.order.length === qs.length ? ctx.body.order : null;
+    const answers = Array(qs.length).fill(null);
+    qs.forEach((_, i) => {
       const v = ctx.body.answers?.[i];
-      return Number.isInteger(v) && v >= 0 && v <= 3 ? v : null;
+      const origIdx = order ? Number(order[i]) : i;
+      if (Number.isInteger(origIdx) && origIdx >= 0 && origIdx < qs.length) {
+        answers[origIdx] = Number.isInteger(v) && v >= 0 && v <= 3 ? v : null;
+      }
     });
     const res = saveExamResult(e, ctx.user.id, answers, 'online');
     return { ...res, expired: false, title: e.title, questions: releasedQuestions(e,qs), answers };

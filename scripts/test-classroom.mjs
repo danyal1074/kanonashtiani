@@ -73,13 +73,14 @@ const mockBase = `http://127.0.0.1:${mock.address().port}/api/v1`;
 // ---------- پنل واقعی با داده موقت ----------
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'roshd-cls-'));
 const PORT = 4500 + Math.floor(Math.random() * 400);
-const baseEnv = { ...process.env, ROSHD_DATA_DIR: path.join(tmp, 'data'), ROSHD_UPLOAD_DIR: path.join(tmp, 'up'), PORT: String(PORT), CLASSROOM_API: mockBase, KANOON_PANEL_SECRET: SECRET };
+const baseEnv = { ...process.env, ROSHD_HOST:'127.0.0.1', ROSHD_DATA_DIR: path.join(tmp, 'data'), ROSHD_UPLOAD_DIR: path.join(tmp, 'up'), PORT: String(PORT), CLASSROOM_API: mockBase, KANOON_PANEL_SECRET: SECRET };
 assert.equal(spawnSync(process.execPath, ['server/seed.js'], { cwd: ROOT, env: baseEnv }).status, 0, 'seed');
 const B = `http://127.0.0.1:${PORT}`;
 const start = async (env) => {
-  const p = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env, stdio: 'ignore' });
+  const p = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env, stdio: 'pipe', windowsHide:true });
+  let errors='';p.stderr.on('data',s=>errors+=s);p.stdout.on('data',()=>{});
   for (let i = 0; i < 60; i++) { try { if ((await fetch(B + '/api/health')).ok) return p; } catch { /* هنوز بالا نیامده */ } await new Promise((r) => setTimeout(r, 250)); }
-  throw new Error('server not up');
+  p.kill();throw new Error('server not up: '+errors);
 };
 const stop = (p) => new Promise((r) => { p.once('exit', r); p.kill(); });
 let app = await start(baseEnv);

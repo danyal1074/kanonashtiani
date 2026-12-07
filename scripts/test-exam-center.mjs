@@ -53,6 +53,9 @@ try {
   const saveNote = await apiCall(stu5Ck, 'PUT', '/api/textbooks/math-5/notes/4', { note_text: 'نکته مهم فصل اول' });
   const getNote = await apiCall(stu5Ck, 'GET', '/api/textbooks/math-5/notes/4');
   check('ذخیره و بازیابی یادداشت روی صفحه کتاب', saveNote.status === 200 && getNote.json.note_text === 'نکته مهم فصل اول');
+  for (const drawing_json of ['{invalid', '['+' '.repeat(250000)+']', {huge:'x'.repeat(250001)}]) {
+    check('رد نقاشی نامعتبر بدون تغییر یادداشت قبلی', (await apiCall(stu5Ck,'PUT','/api/textbooks/math-5/notes/4',{note_text:'نباید ذخیره شود',drawing_json})).status===400 && (await apiCall(stu5Ck,'GET','/api/textbooks/math-5/notes/4')).json.note_text==='نکته مهم فصل اول');
+  }
 
   // ۳. مرکز آزمون دانش‌آموز و تمرین سریع ۵ سؤالی
   const ecHome = await apiCall(stu5Ck, 'GET', '/api/exam-center/student/home');

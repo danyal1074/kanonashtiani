@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>رشد کلاد — کانسپت‌های لوگو</title>
+<style>
+  @font-face{font-family:'VazirmatnLocal';src:url('../public/fonts/Vazirmatn.woff2') format('woff2');font-weight:100 900;font-display:swap}
+  :root{
+    --teal:#0B6B70; --teal-600:#0E7C82; --teal-50:#EEF7F7;
+    --amber:#FFD326; --ink:#102A2E; --gray:#5C7277; --line:#DCEAEA;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; padding:56px 28px 96px; background:#F6FAFA; color:var(--ink);
+    font-family:VazirmatnLocal, Vazirmatn, Tahoma, "Segoe UI", sans-serif;
+    -webkit-font-smoothing:antialiased; line-height:1.8;
+  }
+  .wrap{max-width:1180px;margin:0 auto}
+  h1{font-size:34px;margin:0 0 10px;letter-spacing:-.01em}
+  h2{font-size:19px;margin:0 0 16px;color:var(--teal)}
+  p.lead{margin:0;color:var(--gray);font-size:15px;max-width:70ch}
+  .rule{height:1px;background:var(--line);margin:34px 0}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:26px 22px;display:flex;flex-direction:column;
+        align-items:center;gap:16px;box-shadow:0 6px 18px #0b6b7008}
+  .card.dark{background:#08383D;border-color:#0F4B51}
+  .card img{display:block}
+  .cap{text-align:center;font-size:13px;color:var(--gray);line-height:1.9}
+  .cap b{display:block;color:var(--ink);font-size:14.5px;margin-bottom:2px}
+  .card.dark .cap b{color:#fff}
+  .card.dark .cap{color:#9DB7BA}
+  .sizes{display:flex;align-items:flex-end;gap:26px;background:#fff;border:1px solid var(--line);
+         border-radius:20px;padding:24px 26px;flex-wrap:wrap}
+  .sizes figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--gray);font-size:11px}
+  .lockup{background:#fff;border:1px solid var(--line);border-radius:20px;padding:22px 26px;margin-bottom:16px}
+  .lockup.dark{background:#08383D;border-color:#0F4B51}
+  .lockup img{display:block;width:100%;max-width:820px;margin:0 auto}
+  .swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  .sw{border-radius:14px;padding:14px;font-size:12px;color:#fff;border:1px solid #00000012}
+  .sw b{display:block;font-size:13px}
+  .sw.light{color:#3A2706}
+  table{width:100%;border-collapse:collapse;font-size:13.5px;background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  th,td{padding:11px 14px;text-align:right;border-bottom:1px solid var(--line)}
+  th{background:var(--teal-50);color:var(--teal);font-weight:600}
+  tr:last-child td{border-bottom:0}
+  code{background:var(--teal-50);padding:1px 6px;border-radius:6px;font-size:12.5px}
+  footer{margin-top:40px;color:var(--gray);font-size:12.5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>رشد کلاد — سه کانسپت نشانه</h1>
+  <p class="lead">همهٔ فایل‌ها وکتور (SVG) هستند و با پالت فعلی محصول — فیروزه‌ای <code>#0B6B70</code> و کهربایی <code>#FFD326</code> — ساخته شده‌اند. مسیرها با یک منبع هندسی واحد تولید می‌شوند، بنابراین SVG و PNG دقیقاً یک شکل‌اند.</p>
+
+  <div class="rule"></div>
+  <h2>نشانه روی زمینهٔ روشن</h2>
+  <div class="grid">
+    <div class="card">
+      <img src="logo/icon-a-r-monogram.svg" width="150" height="150" alt="مونوگرام R">
+      <div class="cap"><b>A — مونوگرام R</b>حرف R با پایهٔ کهرباییِ رو به بالا؛ رسمی و مینیمال.</div>
+    </div>
+    <div class="card">
+      <img src="logo/icon-b-cloud-sprout.svg" width="150" height="150" alt="ابر و جوانه">
+      <div class="cap"><b>B — ابر و جوانه</b>ابر به‌عنوان پلتفرم، جوانه به‌عنوان رشد؛ گرم و آموزشی.</div>
+    </div>
+    <div class="card">
+      <img src="logo/icon-c-growth-badge.svg" width="150" height="150" alt="نشان رشد">
+      <div class="cap"><b>C — نشان رشد</b>کاشی اپ با ستون‌های صعودی؛ آمادهٔ فاوآیکون و PWA.</div>
+    </div>
+  </div>
+
+  <h2 style="margin-top:32px">همان نشانه‌ها روی زمینهٔ تیره</h2>
+  <div class="grid">
+    <div class="card dark"><img src="logo/icon-a-r-monogram.svg" width="150" height="150" alt=""></div>
+    <div class="card dark"><img src="logo/icon-b-cloud-sprout.svg" width="150" height="150" alt=""></div>
+    <div class="card dark"><img src="logo/icon-c-growth-badge.svg" width="150" height="150" alt=""></div>
+  </div>
+
+  <div class="rule"></div>
+  <h2>خوانایی در اندازه‌های کوچک</h2>
+  <div class="sizes">
+    <figure><img src="logo/icon-c-growth-badge.svg" width="16" height="16" alt=""><figcaption>16</figcaption></figure>
+    <figure><img src="logo/icon-c-growth-badge.svg" width="24" height="24" alt=""><figcaption>24</figcaption></figure>
+    <figure><img src="logo/icon-c-growth-badge.svg" width="32" height="32" alt=""><figcaption>32</figcaption></figure>
+    <figure><img src="logo/icon-c-growth-badge.svg" width="48" height="48" alt=""><figcaption>48</figcaption></figure>
+    <figure><img src="logo/icon-c-growth-badge.svg" width="64" height="64" alt=""><figcaption>64</figcaption></figure>
+    <figure style="margin-inline-start:18px"><img src="logo/icon-a-r-monogram.svg" width="16" height="16" alt=""><figcaption>16</figcaption></figure>
+    <figure><img src="logo/icon-a-r-monogram.svg" width="24" height="24" alt=""><figcaption>24</figcaption></figure>
+    <figure><img src="logo/icon-a-r-monogram.svg" width="32" height="32" alt=""><figcaption>32</figcaption></figure>
+    <figure><img src="logo/icon-a-r-monogram.svg" width="48" height="48" alt=""><figcaption>48</figcaption></figure>
+    <figure><img src="logo/icon-a-r-monogram.svg" width="64" height="64" alt=""><figcaption>64</figcaption></figure>
+  </div>
+
+  <div class="rule"></div>
+  <h2>لاک‌آپ افقی — نشانه راست، نوشته چپ</h2>
+  <div class="lockup"><img src="logo/lockup-a-r-monogram.svg" alt="لاک‌آپ A"></div>
+  <div class="lockup"><img src="logo/lockup-b-cloud-sprout.svg" alt="لاک‌آپ B"></div>
+  <div class="lockup"><img src="logo/lockup-c-growth-badge.svg" alt="لاک‌آپ C"></div>
+
+  <h2 style="margin-top:30px">لاک‌آپ روی زمینهٔ تیره</h2>
+  <div class="lockup dark"><img src="logo/lockup-a-r-monogram-dark.svg" alt=""></div>
+  <div class="lockup dark"><img src="logo/lockup-b-cloud-sprout-dark.svg" alt=""></div>
+  <div class="lockup dark"><img src="logo/lockup-c-growth-badge-dark.svg" alt=""></div>
+
+  <div class="rule"></div>
+  <h2>پالت</h2>
+  <div class="swatches">
+    <div class="sw" style="background:#0B6B70"><b>Teal 700</b>#0B6B70</div>
+    <div class="sw" style="background:#0E7C82"><b>Teal 600</b>#0E7C82</div>
+    <div class="sw" style="background:#073F44"><b>Teal 900</b>#073F44</div>
+    <div class="sw light" style="background:#FFD326"><b>Amber</b>#FFD326</div>
+  </div>
+
+  <div class="rule"></div>
+  <h2>فایل‌ها</h2>
+  <table>
+    <tr><th>فایل</th><th>کاربرد</th></tr>
+    <tr><td><code>brand/logo/icon-*.svg</code></td><td>نشانهٔ خالی، شفاف، برای هر اندازه‌ای (هدر، پنل، چاپ)</td></tr>
+    <tr><td><code>brand/logo/lockup-*.svg</code></td><td>نشانهٔ افقی با نام فارسی + تگ‌لاین + نوشتهٔ لاتین</td></tr>
+    <tr><td><code>brand/logo/lockup-*-plain.svg</code></td><td>فقط نشانه و نام، بدون تگ‌لاین (فضاهای کوچک)</td></tr>
+    <tr><td><code>brand/logo/png/</code></td><td>خروجی PNG با زمینهٔ روشن و تیره</td></tr>
+  </table>
+
+  <footer>فونت نوشتهٔ داخل SVGها به مسیر تبدیل شده است (Self-contained)؛ برای تغییر فونت، فایل <code>brand/render.cs</code> را با فونت نصب‌شده روی سیستم دوباره اجرا کنید.</footer>
+</div>
+</body>
+</html>

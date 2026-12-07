@@ -25,8 +25,8 @@ export function canReadUpload(user, name) {
   if (get('SELECT 1 FROM products WHERE center_id=? AND cover=?',user.center_id,url)) return true;
   if (user.role === 'manager' && get('SELECT 1 FROM products WHERE center_id=? AND download_url=?',user.center_id,url)) return true;
   if (get("SELECT 1 FROM orders o WHERE o.user_id=? AND json_valid(o.items) AND EXISTS(SELECT 1 FROM json_tree(o.items) j WHERE j.key='download_url' AND j.value=?)",user.id,url)) return true;
-  // Legacy exam question images can reference an upload directly.
-  const exams = all("SELECT e.* FROM exams e WHERE e.center_id=? AND json_valid(e.questions) AND EXISTS(SELECT 1 FROM json_tree(e.questions) j WHERE j.type='text' AND j.value=?)",user.center_id,url);
+  // Legacy exam question images or exam PDFs can reference an upload directly.
+  const exams = all("SELECT e.* FROM exams e WHERE e.center_id=? AND (e.pdf_path=? OR e.pdf_path=? OR (json_valid(e.questions) AND EXISTS(SELECT 1 FROM json_tree(e.questions) j WHERE j.type='text' AND j.value=?)))", user.center_id, name, url, url);
   return exams.some(e=> {
     if (user.role === 'manager' || e.created_by === user.id) return true;
     if (user.role === 'student') {

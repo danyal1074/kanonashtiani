@@ -8,6 +8,10 @@
     "node": ">=22.13"
   },
   "scripts": {
+    "test:audit": "node scripts/audit-suite.mjs",
+    "test:audit:browser": "node scripts/audit-browser-scope.mjs",
+    "test:audit:scope": "node scripts/test-system-scope.mjs --classes",
+    "test:restore": "node scripts/test-safe-restore.mjs",
     "start": "node server/index.js",
     "seed": "node server/seed.js",
     "setup:real": "node scripts/setup-real.js",

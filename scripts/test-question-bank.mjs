@@ -80,8 +80,10 @@ try {
   const nine = '009988776';
   const s = [...nine].reduce((a, d, i) => a + Number(d) * (10 - i), 0) % 11;
   const nc4 = nine + (s < 2 ? s : 11 - s);
+  const assigned4=(await apiCall(t4Ck,'GET','/api/teacher/overview')).json.classes.find(c=>c.grade===4);
+  assert.ok(assigned4,'Teacher fixture needs an assigned fourth-grade class');
   const stu4 = await apiCall(mgrCk, 'POST', '/api/manager/students', {
-    full_name: 'تست چهارم', national_code: nc4, grade: 4, parent_phone: '09129988776', gender: 'm',
+    full_name: 'تست چهارم', national_code: nc4, grade: 4, class_id:assigned4.id,parent_phone: '09129988776', gender: 'm',
   });
   check('ساخت دانش‌آموز پایه ۴ برای تست', stu4.status === 200);
   const s4Ck = await login('student', nc4, nc4);
@@ -203,6 +205,7 @@ try {
 
   // آزمون رسمی معلم با سؤال تشریحی و تصحیح معلم
   const offBuild = await apiCall(t4Ck, 'POST', '/api/qb/exams/build', {
+    class_id: (await apiCall(s4Ck,'GET','/api/me')).json.student.class_id,
     mode: 'official', title: 'آزمون رسمی فصل ۱', book_id: 'math-4', question_count: 5, include_descriptive: true, duration_minutes: 20,
   });
   check('ساخت آزمون رسمی توسط معلم', offBuild.status === 200 && offBuild.json.exam_id > 0);
