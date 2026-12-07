@@ -239,7 +239,7 @@ export async function studentHooshExamView(el, { id }) {
         </div>
         <div style="font-size:15px;line-height:1.8;font-weight:700">${renderMathHtml(q.stem)}</div>
         <div class="hz-page-box" style="text-align:center">
-          <img src="${esc(q.pageUrl)}" alt="صفحه ${fa(q.bookPage)} کتاب" loading="lazy" style="max-width:100%;max-height:560px;border-radius:10px;border:1px solid var(--line);background:#fff">
+          <img src="${esc(q.pageUrl)}" alt="صفحه ${fa(q.bookPage)} کتاب" loading="lazy" title="برای بزرگ‌نمایی کلیک کنید" style="max-width:100%;max-height:560px;border-radius:10px;border:1px solid var(--line);background:#fff;cursor:zoom-in">
         </div>
         <div class="options" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
           ${q.options.map((opt, oi) => `
@@ -276,6 +276,11 @@ export async function studentHooshExamView(el, { id }) {
     box.hidden = false;
     const img = box.querySelector('img');
     if (img) img.src = `/api/student/hoosh/books/${encodeURIComponent(card.dataset.bookId)}/pages/${nextP}`;
+  });
+  on(el, 'click', '.hz-page-box img', (_e, img) => {
+    const zoomed = img.style.maxHeight === 'none';
+    img.style.maxHeight = zoomed ? '560px' : 'none';
+    img.style.cursor = zoomed ? 'zoom-in' : 'zoom-out';
   });
   $('#hzExamForm', el).onsubmit = (e) => {
     e.preventDefault();
