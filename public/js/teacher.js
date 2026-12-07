@@ -175,14 +175,17 @@ function examEditor(classes) {
   let keyCount = 10, key = Array(10).fill(null);
   modal({
     title: ' ساخت آزمون', wide: true,
-    body: `<div class="seg" style="margin-bottom:14px"><button class="on" data-kind="online"> آزمون آنلاین (تستی)</button><button data-kind="paper">${icon('file-text', { size: 16 })} آزمون کاغذی + کلید پاسخ</button></div>
+    body: `<div class="seg" style="margin-bottom:14px"><button class="on" data-kind="online"> آزمون آنلاین (تستی)</button><button data-kind="pdf">${icon('file-text', { size: 16 })} آزمون PDF + کلید</button><button data-kind="paper">${icon('printer', { size: 16 })} آزمون کاغذی + کلید</button></div>
       <form id="exForm" class="form-grid"><div class="field"><label>عنوان آزمون</label><input class="input" name="title" required placeholder="مثلاً آزمون فصل دوم"></div>
       <div class="field"><label>درس</label><select class="input" name="subject" id="exSubj">${subjects.map((s) => `<option>${esc(s)}</option>`).join('')}</select></div>
       <div class="field"><label>پایه</label><select class="input" name="grade" id="exGrade">${grades.map((g) => `<option value="${g}">${gradeName(g)}</option>`).join('')}</select></div>
       <div class="field"><label>کلاس</label><select class="input" name="class_id" id="exClass"></select></div>
       <div class="field" id="durField"><label>مدت (دقیقه)</label><input class="input" type="number" name="duration_min" value="15" min="1" max="180"></div>
+      <div class="field" id="stField"><label>شروع آزمون (شمسی، اختیاری)</label>${dateField('exSt', null, { minYear: 1404, maxYear: 1406 })}</div>
+      <div class="field" id="stTimeField"><label>ساعت شروع</label><input class="input ltr" type="time" name="st_time" value="08:00"></div>
       <div class="field" id="dlField"><label>تاریخ مهلت (شمسی، اختیاری)</label>${dateField('exDl', null, { minYear: 1404, maxYear: 1406 })}</div>
-      <div class="field" id="dlTimeField"><label>ساعت مهلت</label><input class="input ltr" type="time" name="dl_time" value="23:59"></div></form>
+      <div class="field" id="dlTimeField"><label>ساعت مهلت</label><input class="input ltr" type="time" name="dl_time" value="23:59"></div>
+      <label class="row small" id="shufField" style="gap:6px;grid-column:1/-1;cursor:pointer"><input type="checkbox" name="shuffle_questions" value="1"> تصادفی‌سازی ترتیب سؤالات برای هر دانش‌آموز (ضد تقلب)</label></form>
       <div id="aiGenBox" class="card flat" style="margin-top:12px;padding:12px;border:1px solid #bfdbfe;background:#eff6ff">
         <div class="row wrap" style="gap:8px;align-items:flex-end">
           <div class="field grow" style="min-width:160px"><label class="tiny bold">${icon('sparkles', { size: 14 })} طرح سؤال با هوش مصنوعی (بر اساس درس شما)</label><input class="input" id="aiTopic" placeholder="مبحث دلخواه (مثلاً: کسرها، هوش کلامی، انرژی...)"></div>
@@ -202,7 +205,9 @@ function examEditor(classes) {
             <textarea class="input" data-qt="${i}" placeholder="متن سؤال" style="min-height:60px;margin:8px 0">${esc(q.text)}</textarea>
             <div class="form-grid">${q.options.map((o, j) => `<label class="row" style="gap:6px"><input type="radio" name="ans${i}" data-qa="${i}" value="${j}" ${q.answer === j ? 'checked' : ''} title="پاسخ درست"><input class="input" data-qo="${i},${j}" value="${esc(o)}" placeholder="گزینه ${fa(j + 1)}"></label>`).join('')}</div></div>`).join('') + '<button class="btn soft" id="addQ" type="button"> افزودن سؤال</button> <span class="tiny muted">دکمه رادیویی کنار هر گزینه = پاسخ درست</span>';
         } else {
-          area.innerHTML = `<div class="row"><label class="small bold">تعداد سؤال‌ها</label><input class="input" type="number" id="keyN" value="${keyCount}" min="1" max="${MAX_Q}" style="width:100px"></div>
+          area.innerHTML = `${kind === 'pdf' ? `<div class="card flat" style="margin-bottom:12px;padding:12px;border:1px dashed var(--brand)"><div class="field"><label class="bold">انتخاب فایل PDF سؤالات آزمون (حداکثر ۵۰ مگابایت)</label><input class="input" type="file" id="exPdfFile" accept=".pdf,application/pdf"></div><div class="tiny muted">دانش‌آموز فایل PDF را در صفحه آزمون می‌بیند و پاسخ‌ها را روی پاسخ‌برگ آنلاین ثبت می‌کند.</div></div>` : ''}
+            <div class="row wrap" style="gap:10px"><label class="small bold">تعداد سؤال‌ها</label><input class="input" type="number" id="keyN" value="${keyCount}" min="1" max="${MAX_Q}" style="width:100px">
+            <input class="input ltr" id="bulkKey" placeholder="ورود سریع کلید: مثلاً 132412" style="width:210px"><button type="button" class="btn ghost sm" id="applyBulkKey">اعمال کلید</button></div>
             <div class="small muted" style="margin:8px 0">کلید پاسخ را با لمس گزینه درست هر سؤال مشخص کنید:</div><div class="ans-grid">${key.map((a, q) => `<div class="ans-row"><span class="qn">${fa(q + 1)}</span>${[0, 1, 2, 3].map((o) => `<button type="button" class="${a === o ? 'on' : ''}" data-key="${q},${o}">${fa(o + 1)}</button>`).join('')}</div>`).join('')}</div>`;
         }
       };
@@ -222,7 +227,26 @@ function examEditor(classes) {
         toast(`${fa(r.questions.length)} سؤال برای درس «${subject}» تولید شد`, 'ok');
         drawQ();
       });
-      on(m, 'click', '[data-kind]', (e, b) => { kind = b.dataset.kind; $$('[data-kind]', m).forEach((x) => x.classList.toggle('on', x === b)); $('#durField', m).style.display = kind === 'online' ? '' : 'none'; $('#dlField', m).style.display = kind === 'online' ? '' : 'none'; $('#dlTimeField', m).style.display = kind === 'online' ? '' : 'none'; $('#aiGenBox', m).style.display = kind === 'online' ? '' : 'none'; drawQ(); });
+      on(m, 'click', '[data-kind]', (e, b) => {
+        kind = b.dataset.kind;
+        $$('[data-kind]', m).forEach((x) => x.classList.toggle('on', x === b));
+        const isOnlineOrPdf = kind === 'online' || kind === 'pdf';
+        $('#durField', m).style.display = isOnlineOrPdf ? '' : 'none';
+        $('#stField', m).style.display = isOnlineOrPdf ? '' : 'none';
+        $('#stTimeField', m).style.display = isOnlineOrPdf ? '' : 'none';
+        $('#dlField', m).style.display = isOnlineOrPdf ? '' : 'none';
+        $('#dlTimeField', m).style.display = isOnlineOrPdf ? '' : 'none';
+        $('#shufField', m).style.display = kind === 'online' ? '' : 'none';
+        $('#aiGenBox', m).style.display = kind === 'online' ? '' : 'none';
+        drawQ();
+      });
+      on(m, 'click', '#applyBulkKey', () => {
+        const digits = en($('#bulkKey', m).value).replace(/[^1-4]/g, '');
+        if (!digits) return toast('اعداد ۱ تا ۴ را وارد کنید', 'err');
+        keyCount = Math.min(MAX_Q, digits.length);
+        key = digits.slice(0, MAX_Q).split('').map((d) => Number(d) - 1);
+        drawQ();
+      });
       on(m, 'input', '[data-qt]', (e, t) => { questions[t.dataset.qt].text = t.value; });
       on(m, 'input', '[data-qo]', (e, t) => { const [i, j] = t.dataset.qo.split(',').map(Number); questions[i].options[j] = t.value; });
       on(m, 'change', '[data-qa]', (e, t) => { questions[t.dataset.qa].answer = Number(t.value); });
@@ -235,11 +259,23 @@ function examEditor(classes) {
       label: ' ذخیره آزمون', onClick: async (m) => {
         const f = formData($('#exForm', m));
         const subject = f.subject;
-        const qs_ = kind === 'online' ? questions.map((q) => ({ ...q, subject })) : key.map((a) => ({ answer: a, subject }));
-        if (kind === 'paper' && key.some((a) => a == null)) throw new Error('کلید پاسخ همه سؤال‌ها را مشخص کنید');
+        let pdf_file = null;
+        if (kind === 'pdf') {
+          const file = $('#exPdfFile', m)?.files?.[0];
+          if (!file) throw new Error('فایل PDF سؤالات آزمون را انتخاب کنید');
+          pdf_file = await fileToData(file);
+        }
+        if ((kind === 'paper' || kind === 'pdf') && key.some((a) => a == null)) throw new Error('کلید پاسخ همه سؤال‌ها را مشخص کنید');
+        const qs_ = kind === 'online'
+          ? questions.map((q) => ({ ...q, subject }))
+          : (kind === 'pdf'
+            ? key.map((a, i) => ({ text: `سؤال ${fa(i + 1)} (مطابق فایل PDF)`, options: ['گزینه ۱', 'گزینه ۲', 'گزینه ۳', 'گزینه ۴'], answer: a, subject }))
+            : key.map((a) => ({ answer: a, subject })));
+        const stDate = readDate(m, 'exSt');
+        const starts_at = stDate ? tehranIso(stDate, f.st_time || '08:00') : null;
         const dlDate = readDate(m, 'exDl');
         const deadline = dlDate ? tehranIso(dlDate, f.dl_time || '23:59') : null;
-        const r = await post('/api/teacher/exams', { ...f, deadline, kind, questions: qs_ });
+        const r = await post('/api/teacher/exams', { ...f, starts_at, deadline, kind, pdf_file, shuffle_questions: !!f.shuffle_questions, questions: qs_ });
         toast('آزمون ساخته شد', 'ok');
         location.hash = `#/exams/${r.id}`;
       },
@@ -250,19 +286,51 @@ function examEditor(classes) {
 async function examDetail(el, { id }) {
   const e = await api(`/api/teacher/exams/${id}`);
   const done = new Set(e.results.map((r) => r.student_id));
-  setHead(`${esc(e.title)}`, `${e.kind === 'online' ? 'آزمون آنلاین' : 'آزمون کاغذی'} • پایه ${gradeName(e.grade)} • ${fa(e.questions.length)} سؤال`,
-    `<a class="btn ghost sm" href="#/exams">→ آزمون‌ها</a> <button class="btn ghost sm" id="printSheet">${icon('printer', { size: 16 })} پاسخ‌برگ</button> <button class="btn sm green" id="scan">${icon('camera', { size: 16 })} اسکن پاسخ‌برگ</button> <button class="btn ghost sm" id="delExam" aria-label="حذف آزمون">${icon('trash', { size: 16 })}</button>`);
+  setHead(`${esc(e.title)}`, `${e.pdf_url ? 'آزمون PDF آنلاین' : (e.kind === 'online' ? 'آزمون آنلاین' : 'آزمون کاغذی')} • پایه ${gradeName(e.grade)} • ${fa(e.questions.length)} سؤال`,
+    `<a class="btn ghost sm" href="#/exams">→ آزمون‌ها</a> ${e.pdf_url ? `<a class="btn ghost sm" href="${esc(e.pdf_url)}" target="_blank">${icon('file-text', { size: 16 })} فایل PDF</a>` : ''} <button class="btn ghost sm" id="posterBtn">${icon('award', { size: 16 })} پوستر نفرات برتر</button> <button class="btn ghost sm" id="printSheet">${icon('printer', { size: 16 })} پاسخ‌برگ</button> <button class="btn sm green" id="scan">${icon('camera', { size: 16 })} اسکن پاسخ‌برگ</button> <button class="btn ghost sm" id="delExam" aria-label="حذف آزمون">${icon('trash', { size: 16 })}</button>`);
   const dist = [0, 0, 0, 0, 0];
   e.results.forEach((r) => { dist[Math.min(4, Math.floor(r.percent / 20))]++; });
+  const qStatsHtml = (e.question_stats || []).length ? `<div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('chart', { size: 18 })}</span>تحلیل آماری سؤال‌به‌سؤال</div><div class="table-wrap"><table class="table"><thead><tr><th>سؤال</th><th>درصد پاسخ صحیح</th><th>صحیح / غلط / نزده</th><th>پرتکرارترین گزینه خطا</th></tr></thead><tbody>
+    ${e.question_stats.map((qs) => {
+      let trap = '—', trapCnt = 0;
+      (qs.option_counts || []).forEach((cnt, oi) => { if (oi !== qs.answer && cnt > trapCnt) { trapCnt = cnt; trap = `گزینه ${fa(oi + 1)} (${fa(cnt)} نفر)`; } });
+      return `<tr><td><b>سؤال ${fa(qs.index + 1)}</b></td><td style="min-width:150px"><div class="row" style="gap:8px"><span class="badge ${qs.pct_correct >= 70 ? 'green' : qs.pct_correct >= 40 ? 'yellow' : 'red'}">${fa(qs.pct_correct)}٪</span>${progress(qs.pct_correct, qs.pct_correct >= 70 ? 'green' : qs.pct_correct >= 40 ? 'orange' : 'red')}</div></td><td><span class="pos">${fa(qs.correct)}</span> / <span class="neg">${fa(qs.wrong)}</span> / ${fa(qs.blank)}</td><td class="small muted">${trap}</td></tr>`;
+    }).join('')}</tbody></table></div></div>` : '';
   el.innerHTML = `<div class="grid c3"><div class="card center tint-violet">${ring(e.avg || 0, { size: 140, label: e.avg == null ? '—' : pct(e.avg), sub: 'میانگین' })}<div class="small" style="margin-top:8px">${fa(e.results.length)} از ${fa(e.students.length)} نفر شرکت کرده‌اند</div></div>
     <div class="card span2"><div class="card-title"><span class="ib">${icon('chart', { size: 18 })}</span>توزیع درصدها</div>${barChart(['۰-۲۰', '۲۰-۴۰', '۴۰-۶۰', '۶۰-۸۰', '۸۰-۱۰۰'].map((l, i) => ({ label: l, values: [dist[i]] })), [{ name: 'تعداد دانش‌آموز', color: '#0B5F66' }], { height: 180, fmt: (v) => fa(Math.round(v)) })}</div></div>
     <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('award', { size: 18 })}</span>رتبه‌بندی و نتایج</div><div class="table-wrap"><table class="table"><thead><tr><th>رتبه</th><th>دانش‌آموز</th><th>کلاس</th><th>درست/غلط/نزده</th><th>درصد</th><th>روش</th></tr></thead><tbody>
     ${e.results.map((r) => `<tr><td><b><span class="badge ${r.rank <= 3 ? 'yellow' : 'gray'}" style="min-width:28px;justify-content:center">${fa(r.rank)}</span></b></td><td>${esc(r.full_name)}</td><td>${esc(r.class_name || '')}</td><td><span class="pos">${fa(r.correct)}</span> / <span class="neg">${fa(r.wrong)}</span> / ${fa(r.blank)}</td><td><b>${pct(r.percent)}</b></td><td><span class="badge ${r.source === 'online' ? 'blue' : 'orange'}">${r.source === 'online' ? 'آنلاین' : 'اسکن'}</span></td></tr>`).join('') || `<tr><td colspan="6">${empty('clock', 'هنوز نتیجه‌ای ثبت نشده')}</td></tr>`}</tbody></table></div></div>
+    ${qStatsHtml}
     <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('clock', { size: 18 })}</span>بدون نتیجه (${fa(e.students.length - done.size)})</div><div class="chips">${e.students.filter((s) => !done.has(s.id)).map((s) => `<button class="chip" data-scan="${s.id}">${esc(s.full_name)}</button>`).join('') || '—'}</div></div>`;
   const scanner = (pre) => openScanner({ exam: e, students: e.students.map((s) => ({ ...s, done: done.has(s.id) })), preselect: pre, onSave: (sid, answers) => post(`/api/teacher/exams/${id}/result`, { student_id: sid, answers }) }).then(() => examDetail(el, { id }));
   $('#scan').onclick = () => scanner();
   on(el, 'click', '[data-scan]', (ev, b) => scanner(Number(b.dataset.scan)));
   $('#printSheet').onclick = () => printSheet({ title: e.title, subtitle: `پایه ${gradeName(e.grade)} • ${fa(e.questions.length)} سؤال`, count: e.questions.length });
+  $('#posterBtn').onclick = () => {
+    const top3 = e.results.slice(0, 3);
+    if (!top3.length) return toast('هنوز نتیجه‌ای برای ساخت پوستر ثبت نشده است', 'err');
+    const c = document.createElement('canvas'); c.width = 900; c.height = 560;
+    const ctx = c.getContext('2d');
+    const grad = ctx.createLinearGradient(0, 0, 900, 560);
+    grad.addColorStop(0, '#0b5f66'); grad.addColorStop(1, '#1e3a8a');
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, 900, 560);
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    ctx.roundRect?.(40, 40, 820, 480, 24); ctx.fill();
+    ctx.textAlign = 'center'; ctx.fillStyle = '#0b5f66'; ctx.font = 'bold 30px Vazirmatn, sans-serif';
+    ctx.fillText(`نفرات برتر ${e.title}`, 450, 110);
+    ctx.fillStyle = '#64748b'; ctx.font = '20px Vazirmatn, sans-serif';
+    ctx.fillText(`پایه ${gradeName(e.grade)} • میانگین کلاس: ${e.avg != null ? pct(e.avg) : '—'}`, 450, 150);
+    const medals = ['🥇 نفر اول', '🥈 نفر دوم', '🥉 نفر سوم'];
+    top3.forEach((r, idx) => {
+      const y = 225 + idx * 88;
+      ctx.fillStyle = idx === 0 ? '#fef9c3' : '#f1f5f9';
+      ctx.fillRect(90, y - 40, 720, 68);
+      ctx.fillStyle = '#0f172a'; ctx.font = 'bold 24px Vazirmatn, sans-serif';
+      ctx.fillText(`${medals[idx]}: ${r.full_name}  —  ${pct(r.percent)}`, 450, y + 2);
+    });
+    const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = `top-performers-${id}.png`; a.click();
+    toast('پوستر نفرات برتر آماده و دانلود شد', 'ok');
+  };
   $('#delExam').onclick = async () => { if (await confirmBox('آزمون و همه نتایج آن حذف شود؟', 'حذف')) { await del(`/api/teacher/exams/${id}`); toast('حذف شد', 'ok'); location.hash = '#/exams'; } };
 }
 

@@ -1144,6 +1144,13 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
       UPDATE exam_books SET pages_count = 722 WHERE id = 'hoosh_8_9';
     `);
   },
+  // نسخه ۳۵: افزودن آزمون PDF، زمان شروع و تصادفی‌سازی سؤالات (الهام از وبلایت)
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(exams)').all().map((c) => c.name);
+    if (!cols.includes('pdf_path')) database.exec('ALTER TABLE exams ADD COLUMN pdf_path TEXT');
+    if (!cols.includes('starts_at')) database.exec('ALTER TABLE exams ADD COLUMN starts_at TEXT');
+    if (!cols.includes('shuffle_questions')) database.exec('ALTER TABLE exams ADD COLUMN shuffle_questions INTEGER DEFAULT 0');
+  },
 ];
 
 export function migrate(database = db) {
