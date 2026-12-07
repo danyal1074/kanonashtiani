@@ -278,8 +278,20 @@ export async function qbExamRunnerView(el, { id }) {
 export async function qbReportView(el, { id }) {
   const rep = await api(`/api/qb/attempts/${id}/report`);
   const { attempt: a, exam, items, breakdown } = rep;
-  setHead('کارنامه آزمون', `${esc(exam.title)} · ${esc(exam.book_title)}`,
-    `<a class="btn ghost sm" href="#/qb-builder?book=${encodeURIComponent(exam.book_id)}">آزمون مجدد</a>`);
+  const isDescExam = items.length > 0 && items.every((it) => it.type === 'descriptive');
+  const fmtAns = (it, val) => {
+    if (val === undefined || val === null || val === '') return '—';
+    if (it.type === 'true_false') return val === true || val === 'true' ? 'درست' : 'نادرست';
+    if (Array.isArray(val)) return val.map((v) => fmtAns(it, v)).join('، ');
+    if (typeof val === 'object') return val.model_answer || val.value || JSON.stringify(val);
+    if (it.options?.length) {
+      const opt = it.options.find((o) => o.id === val);
+      if (opt) return opt.text;
+    }
+    return String(val);
+  };
+  setHead(isDescExam ? 'نتیجه و پاسخ‌نامه تشریحی' : 'کارنامه آزمون تستی', `${esc(exam.title)} · ${esc(exam.book_title)}`,
+    `<a class="btn ghost sm" href="#/exam-center?tab=builder&book=${encodeURIComponent(exam.book_id)}">آزمون مجدد</a>`);
 
   el.innerHTML = `
     ${rep.answers_released === false ? '<div class="card" role="status">پاسخ صحیح و توضیحات پس از پایان آزمون رسمی منتشر می‌شود. نمره و پاسخ‌های ثبت‌شدهٔ شما در دسترس است.</div>' : ''}
@@ -293,7 +305,7 @@ export async function qbReportView(el, { id }) {
     </div>
     <div class="row wrap" style="gap:8px;margin-bottom:16px">
       <button class="btn sm soft" id="retryWrongBtn" type="button">تمرین اشتباهات</button>
-      <a class="btn sm ghost" href="#/qb-builder?book=${encodeURIComponent(exam.book_id)}">آزمون جدید از این کتاب</a>
+      <a class="btn sm ghost" href="#/exam-center?tab=builder&book=${encodeURIComponent(exam.book_id)}">آزمون جدید از این کتاب</a>
       <a class="btn sm ghost" href="#/qb-pages">عملکرد صفحه‌محور</a>
     </div>
     <div class="grid c3" style="margin-bottom:16px">
@@ -310,7 +322,7 @@ export async function qbReportView(el, { id }) {
             <a class="btn sm ghost" href="#/textbooks/${encodeURIComponent(exam.book_id)}">مطالعه صفحه مرتبط (ص ${fa(it.primary_page)})</a>
           </div>
           <div>${renderMathHtml(it.stem)}</div>
-          <div class="small muted">پاسخ شما: <b>${esc(typeof it.student_answer === 'object' ? JSON.stringify(it.student_answer) : (it.student_answer ?? '—'))}</b> · پاسخ صحیح: <b class="pos">${esc(JSON.stringify(it.correct_answer.correct_option_ids ?? it.correct_answer.value ?? it.correct_answer.accepted ?? it.correct_answer.model_answer ?? ''))}</b></div>
+          <div class="small muted">پاسخ شما: <b>${renderMathHtml(fmtAns(it, it.student_answer))}</b> · پاسخ صحیح: <b class="pos">${renderMathHtml(fmtAns(it, it.correct_answer.correct_option_ids ?? it.correct_answer.value ?? it.correct_answer.accepted ?? it.correct_answer.model_answer ?? ''))}</b></div>
           ${it.explanation ? `<div class="small" style="background:#fff;padding:8px;border-radius:8px"><b>توضیح:</b> ${renderMathHtml(it.explanation)}</div>` : ''}
         </div>`).join('')}
     </section>`;

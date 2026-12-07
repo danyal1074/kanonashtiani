@@ -21,7 +21,7 @@ function faNum(n) {
 function mathQuestionFor(bookId, ch, idx, pages) {
   const grade = Number(bookId.split('-')[1]);
   const page = pages[idx % pages.length];
-  const diff = (idx % 5) + 1;
+  const diff = (idx % 4) + 1; // ۱: آسان، ۲: متوسط، ۳: سخت، ۴: ترکیبی
   const a = 2 + ((idx * 7 + ch * 3) % 19);
   const b = 2 + ((idx * 11 + ch * 5) % 17);
   const c = 1 + ((idx * 5 + ch * 2) % 13);
@@ -255,7 +255,7 @@ function findScienceThemes(chTitle) {
 function scienceQuestionFor(bookId, ch, chTitle, idx, pages) {
   const grade = Number(bookId.split('-')[1]);
   const page = pages[idx % pages.length];
-  const diff = (idx % 5) + 1;
+  const diff = (idx % 4) + 1; // ۱: آسان، ۲: متوسط، ۳: سخت، ۴: ترکیبی
   const themes = findScienceThemes(chTitle);
   const [topic, qStem, correctAns, wrongs, exp] = themes[idx % themes.length];
   const mode = idx % 7;
@@ -311,7 +311,36 @@ function scienceQuestionFor(bookId, ch, chTitle, idx, pages) {
   };
 }
 
-export function buildProChapterQuestions(database, { SC, TF, NUM }) {
+function descriptiveQuestionFor(ch, idx, pages) {
+  const page = pages[idx % pages.length];
+  const diff = (idx % 4) + 1; // ۱: آسان، ۲: متوسط، ۳: سخت، ۴: ترکیبی
+  const diffLabel = ['آسان', 'متوسط', 'سخت', 'ترکیبی'][diff - 1];
+  const isMath = ch.book_id.startsWith('math-');
+  const a = 3 + ((idx * 5 + ch.ch_num * 3) % 14);
+  const b = 2 + ((idx * 7 + ch.ch_num) % 11);
+
+  if (isMath) {
+    const mathPrompts = [
+      [`در مبحث «${ch.ch_title}» (سطح ${diffLabel}): مراحل حل این مسئله را کامل بنویسید: اگر مقدار اولیه ${faNum(a)} و ضریب تغییر ${faNum(b)} باشد، حاصل $${a} \\times ${b} + ${a + b}$ را با توضیح گام‌به‌گام محاسبه کنید.`, `ابتدا ضرب را انجام می‌دهیم: ${faNum(a)} × ${faNum(b)} = ${faNum(a * b)}؛ سپس با ${faNum(a + b)} جمع می‌کنیم تا حاصل ${faNum(a * b + a + b)} به دست آید.`],
+      [`توضیح دهید در فصل «${ch.ch_title}» (تمرین تشریحی ${faNum(idx + 1)} - سطح ${diffLabel}) چگونه می‌توان صحت پاسخ یک مسئله با اعداد ${faNum(a)} و ${faNum(b)} را بررسی و اثبات کرد؟`, `با جایگذاری مقادیر ${faNum(a)} و ${faNum(b)} در رابطه اصلی و بررسی تساوی دو طرف، درستی حل مسئله اثبات می‌شود.`],
+      [`با استفاده از مفاهیم فصل «${ch.ch_title}» (سطح ${diffLabel}) یک مثال عددی برای رابطه بین دو کمیت ${faNum(a * 2)} و ${faNum(b * 3)} بنویسید و نتیجه را تحلیل کنید.`, `نسبت یا اختلاف دو کمیت ${faNum(a * 2)} و ${faNum(b * 3)} طبق قواعد همین فصل محاسبه و تحلیل می‌شود.`],
+    ];
+    const [stem, ans] = mathPrompts[idx % mathPrompts.length];
+    return { page, diff, topic: `${ch.ch_title} (تشریحی)`, stem, ans, exp: ans };
+  }
+
+  const themes = findScienceThemes(ch.ch_title);
+  const [topic, qStem, correctAns, , exp] = themes[idx % themes.length];
+  const sciPrompts = [
+    [`(سؤال تشریحی ${faNum(idx + 1)} · سطح ${diffLabel}) درباره «${topic}» در فصل «${ch.ch_title}» توضیح کامل دهید: ${qStem}`, `${correctAns}. ${exp}`],
+    [`با توجه به مفاهیم فصل «${ch.ch_title}» (سطح ${diffLabel} - تمرین ${faNum(idx + 1)})، علت و نتیجه علمی این پدیده را شرح دهید: ${qStem}`, `${correctAns}. ${exp}`],
+    [`یک آزمایش یا مثال واقعی از زندگی روزمره درباره «${topic}» در فصل «${ch.ch_title}» (سطح ${diffLabel}) بنویسید و پاسخ دهید: ${qStem}`, `${correctAns}. ${exp}`],
+  ];
+  const [stem, ans] = sciPrompts[idx % sciPrompts.length];
+  return { page, diff, topic: `${topic} (تشریحی)`, stem, ans, exp };
+}
+
+export function buildProChapterQuestions(database, { SC, TF, NUM, DESC }) {
   const chapters = database.prepare(`
     SELECT b.id book_id, b.subject_key, c.id chapter_id, c.number ch_num, c.title ch_title, c.printed_start, c.printed_end
     FROM textbooks b
@@ -320,25 +349,25 @@ export function buildProChapterQuestions(database, { SC, TF, NUM }) {
     ORDER BY b.grade, b.subject_key, c.number
   `).all();
 
-  const existingByChapter = new Map();
-  for (const row of database.prepare('SELECT chapter_id, COUNT(*) n FROM questions WHERE chapter_id IS NOT NULL GROUP BY chapter_id').all()) {
-    existingByChapter.set(row.chapter_id, row.n);
+  const objByChapter = new Map();
+  const descByChapter = new Map();
+  for (const row of database.prepare("SELECT chapter_id, type, COUNT(*) n FROM questions WHERE chapter_id IS NOT NULL GROUP BY chapter_id, type").all()) {
+    if (row.type === 'descriptive') descByChapter.set(row.chapter_id, (descByChapter.get(row.chapter_id) || 0) + row.n);
+    else objByChapter.set(row.chapter_id, (objByChapter.get(row.chapter_id) || 0) + row.n);
   }
 
   const out = [];
-  const TARGET_PER_CHAPTER = 200;
+  const TARGET_OBJ = 180;  // ۴۵ سؤال در هر یک از ۴ سطح (آسان، متوسط، سخت، ترکیبی)
+  const TARGET_DESC = 60;  // ۱۵ سؤال تشریحی در هر یک از ۴ سطح
 
   for (const ch of chapters) {
-    const existing = existingByChapter.get(ch.chapter_id) || 0;
-    const needed = Math.max(0, TARGET_PER_CHAPTER - existing);
-    if (!needed) continue;
-
     const pStart = Math.max(1, ch.printed_start || 1);
     const pEnd = Math.max(pStart, ch.printed_end || pStart + 8);
     const pages = [];
     for (let p = pStart; p <= pEnd; p++) pages.push(p);
 
-    for (let idx = 0; idx < needed; idx++) {
+    const neededObj = Math.max(0, TARGET_OBJ - (objByChapter.get(ch.chapter_id) || 0));
+    for (let idx = 0; idx < neededObj; idx++) {
       const q = ch.book_id.startsWith('math-')
         ? mathQuestionFor(ch.book_id, ch.ch_num, idx, pages)
         : scienceQuestionFor(ch.book_id, ch.ch_num, ch.ch_title, idx, pages);
@@ -348,6 +377,16 @@ export function buildProChapterQuestions(database, { SC, TF, NUM }) {
       else built = SC(ch.book_id, ch.ch_num, q.page, q.diff, q.topic, q.stem, q.opts, q.corrIdx, q.exp);
       built.external_id = `PRO-${ch.book_id.toUpperCase()}-C${ch.ch_num}-${idx + 1}`;
       out.push(built);
+    }
+
+    if (DESC) {
+      const neededDesc = Math.max(0, TARGET_DESC - (descByChapter.get(ch.chapter_id) || 0));
+      for (let idx = 0; idx < neededDesc; idx++) {
+        const dq = descriptiveQuestionFor(ch, idx, pages);
+        const built = DESC(ch.book_id, ch.ch_num, dq.page, dq.diff, dq.topic, dq.stem, dq.ans, dq.exp);
+        built.external_id = `PRO-DESC-${ch.book_id.toUpperCase()}-C${ch.ch_num}-${idx + 1}`;
+        out.push(built);
+      }
     }
   }
   return out;

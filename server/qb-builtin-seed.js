@@ -34,6 +34,9 @@ const TF = (book_id, ch, page, diff, topic, stem, val, exp, svg = null) =>
 const NUM = (book_id, ch, page, diff, topic, stem, val, exp, svg = null) =>
   Q(book_id, ch, page, 'numeric', diff, topic, stem, [], { value: val, tolerance: 0 }, exp, svg);
 
+const DESC = (book_id, ch, page, diff, topic, stem, modelAnswer, exp, svg = null) =>
+  Q(book_id, ch, page, 'descriptive', diff, topic, stem, [], { model_answer: modelAnswer }, exp, svg);
+
 export const BUILTIN_QUESTIONS = [
   // ================= ریاضی چهارم =================
   SC('math-4', 1, 4, 1, 'الگوهای عددی', 'عدد بعدی الگوی ۳، ۷، ۱۱، ۱۵ کدام است؟', ['۱۷', '۱۸', '۱۹', '۲۰'], 2, 'در هر مرحله ۴ واحد به عدد قبلی اضافه می‌شود.'),
@@ -204,7 +207,7 @@ export function seedBuiltinQuestions(database) {
   try { database.exec('BEGIN'); ownTx = true; } catch { ownTx = false; }
   try {
     inserted += insertBatch(baseQuestions);
-    inserted += insertBatch(buildProChapterQuestions(database, { SC, TF, NUM }));
+    inserted += insertBatch(buildProChapterQuestions(database, { SC, TF, NUM, DESC }));
     if (ownTx) database.exec('COMMIT');
   } catch (e) {
     if (ownTx) try { database.exec('ROLLBACK'); } catch {}
