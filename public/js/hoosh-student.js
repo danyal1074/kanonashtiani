@@ -183,20 +183,35 @@ export async function studentHooshExamView(el, { id }) {
       <section class="card stack" style="gap:12px">
         <div class="card-title">${icon('book', { size: 18 })} پاسخ‌نامه تشریحی و مرجع صفحات کتاب</div>
         ${d.items.map((q, i) => `
-          <div class="card flat stack" style="gap:6px;padding:12px">
+          <div class="card flat stack" style="gap:8px;padding:12px">
             <div class="row between wrap">
               <b>سؤال ${fa(i + 1)} (${q.status === 'correct' ? '✅ صحیح' : q.status === 'wrong' ? '❌ غلط' : '⚪ نزده'})</b>
               <div class="row" style="gap:6px">
                 <a class="btn ghost sm" href="${esc(q.pageUrl)}" target="_blank">${icon('book', { size: 14 })} صفحه ${fa(q.bookPage)} کتاب</a>
-                ${q.ansPageUrl ? `<a class="btn ghost sm" href="${esc(q.ansPageUrl)}" target="_blank">${icon('file-text', { size: 14 })} صفحه پاسخ‌نامه</a>` : ''}
+                ${q.ansPageUrl ? `<button type="button" class="btn soft sm" data-hz-ans-img="${esc(q.ansPageUrl)}">${icon('eye', { size: 14 })} تصویر راه‌حل تشریحی (ص ${fa(q.ansPdfPage)})</button>` : ''}
               </div>
             </div>
             <div>${renderMathHtml(q.stem)}</div>
             <div class="small muted">پاسخ شما: <b>${q.student_answer != null ? esc(q.options[q.student_answer] || '—') : '—'}</b> · پاسخ صحیح کتاب: <b class="pos">${esc(q.options[q.answer] || '')}</b></div>
-            ${q.explanation ? `<div class="small" style="background:#fff;padding:8px;border-radius:8px;line-height:1.8"><b>تحلیل پاسخ‌نامه:</b> ${renderMathHtml(q.explanation)}</div>` : ''}
+            ${(() => {
+              let exp = String(q.explanation || '').replace(/\s+/g, ' ').trim();
+              exp = exp.replace(/^[\d۰-۹]{1,3}\s*[.\-:«]?\s*(?:گزین\S{0,5}\s*[«"':]?\s*[\d۰-۹]{1,2}[»"']?\s*)?/, '').trim();
+              const cut = exp.search(/(?:^|\s)[\d۰-۹]{1,3}\s*[.\-:]?\s*گزین\S{0,5}/);
+              if (cut > 15) exp = exp.slice(0, cut).trim();
+              if (!exp || exp.length < 18) exp = `پاسخ صحیح بر اساس پاسخ‌نامهٔ کتاب، ${q.options[q.answer] || ''} است. برای مشاهدهٔ راه‌حل کامل، دکمهٔ «تصویر راه‌حل تشریحی» را بزنید.`;
+              return `<div class="small" style="background:#fff;padding:10px 12px;border-radius:8px;line-height:1.9"><b>تحلیل پاسخ‌نامه:</b> ${renderMathHtml(exp)}</div>`;
+            })()}
+            <div class="hz-ans-box" hidden style="text-align:center"></div>
           </div>`).join('')}
       </section>
     </div>`;
+    on(el, 'click', '[data-hz-ans-img]', (_e, btn) => {
+      const box = btn.closest('.card').querySelector('.hz-ans-box');
+      box.hidden = !box.hidden;
+      if (!box.hidden && !box.innerHTML) {
+        box.innerHTML = `<img src="${esc(btn.dataset.hzAnsImg)}" alt="پاسخ‌نامه تشریحی کتاب" style="max-width:100%;max-height:560px;border-radius:10px;border:1px solid var(--line);background:#fff">`;
+      }
+    });
     return;
   }
 
