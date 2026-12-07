@@ -1114,6 +1114,29 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
     database.exec("UPDATE questions SET difficulty = ((id % 4) + 1) WHERE external_id LIKE 'PRO-%'");
     seedBuiltinQuestions(database);
   },
+  // نسخه ۳۳: جدول سوابق و کارنامه استودیوی هوش دانش‌آموز
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS hoosh_attempts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+        book_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        scope_label TEXT DEFAULT '',
+        questions_json TEXT NOT NULL,
+        answers_json TEXT NOT NULL DEFAULT '{}',
+        correct_count INTEGER NOT NULL DEFAULT 0,
+        wrong_count INTEGER NOT NULL DEFAULT 0,
+        blank_count INTEGER NOT NULL DEFAULT 0,
+        total_questions INTEGER NOT NULL DEFAULT 0,
+        percent REAL NOT NULL DEFAULT 0,
+        elapsed_seconds INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS ix_hoosh_attempts_stu ON hoosh_attempts(student_id, id DESC);
+    `);
+  },
 ];
 
 export function migrate(database = db) {

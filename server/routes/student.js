@@ -8,6 +8,9 @@ import { counselorCanSee } from '../counselor-access.js';
 import { totalPoints, levelOf, rankOf, studentRankings, addPoints, feeStatus, ensureLearningPath, saveExamResult, gradeExam } from '../logic.js';
 import { studentInfo, centerOf } from './common.js';
 import { classroomEnabled, listClasses, joinTicket, ClassroomError } from '../classroom.js';
+import { loadHooshTopics, buildHooshPdfForPages, generateHooshQuestions } from '../hoosh-studio.js';
+import { resolveBookPage } from '../book-pages.js';
+import { serveFile } from '../http.js';
 
 const S = { roles: ['student'] };
 
@@ -641,5 +644,161 @@ export default function register(r) {
         created_at: r.created_at
       };
     });
+  });
+
+  // ---------- استودیوی هوش دانش‌آموز (دانلود PDF مبحثی + آزمون استخراج‌شده از کتاب + کارنامه دقیق) ----------
+  r.get('/api/student/hoosh/books', S, (ctx) => {
+    return all('SELECT * FROM exam_books WHERE center_id=? OR center_id IS NULL ORDER BY is_custom ASC, id ASC', ctx.user.center_id);
+  });
+
+  r.get('/api/student/hoosh/books/:id/topics', S, (ctx) => {
+    const id = String(ctx.params.id || '');
+    const book = get('SELECT * FROM exam_books WHERE id=? AND (center_id=? OR center_id IS NULL)', id, ctx.user.center_id);
+    if (!book) fail(404, 'کتاب آزمون یافت نشد');
+    return loadHooshTopics(id);
+  });
+
+  r.get('/api/student/hoosh/books/:id/pages/:n', S, async (ctx) => {
+    const id = String(ctx.params.id || '');
+    const book = get('SELECT * FROM exam_books WHERE id=? AND (center_id=? OR center_id IS NULL)', id, ctx.user.center_id);
+    if (!book) fail(404, 'کتاب آزمون یافت نشد');
+    const n = Number(ctx.params.n);
+    if (!Number.isInteger(n) || n < 1 || (book.pages_count && n > book.pages_count)) {
+      fail(400, 'شماره صفحه نامعتبر است');
+    }
+    const pageFile = resolveBookPage(id, n);
+    if (!pageFile) fail(404, 'صفحه مورد نظر یافت نشد');
+    ctx.handled = true;
+    return await serveFile(ctx.req, ctx.res, pageFile, { priv: true });
+  });
+
+  function resolveHooshSelection(bookId, topicIdsRaw, chapterIdRaw) {
+    const allTopics = loadHooshTopics(bookId);
+    if (!allTopics.length) fail(404, 'مباحث این کتاب یافت نشد');
+    const topicIds = String(topicIdsRaw || '').split(',').map(Number).filter((x) => Number.isInteger(x) && x > 0);
+    const chId = Number(chapterIdRaw) || 0;
+    let picked = [];
+    if (topicIds.length) picked = allTopics.filter((t) => topicIds.includes(Number(t.id)));
+    else if (chId) picked = allTopics.filter((t) => Number(t.chapterId) === chId);
+    if (!picked.length) picked = allTopics.slice(0, 3);
+    const pages = [];
+    for (const t of picked) {
+      const s = Number(t.pdfStartPage || t.bookStartPage || 1);
+      const e = Number(t.pdfEndPage || t.bookEndPage || s);
+      for (let p = s; p <= e && pages.length < 60; p++) {
+        if (!pages.includes(p)) pages.push(p);
+      }
+    }
+    return { picked, pages };
+  }
+
+  r.get('/api/student/hoosh/download-pdf', S, async (ctx) => {
+    const bookId = String(ctx.query.book_id || 'hoosh_6');
+    const book = get('SELECT * FROM exam_books WHERE id=? AND (center_id=? OR center_id IS NULL)', bookId, ctx.user.center_id);
+    if (!book) fail(404, 'کتاب یافت نشد');
+    const { picked, pages } = resolveHooshSelection(bookId, ctx.query.topic_ids, ctx.query.chapter_id);
+    const pdfBuf = await buildHooshPdfForPages({ bookId, pages });
+    const safeTitle = (picked[0]?.title || bookId).replace(/[^\w\u0600-\u06FF-]+/g, '_').slice(0, 40);
+    ctx.handled = true;
+    ctx.res.writeHead(200, {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="hoosh-${bookId}.pdf"; filename*=UTF-8''${encodeURIComponent(safeTitle)}.pdf`,
+      'Content-Length': pdfBuf.length,
+    });
+    ctx.res.end(pdfBuf);
+  });
+
+  r.get('/api/student/hoosh/attempts', S, (ctx) => {
+    return all(`SELECT id, book_id, title, scope_label, correct_count, wrong_count, blank_count, total_questions, percent, elapsed_seconds, created_at
+      FROM hoosh_attempts WHERE student_id=? ORDER BY id DESC LIMIT 30`, ctx.user.id);
+  });
+
+  r.post('/api/student/hoosh/exams/build', S, (ctx) => {
+    const b = ctx.body || {};
+    const bookId = String(b.book_id || 'hoosh_6');
+    const book = get('SELECT * FROM exam_books WHERE id=? AND (center_id=? OR center_id IS NULL)', bookId, ctx.user.center_id);
+    if (!book) fail(404, 'کتاب یافت نشد');
+    const topicIds = Array.isArray(b.topic_ids) ? b.topic_ids.join(',') : b.topic_ids;
+    const { picked } = resolveHooshSelection(bookId, topicIds, b.chapter_id);
+    const count = Math.max(5, Math.min(30, Number(b.count || 10)));
+    const questions = generateHooshQuestions({ bookId, topics: picked, count });
+    const scopeLabel = picked.length === 1
+      ? `${picked[0].chapterTitle} · ${picked[0].title}`
+      : `${picked[0]?.chapterTitle || 'چند مبحث'} (${picked.length} مبحث)`;
+    const title = clampStr(b.title, 120) || `آزمون استودیوی هوش — ${picked[0]?.title || book.title}`;
+    const info = run(`INSERT INTO hoosh_attempts (student_id, center_id, book_id, title, scope_label, questions_json, total_questions)
+      VALUES (?,?,?,?,?,?,?)`, ctx.user.id, ctx.user.center_id, bookId, title, scopeLabel, JSON.stringify(questions), questions.length);
+    return { ok: true, id: Number(info.lastInsertRowid) };
+  });
+
+  r.get('/api/student/hoosh/attempts/:id', S, (ctx) => {
+    const row = get('SELECT * FROM hoosh_attempts WHERE id=? AND student_id=?', Number(ctx.params.id), ctx.user.id);
+    if (!row) fail(404, 'آزمون یافت نشد');
+    const questions = JSON.parse(row.questions_json || '[]');
+    const answers = JSON.parse(row.answers_json || '{}');
+    const submitted = row.correct_count + row.wrong_count + row.blank_count > 0;
+    if (!submitted) {
+      return {
+        id: row.id,
+        book_id: row.book_id,
+        title: row.title,
+        scope_label: row.scope_label,
+        total_questions: row.total_questions,
+        submitted: false,
+        questions: questions.map(({ answer, explanation, ...safe }) => safe),
+      };
+    }
+    const byTopic = new Map();
+    const items = questions.map((q) => {
+      const given = answers[q.id];
+      const hasAns = given !== undefined && given !== null && given !== '';
+      const isCorr = hasAns && Number(given) === Number(q.answer);
+      const status = !hasAns ? 'blank' : (isCorr ? 'correct' : 'wrong');
+      const tk = q.topicTitle || 'مبحث';
+      const stat = byTopic.get(tk) || { label: tk, correct: 0, wrong: 0, blank: 0, total: 0 };
+      stat.total++;
+      stat[status]++;
+      byTopic.set(tk, stat);
+      return { ...q, student_answer: hasAns ? Number(given) : null, status };
+    });
+    const estTraz = Math.round(4500 + (row.percent / 100) * 3500);
+    return {
+      id: row.id,
+      book_id: row.book_id,
+      title: row.title,
+      scope_label: row.scope_label,
+      submitted: true,
+      percent: row.percent,
+      estimated_traz: estTraz,
+      correct_count: row.correct_count,
+      wrong_count: row.wrong_count,
+      blank_count: row.blank_count,
+      total_questions: row.total_questions,
+      elapsed_seconds: row.elapsed_seconds,
+      created_at: row.created_at,
+      by_topic: [...byTopic.values()],
+      items,
+    };
+  });
+
+  r.post('/api/student/hoosh/attempts/:id/submit', S, (ctx) => {
+    const row = get('SELECT * FROM hoosh_attempts WHERE id=? AND student_id=?', Number(ctx.params.id), ctx.user.id);
+    if (!row) fail(404, 'آزمون یافت نشد');
+    const questions = JSON.parse(row.questions_json || '[]');
+    const answers = ctx.body?.answers || {};
+    const elapsed = Math.max(0, Math.round(Number(ctx.body?.elapsed_seconds || 0)));
+    let correct = 0, wrong = 0, blank = 0;
+    for (const q of questions) {
+      const g = answers[q.id];
+      if (g === undefined || g === null || g === '') blank++;
+      else if (Number(g) === Number(q.answer)) correct++;
+      else wrong++;
+    }
+    const total = questions.length || 1;
+    const percent = Math.max(0, Math.round(((correct * 3 - wrong) / (total * 3)) * 1000) / 10);
+    run(`UPDATE hoosh_attempts SET answers_json=?, correct_count=?, wrong_count=?, blank_count=?, percent=?, elapsed_seconds=? WHERE id=?`,
+      JSON.stringify(answers), correct, wrong, blank, percent, elapsed, row.id);
+    if (percent >= 60) addPoints(ctx.user.id, 5, 'استودیوی هوش', `قبولی در «${row.title}»`, `hoosh:${row.id}`);
+    return { ok: true, id: row.id, percent, correct, wrong, blank };
   });
 }

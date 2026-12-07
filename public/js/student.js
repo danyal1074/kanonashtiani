@@ -1,5 +1,6 @@
 import { studentAvatarAsset } from './student-avatars.js';
 import { studentExamCenterView } from './exam-center-student.js';
+import { studentHooshStudioView, studentHooshExamView } from './hoosh-student.js';
 matchMedia('(min-width:1100px)').addEventListener('change', () => {
   if (document.body.classList.contains('student-ui')) document.querySelector('.scrim')?.click();
 });
@@ -54,6 +55,7 @@ export const nav = (me) => [
   { path: '/path', icon: 'sparkles', label: 'مسیر یادگیری هوشمند' },
   { path: '/games', icon: 'gamepad', label: 'بازی و داستان' },
   { path: '/exam-center', icon: 'target', label: 'مرکز آزمون' },
+  { path: '/hoosh-studio', icon: 'sparkles', label: 'استودیوی هوش' },
   { path: '/weekly-top', icon: 'trophy', label: 'نفرات برتر هفتگی' },
   { path: '/roadmap', icon: 'award', label: 'نقشه راه رشد' },
   { path: '/records', icon: 'receipt', label: 'فاکتورها و کارنامه‌ها' },
@@ -649,6 +651,8 @@ const baseRoutes = [
   { path: '/exams', view: exams },
   { path: '/exam/:id', view: takeExam },
   { path: '/exam-center', view: studentExamCenterView },
+  { path: '/hoosh-studio', view: studentHooshStudioView },
+  { path: '/hoosh-exam/:id', view: studentHooshExamView },
   { path: '/qb-builder', view: qbBuilderView },
   { path: '/qb-exam/:id', view: qbExamRunnerView },
   { path: '/qb-report/:id', view: qbReportView },
