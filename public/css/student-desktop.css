@@ -62,7 +62,7 @@
  body.student-secondary .student-level-medal { width:74px; height:74px; flex:none; }
  body.student-secondary .student-level-medal b { font-size:17px; }
  body.student-secondary .student-level-medal > .student-art { width:35px; height:35px; }
- body.student-secondary .student-features { grid-column:1; grid-row:2; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+ body.student-secondary .student-features { grid-column:1; grid-row:2; grid-template-columns:repeat(3,minmax(0,1fr)); grid-template-rows:repeat(3,minmax(0,1fr)); gap:10px; }
  body.student-secondary .student-feature { min-height:0; padding:10px 3px; }
  body.student-secondary .student-features .student-feature .student-art { width:60px; height:60px; max-height:60%; }
  body.student-secondary .student-features .student-feature b { font-size:14px; line-height:1.5; }
