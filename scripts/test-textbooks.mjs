@@ -28,17 +28,18 @@ const request=(id,url)=>fetch(origin+url,{headers:id?{Cookie:`roshd_session=${to
 const json=async(id,url)=>{const r=await request(id,url);return{status:r.status,data:await r.json()};};
 try{
   for(const id of ['math-4','science-9'])assert.ok(fs.existsSync(path.join(process.env.ROSHD_TEXTBOOKS_DIR,id,'pages/page_1.jpg')),'Run prepare-textbooks.py first');
-  await start('0');assert.equal((await request(1,'/api/textbooks')).status,404);assert.equal((await request(4,'/api/textbooks/math-4/pages/1')).status,404);assert.equal((await json(1,'/api/me')).data.textbooks_enabled,false);
+  // The 12-book reader is now generally available; AI/exercise creation remains demo gated.
+  await start('0');assert.equal((await request(1,'/api/textbooks')).status,200);assert.equal((await request(4,'/api/textbooks/math-4/pages/1')).status,200);assert.equal((await json(1,'/api/me')).data.textbooks_enabled,true);assert.equal((await json(1,'/api/textbooks')).data.demo,false);
   const exited=once(server,'exit');server.kill();await exited;
-  await start('1');assert.equal((await request(null,'/api/textbooks')).status,401);assert.equal((await request(7,'/api/textbooks')).status,403);
-  for(const [id,books] of [[1,['math-4']],[2,['science-9']],[3,[]],[4,['math-4']],[5,['science-9']],[6,[]]]){
+  await start('1');assert.equal((await request(null,'/api/textbooks')).status,401);assert.equal((await request(7,'/api/textbooks')).status,200);
+  for(const [id,books] of [[1,['math-4']],[2,['science-9']],[3,[]],[4,['math-4','science-9']],[5,['math-4','science-9']],[6,['math-4','science-9']]]){
     const d=await json(id,'/api/textbooks');assert.equal(d.status,200);assert.deepEqual(d.data.books.map(b=>b.id),books);assert.equal((await json(id,'/api/me')).data.textbooks_enabled,books.length>0);
   }
-  for(const [id,book] of [[1,'science-9'],[2,'math-4'],[6,'math-4'],[6,'science-9']])for(const suffix of ['','/pages/1','/file'])assert.equal((await request(id,`/api/textbooks/${book}${suffix}`)).status,403);
+  for(const [id,book] of [[1,'science-9'],[2,'math-4'],[3,'math-4'],[3,'science-9']])for(const suffix of ['','/pages/1','/file'])assert.equal((await request(id,`/api/textbooks/${book}${suffix}`)).status,403);
   for(const n of ['0','155','1.2','-1','abc'])assert.equal((await request(1,`/api/textbooks/math-4/pages/${n}`)).status,400);
   const image=await request(1,'/api/textbooks/math-4/pages/4');assert.equal(image.status,200);assert.match(image.headers.get('cache-control'),/private/);assert.equal(Buffer.from(await image.arrayBuffer()).subarray(0,2).toString('hex'),'ffd8');
   const pdf=await request(2,'/api/textbooks/science-9/file');assert.equal(pdf.status,200);assert.match(pdf.headers.get('content-disposition'),/attachment/);assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0,4).toString(),'%PDF');
-  console.log('PASS: production gate, login/role/grade/subject authorization, cross-course file denial, page validation, real JPG/PDF delivery.');
+  console.log('PASS: general reader availability, login and grade authorization, full teacher library, cross-grade file denial, page validation, real JPG/PDF delivery, explicit storage root respected.');
   if(process.argv.includes('--browser')){
     const port=await freePort();browser=spawn(process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--disable-gpu','--no-first-run',`--remote-debugging-port=${port}`,`--user-data-dir=${path.join(temp,'chrome')}`,'about:blank'],{windowsHide:true,stdio:'ignore'});
     let tabs;for(let i=0;i<100;i++){try{tabs=await(await fetch(`http://127.0.0.1:${port}/json`)).json();if(tabs.some(t=>t.type==='page'))break;}catch{}await sleep(100);}

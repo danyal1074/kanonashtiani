@@ -4,8 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-import { migrations, migrate } from '../server/db.js';
+import { DatabaseSync, backup } from 'node:sqlite';
+const isolated=fs.mkdtempSync(path.join(os.tmpdir(),'roshd-migration-runtime-'));
+process.env.ROSHD_DATA_DIR=path.join(isolated,'data');
+process.env.ROSHD_UPLOAD_DIR=path.join(isolated,'uploads');
+const { migrations, migrate, closeDb } = await import('../server/db.js');
 
 console.log('--- آزمون ۱: مهاجرت روی پایگاه داده خالی در حافظه ---');
 const memDb = new DatabaseSync(':memory:');
@@ -30,7 +33,8 @@ const backupPath = path.join(tmpDir, 'backup.db');
 const mainDbPath = path.join(process.cwd(), 'data', 'roshd.db');
 
 if (fs.existsSync(mainDbPath)) {
-  fs.copyFileSync(mainDbPath, backupPath);
+  const source=new DatabaseSync(mainDbPath,{readOnly:true});
+  try { await backup(source,backupPath); } finally {source.close();}
   const bakDb = new DatabaseSync(backupPath);
   
   // قبل از مهاجرت: ثبت آمار داده‌ها
@@ -103,4 +107,6 @@ failDb.close();
 console.log('✓ رول‌بک تراکنش هنگام خطای مهاجرت با موفقیت تأیید شد.');
 
 fs.rmSync(tmpDir, { recursive: true, force: true });
+closeDb();
+fs.rmSync(isolated,{recursive:true,force:true});
 console.log('\n✅ همه آزمون‌های سامانه مهاجرت (T1) با موفقیت کامل پاس شدند.');

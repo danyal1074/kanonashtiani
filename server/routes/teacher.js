@@ -126,11 +126,39 @@ export function parseQuestions(raw, needText) {
 export function examWithResults(e) {
   const students = all(`SELECT u.id, u.full_name, s.avatar, c.name class_name, s.grade FROM students s JOIN users u ON u.id=s.user_id LEFT JOIN classes c ON c.id=s.class_id
     WHERE u.center_id=? AND u.active=1 AND s.grade=? ${e.class_id ? 'AND s.class_id=?' : ''} ORDER BY u.full_name`, ...[e.center_id, e.grade, ...(e.class_id ? [e.class_id] : [])]);
-  const results = all(`SELECT r.student_id, r.correct, r.wrong, r.blank, r.percent, r.source, r.created_at, u.full_name, s.avatar, c.name class_name FROM exam_results r JOIN users u ON u.id=r.student_id
+  const results = all(`SELECT r.student_id, r.correct, r.wrong, r.blank, r.percent, r.answers, r.source, r.created_at, u.full_name, s.avatar, c.name class_name FROM exam_results r JOIN users u ON u.id=r.student_id
     JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id WHERE r.exam_id=? ORDER BY r.percent DESC, u.full_name`, e.id);
   let rank = 0, prev = null;
   results.forEach((r, i) => { if (r.percent !== prev) { rank = i + 1; prev = r.percent; } r.rank = rank; });
-  return { ...e, questions: JSON.parse(e.questions), students, results,
+  const questions = JSON.parse(e.questions || '[]');
+  const question_stats = questions.map((q, qi) => {
+    let correct = 0, wrong = 0, blank = 0;
+    const option_counts = [0, 0, 0, 0];
+    for (const r of results) {
+      let ansArr = [];
+      try { ansArr = JSON.parse(r.answers || '[]'); } catch {}
+      const given = ansArr[qi];
+      if (given === null || given === undefined) blank++;
+      else {
+        if (given >= 0 && given <= 3) option_counts[given]++;
+        if (Number(given) === Number(q.answer)) correct++;
+        else wrong++;
+      }
+    }
+    const total = results.length;
+    return {
+      index: qi,
+      correct,
+      wrong,
+      blank,
+      total,
+      pct_correct: total ? Math.round((correct / total) * 100) : 0,
+      option_counts,
+      answer: Number(q.answer),
+    };
+  });
+  const pdf_url = e.pdf_path ? (String(e.pdf_path).startsWith('/') ? e.pdf_path : `/uploads/${e.pdf_path}`) : null;
+  return { ...e, questions, question_stats, pdf_url, students, results: results.map(({ answers, ...rest }) => rest),
     avg: results.length ? Math.round(results.reduce((a, r) => a + r.percent, 0) / results.length) : null };
 }
 
@@ -304,14 +332,21 @@ export default function register(r) {
     FROM exams e LEFT JOIN classes c ON c.id=e.class_id WHERE e.created_by=? ORDER BY e.id DESC`, ctx.user.id));
   r.post('/api/teacher/exams', T, (ctx) => {
     const b = ctx.body;
+    const isPdfMode = b.kind === 'pdf' || !!b.pdf_file;
     const kind = b.kind === 'paper' ? 'paper' : 'online';
     const title = clampStr(b.title, 150);
     if (!title) fail(400, 'عنوان آزمون را وارد کنید');
     const cls = teacherClasses(ctx.user.id);
-    const qs = parseQuestions(b.questions, kind === 'online');
+    const qs = parseQuestions(b.questions, kind === 'online' && !isPdfMode);
     const durationMin = Math.max(1, Math.min(180, Number(b.duration_min) || 15));
+    const startsAt = b.starts_at ? String(b.starts_at).trim().slice(0, 32) : null;
     const deadline = b.deadline ? String(b.deadline).trim().slice(0, 32) : null;
     const subject = clampStr(b.subject, 40);
+    const shuffleQ = !isPdfMode && b.shuffle_questions ? 1 : 0;
+    let pdfPath = null;
+    if (b.pdf_file) {
+      pdfPath = saveUpload(b.pdf_file, 50);
+    }
 
     // پشتیبانی از انتخاب چند کلاس یا یک کلاس مشخص یا همهٔ کلاس‌های پایه
     const rawClassIds = Array.isArray(b.class_ids) ? b.class_ids.map(Number).filter(Boolean) : [];
@@ -320,8 +355,8 @@ export default function register(r) {
       tx(() => {
         for (const cid of rawClassIds) {
           const targetClass = ownClass(ctx.user.id, cid);
-          const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, deadline, questions, created_by) VALUES (?,?,?,?,?,?,?,?,?,?)',
-            ctx.user.center_id, title, kind, subject, targetClass.grade, targetClass.id, durationMin, deadline, JSON.stringify(qs), ctx.user.id);
+          const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, shuffle_questions, questions, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            ctx.user.center_id, title, kind, subject, targetClass.grade, targetClass.id, durationMin, startsAt, deadline, pdfPath, shuffleQ, JSON.stringify(qs), ctx.user.id);
           ids.push(Number(res.lastInsertRowid));
         }
       });
@@ -335,8 +370,8 @@ export default function register(r) {
     } else if (!cls.some((c) => c.grade === grade)) {
       fail(403, 'این پایه را تدریس نمی‌کنید');
     }
-    const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, deadline, questions, created_by) VALUES (?,?,?,?,?,?,?,?,?,?)',
-      ctx.user.center_id, title, kind, subject, grade, classId, durationMin, deadline, JSON.stringify(qs), ctx.user.id);
+    const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, shuffle_questions, questions, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      ctx.user.center_id, title, kind, subject, grade, classId, durationMin, startsAt, deadline, pdfPath, shuffleQ, JSON.stringify(qs), ctx.user.id);
     return { ok: true, id: Number(res.lastInsertRowid) };
   });
   r.post('/api/teacher/exams/ai-generate', T, async (ctx) => {

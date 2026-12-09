@@ -11,3 +11,6 @@ demo-static/
 /public/extracted_pages/
 /scratch/
 .env
+
+.env.bak*
+*.bak-*
