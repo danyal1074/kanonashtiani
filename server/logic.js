@@ -115,9 +115,11 @@ export function jalaliMonthContext(todayStr = ymd()) {
   const pm = m === 1 ? 12 : m - 1;
   const curName = JMONTHS[m - 1];
   const prevName = JMONTHS[pm - 1];
+  // j2g آرایه [سال، ماه، روز] میلادی برمی‌گرداند؛ برای مقایسه و SQL باید رشته ISO باشد
+  const iso = (a) => `${a[0]}-${String(a[1]).padStart(2, '0')}-${String(a[2]).padStart(2, '0')}`;
   return {
-    y, m, curName, curLabel: `${curName} ${y}`, curStart: j2g(y, m, 1),
-    py, pm, prevName, prevLabel: `${prevName} ${py}`, prevStart: j2g(py, pm, 1),
+    y, m, curName, curLabel: `${curName} ${y}`, curStart: iso(j2g(y, m, 1)),
+    py, pm, prevName, prevLabel: `${prevName} ${py}`, prevStart: iso(j2g(py, pm, 1)),
   };
 }
 

@@ -839,16 +839,38 @@ async function staff(el) {
 }
 
 // ================= حق عضویت =================
+async function openFeeHistoryModal(id) {
+  const f = await api(`/api/manager/students/${id}/fee-history`);
+  const hist = f.history || [];
+  const ST = { paid: ['پرداخت‌شده', 'green'], pending: ['در انتظار', 'yellow'], unpaid: ['پرداخت‌نشده', 'red'], rejected: ['ردشده', 'red'], free: ['رایگان', 'soft'] };
+  const HS = { approved: ['تأییدشده', 'green'], pending: ['در انتظار', 'yellow'], rejected: ['ردشده', 'red'], reversed: ['برگشت‌خورده', 'orange'] };
+  const cur = ST[f.status] || ['—', 'gray'];
+  modal({
+    title: 'سابقهٔ پرداخت‌ها', wide: true,
+    body: `<div class="stack" style="gap:10px">
+      <div class="row wrap" style="gap:8px">
+        <span class="badge soft">دوره جاری: ${esc(f.current_period || '—')}</span>
+        <span class="badge ${cur[1]}">${cur[0]}</span>
+        ${f.prev_unpaid ? '<span class="badge red">بدهی ماه قبل</span>' : ''}
+      </div>
+      <div class="table-wrap" style="max-height:420px;overflow:auto"><table class="table"><thead><tr><th>تاریخ</th><th>مبلغ</th><th>دوره</th><th>وضعیت</th><th>رسید</th></tr></thead><tbody>
+        ${hist.map((p) => `<tr><td class="small">${jdate(p.created_at)}</td><td><b>${money(p.amount)}</b></td><td class="small">${esc(p.period || '—')}</td><td><span class="badge ${(HS[p.status] || ['—', 'gray'])[1]}">${(HS[p.status] || ['—'])[0]}</span></td><td>${p.receipt_path ? `<button type="button" class="btn sm ghost" data-img="/uploads/${esc(p.receipt_path)}" data-who="رسید">${icon('eye', { size: 14 })}</button>` : '<span class="muted small">—</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">سابقه‌ای ثبت نشده است</td></tr>'}
+      </tbody></table></div></div>`,
+    actions: [{ label: 'بستن', cls: 'ghost', value: true }],
+  });
+}
+
 async function fees(el) {
   setHead('حق عضویت و رسیدها', 'بررسی رسیدها، تعیین مبلغ و پیگیری وصول', `<a class="btn sm soft" href="#/students">${icon('users', { size: 15 })} مدیریت پرداخت دانش‌آموزان</a>`);
   let tab = 'pending', rpage = 0;
   const RP = 20;
-  const [d, an] = await Promise.all([api('/api/manager/fees'), api('/api/manager/analytics').catch(() => null)]);
+  const [d, an, board0] = await Promise.all([api('/api/manager/fees'), api('/api/manager/analytics').catch(() => null), api('/api/manager/fees/board')]);
+  let board = board0;
   const c = an?.collection;
   const kp = (ico, l, v, s = '', tone = '') => `<div class="ad-kpi ${tone}"><div class="kt">${icon(ico, { size: 17 })}${l}</div><div class="kv">${v}</div><div class="ks">${s}</div></div>`;
   el.innerHTML = `<div class="ad-dash">
     ${c ? `<section class="ad-kpis ad-kpis-4" aria-label="خلاصهٔ وصول">${kp('banknote', 'وصول حق عضویت', c.pct_amount == null ? '—' : `${fa(c.pct_amount)}<small>٪</small>`, 'دریافتی ÷ قابل وصول')}${kp('wallet', 'دریافت‌شده', money(c.collected), 'پرداخت‌های تأییدشده')}${kp('receipt', 'قابل وصول', money(c.due), 'بر اساس مبلغ هر پایه')}${kp('clock', 'در انتظار تأیید', fa(c.pending), c.pending ? 'رسید در صف بررسی' : 'صف خالی است', c.pending ? 'warn' : '')}</section>` : ''}
-    <div class="ad-tabs" role="tablist" aria-label="بخش‌های حق عضویت"><button role="tab" aria-selected="true" data-pane="pnR">${icon('receipt', { size: 16 })} رسیدها</button><button role="tab" aria-selected="false" data-pane="pnS">${icon('sliders', { size: 16 })} مبلغ و مهلت</button><button role="tab" aria-selected="false" data-pane="pnC">${icon('layers', { size: 16 })} گزارش کلاس‌ها</button></div>
+    <div class="ad-tabs" role="tablist" aria-label="بخش‌های حق عضویت"><button role="tab" aria-selected="true" data-pane="pnR">${icon('receipt', { size: 16 })} رسیدها</button><button role="tab" aria-selected="false" data-pane="pnS">${icon('sliders', { size: 16 })} مبلغ و مهلت</button><button role="tab" aria-selected="false" data-pane="pnC">${icon('layers', { size: 16 })} گزارش کلاس‌ها</button><button role="tab" aria-selected="false" data-pane="pnM">${icon('calendar', { size: 16 })} وضعیت ماه</button></div>
     <section id="pnR" role="tabpanel"><div class="ad-card"><header><div><h3>رسیدهای کارت‌به‌کارت</h3><p>تصویر رسید را ببینید، تأیید یا با ذکر علت رد کنید.</p></div><div class="row wrap" style="gap:8px;align-items:center"><input class="input sm" id="rSearch" placeholder="جست‌وجوی نام دانش‌آموز…" style="width:170px"><div class="seg">${[['pending', 'در انتظار'], ['approved', 'تأییدشده'], ['rejected', 'ردشده'], ['reversed', 'برگشتی']].map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div></div></header><div id="rq"></div></div></section>
     <section id="pnS" role="tabpanel" hidden><form id="feeForm" class="stack">
       <div class="ad-grid">
@@ -864,8 +886,27 @@ async function fees(el) {
       <div class="row" style="justify-content:flex-end"><button class="btn">${icon('check', { size: 16 })} ذخیرهٔ تنظیمات</button></div></form></section>
     <section id="pnC" role="tabpanel" hidden><div class="ad-card" style="padding:0"><div class="table-wrap"><table class="table ad-cards"><thead><tr><th>کلاس</th><th>پرداخت‌شده</th><th>در انتظار</th><th>پرداخت‌نشده</th><th style="min-width:160px">درصد وصول (تعداد)</th><th></th></tr></thead><tbody>
     ${d.classes.map((cl) => { const t = cl.paid + cl.pending + cl.unpaid; const r = t ? (cl.paid / t) * 100 : 0; return `<tr><td class="ad-first"><b>${gradeName(cl.grade)} ${esc(cl.name)}</b></td><td data-l="پرداخت‌شده" class="pos">${fa(cl.paid)}</td><td data-l="در انتظار" style="color:var(--amber-ink)">${fa(cl.pending)}</td><td data-l="پرداخت‌نشده" class="neg">${fa(cl.unpaid)}</td><td data-l="وصول"><div class="row">${progress(r, 'green sm')}<b class="small">${pct(r)}</b></div></td><td class="ad-act"><button class="btn ghost sm" data-cls="${cl.id}" data-name="${gradeName(cl.grade)} ${esc(cl.name)}">فهرست</button></td></tr>`; }).join('')}</tbody></table></div></div></section>
+    <section id="pnM" role="tabpanel" hidden>
+      <div class="ad-card">
+        <header>
+          <div><h3>وضعیت واریزی ${esc(board.month.curLabel)}</h3><p>ماه جاری خودکار از تاریخ امروز تعیین می‌شود؛ با شروع هر ماه شمسی، وضعیت ماه جدید از صفر محاسبه و ماه قبل به سابقه منتقل می‌شود.</p></div>
+          <span class="badge soft">ماه قبل: ${esc(board.month.prevLabel)}</span>
+        </header>
+        <div class="ad-kpis ad-kpis-4" style="margin-bottom:14px">
+          ${kp('alert', 'بدهکار ماه قبل', fa(board.summary.prevUnpaid), board.summary.prevUnpaidAmount ? `${money(board.summary.prevUnpaidAmount)}` : 'کسی بدهکار نیست', board.summary.prevUnpaid ? 'warn' : '')}
+          ${kp('check-circle', 'پرداخت‌کرده ماه جاری', fa(board.summary.paid), `از ${fa(board.summary.total)} دانش‌آموز`)}
+          ${kp('clock', 'در انتظار تأیید', fa(board.summary.pending), 'رسید بررسی‌نشده')}
+          ${kp('x', 'پرداخت‌نشده ماه جاری', fa(board.summary.unpaid), 'بدون واریز در این ماه', board.summary.unpaid ? 'warn' : '')}
+        </div>
+        <div class="row between wrap" style="gap:8px;margin-bottom:10px">
+          <div class="seg" id="mbFilter"><button data-mf="prev" class="on">بدهکار ماه قبل</button><button data-mf="unpaid">پرداخت‌نشده</button><button data-mf="paid">پرداخت‌شده</button><button data-mf="all">همه</button></div>
+          <input class="input sm" id="mbSearch" placeholder="جست‌وجوی نام یا کلاس…" style="width:200px">
+        </div>
+        <div id="mbBody"></div>
+      </div>
+    </section>
   </div>`;
-  on(el, 'click', '[data-pane]', (e, b) => { $$('[data-pane]', el).forEach((x) => x.setAttribute('aria-selected', String(x === b))); ['pnR', 'pnS', 'pnC'].forEach((id) => { $('#' + id, el).hidden = id !== b.dataset.pane; }); });
+  on(el, 'click', '[data-pane]', (e, b) => { $$('[data-pane]', el).forEach((x) => x.setAttribute('aria-selected', String(x === b))); ['pnR', 'pnS', 'pnC', 'pnM'].forEach((id) => { $('#' + id, el).hidden = id !== b.dataset.pane; }); if (b.dataset.pane === 'pnM') drawBoard(); });
   const drawQueue = async () => {
     const rqSearch = ($('#rSearch', el)?.value || '').trim();
     const raw = await api(`/api/manager/receipts?status=${tab}`);
@@ -884,6 +925,45 @@ async function fees(el) {
       <td data-l="رسید">${p.receipt_path ? `<button type="button" class="btn sm ghost" data-img="/uploads/${esc(p.receipt_path)}" data-who="${esc(p.full_name)}">${icon('eye', { size: 15 })} مشاهده</button>` : '<span class="muted small">بدون تصویر</span>'}</td>
       <td class="ad-act" style="text-align:end">${act(p)}</td></tr>`).join('')}</tbody></table></div>${all_.length > RP ? `<div class="ad-pager" style="padding-inline:0"><span>${fa(rpage * RP + 1)} تا ${fa(rpage * RP + list.length)} از ${fa(all_.length)}${all_.length >= 200 ? ' (۲۰۰ مورد اخیر)' : ''}</span><span class="row" style="gap:6px"><button class="btn ghost sm" data-rp="-1" ${rpage === 0 ? 'disabled' : ''}>${icon('chevron-right', { size: 15 })} قبلی</button><button class="btn ghost sm" data-rp="1" ${(rpage + 1) * RP >= all_.length ? 'disabled' : ''}>بعدی ${icon('chevron-left', { size: 15 })}</button></span></div>` : ''}` : empty(tab === 'pending' ? 'check-circle' : 'inbox', tab === 'pending' ? 'رسیدی در صف بررسی نیست' : 'موردی در این بخش نیست');
   };
+  // ---------- وضعیت ماه: بدهکاران ماه قبل و سابقه پرداخت ----------
+  const MB = { paid: ['پرداخت‌شده', 'green'], pending: ['در انتظار', 'yellow'], unpaid: ['پرداخت‌نشده', 'red'] };
+  const MB_HIST = { approved: ['تأییدشده', 'green'], pending: ['در انتظار', 'yellow'], rejected: ['ردشده', 'red'], reversed: ['برگشت‌خورده', 'orange'] };
+  let mFilter = 'prev';
+  let mQuery = '';
+  const boardRows = () => {
+    let rows = board.students || [];
+    if (mFilter === 'prev') rows = rows.filter((s) => s.prev_unpaid);
+    else if (mFilter === 'unpaid') rows = rows.filter((s) => s.st === 'unpaid');
+    else if (mFilter === 'paid') rows = rows.filter((s) => s.st === 'paid');
+    if (mQuery) rows = rows.filter((s) => `${s.full_name} ${s.class_name || ''}`.includes(mQuery));
+    return rows;
+  };
+  const drawBoard = () => {
+    const rows = boardRows();
+    $('#mbBody', el).innerHTML = rows.length ? `<div class="table-wrap" style="max-height:560px;overflow:auto"><table class="table ad-cards"><thead><tr><th>دانش‌آموز</th><th>وضعیت ${esc(board.month.curName)}</th><th>بدهی ${esc(board.month.prevName)}</th><th>سابقه</th><th style="text-align:end">اقدام</th></tr></thead><tbody>
+      ${rows.map((s) => `<tr>
+        <td class="ad-first"><div class="ad-student">${nameAvatar(s.full_name, 'sm')}<span><b>${esc(s.full_name)}</b><small>${gradeName(s.grade)} ${esc(s.class_name || '')}</small></span></div></td>
+        <td data-l="وضعیت"><span class="badge ${MB[s.st][1]}">${MB[s.st][0]}</span></td>
+        <td data-l="بدهی ماه قبل">${s.prev_unpaid ? `<span class="badge red">${money(s.prev_amount)}</span>` : '<span class="badge green">تسویه</span>'}</td>
+        <td data-l="سابقه" class="small muted">${s.payments_count ? `${fa(s.payments_count)} پرداخت · آخرین ${timeAgo(s.last_paid_at)}` : 'بدون سابقه'}</td>
+        <td class="ad-act" style="text-align:end"><div class="row" style="gap:6px;justify-content:flex-end">
+          <button class="btn sm ghost" data-mhist="${s.id}">${icon('clock', { size: 14 })} سابقه</button>
+          ${s.st === 'paid' ? '' : `<button class="btn sm soft" data-mpay="${s.id}">${icon('check', { size: 14 })} ثبت پرداخت</button>`}
+        </div></td></tr>`).join('')}</tbody></table></div>
+      <p class="tiny muted" style="margin-top:8px">${mFilter === 'prev' ? `این فهرست کسانی است که واریزی ${esc(board.month.prevName)} را نداشته‌اند؛ بدهی ماه قبل جدا از وضعیت ماه جاری نمایش داده می‌شود.` : 'برای دیدن بدهکاران ماه قبل، فیلتر «بدهکار ماه قبل» را بزنید.'}</p>`
+      : empty('check-circle', mFilter === 'prev' ? 'همهٔ بدهی ماه قبل تسویه شده است' : 'موردی در این فیلتر نیست');
+  };
+  on(el, 'click', '[data-mf]', (e, b) => { mFilter = b.dataset.mf; $$('[data-mf]', el).forEach((x) => x.classList.toggle('on', x === b)); drawBoard(); });
+  const mbSearch = $('#mbSearch', el);
+  if (mbSearch) mbSearch.oninput = () => { mQuery = mbSearch.value.trim(); drawBoard(); };
+  on(el, 'click', '[data-mhist]', (e, b) => openFeeHistoryModal(Number(b.dataset.mhist)));
+  on(el, 'click', '[data-mpay]', (e, b) => busy(b, async () => {
+    await post('/api/manager/students/fee-paid', { ids: [Number(b.dataset.mpay)], paid: true });
+    toast(`پرداخت ${board.month.curName} ثبت شد`, 'ok');
+    board = await api('/api/manager/fees/board');
+    drawBoard();
+  }));
+  drawBoard();
   on(el, 'click', '[data-rp]', (e, b) => { rpage = Math.max(0, rpage + Number(b.dataset.rp)); drawQueue(); });
   on(el, 'click', '[data-edit-pay]', (e, b) => editPaymentAmountModal(Number(b.dataset.editPay), Number(b.dataset.amt), drawQueue));
   on(el, 'click', '[data-img]', (e, b) => modal({ title: `رسید ${esc(b.dataset.who)}`, wide: true, body: `<img src="${esc(b.dataset.img)}" alt="تصویر رسید ${esc(b.dataset.who)}" style="width:100%;max-height:70vh;object-fit:contain;background:var(--surface-2);border-radius:10px" onerror="this.replaceWith(Object.assign(document.createElement('p'),{className:'muted',textContent:'تصویر رسید قابل نمایش نیست.'}))">`, actions: [{ label: 'بستن', cls: 'ghost', value: true }, { label: 'باز کردن در تب جدید', cls: 'soft', onClick: () => { window.open(b.dataset.img, '_blank', 'noopener'); return false; } }] }));
@@ -1577,7 +1657,8 @@ async function studentsClassic(el) {
 async function feesClassic(el) {
   setHead('حق عضویت و رسیدها', 'تعیین مبلغ و تاریخ قفل هر پایه، بررسی رسیدهای کارت‌به‌کارت');
   let tab = 'pending';
-  const d = await api('/api/manager/fees');
+  const [d, boardC] = await Promise.all([api('/api/manager/fees'), api('/api/manager/fees/board').catch(() => null)]);
+  on(el, 'click', '[data-chist]', (e, b) => openFeeHistoryModal(Number(b.dataset.chist)));
   el.innerHTML = `<div class="grid c3"><div class="card span2"><div class="card-title"><span class="ib">${icon('receipt', { size: 18 })}</span>صف بررسی رسیدها<div class="seg more">${[['pending', ' در انتظار'], ['approved', ' تأییدشده'], ['rejected', ' ردشده'], ['reversed', ' برگشتی']].map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div></div><div id="rq"></div></div>
     <div class="card"><div class="card-title"><span class="ib sun">${icon('sliders', { size: 18 })}</span>مبلغ و تاریخ قفل هر پایه</div><form id="feeForm" class="stack">
       <div class="card flat" style="padding:12px"><b>اشتراک سامانه (همهٔ پایه‌ها)</b><label class="row" style="gap:8px;margin-top:8px"><input type="checkbox" id="sysOn" ${d.system_fee_enabled ? 'checked' : ''}> <span>اعمال اشتراک سامانه بر پرداخت دانش‌آموزان <span class="tiny muted">(فعلاً خاموش)</span></span></label><div class="field" style="margin-top:6px"><label for="sysFee">مبلغ اشتراک سامانه (تومان، جدا از حق عضویت)</label><input class="input ltr" id="sysFee" value="${d.system_fee}" inputmode="numeric"></div><p class="tiny muted" style="margin:0">تا وقتی خاموش باشد، به مبلغ پرداخت دانش‌آموز اضافه نمی‌شود و در پنل او دیده نمی‌شود. وقتی روشن شود، به مبلغ حق عضویت هر پایه اضافه و جداگانه نوشته می‌شود.</p></div>
@@ -1585,7 +1666,18 @@ async function feesClassic(el) {
       ${d.settings.map((f) => `<div class="card flat" style="padding:12px"><b>پایه ${gradeName(f.grade)}</b><div class="field" style="margin-top:6px"><label>مبلغ (تومان)</label><input class="input ltr" data-amt="${f.grade}" value="${f.amount}" inputmode="numeric"></div><div class="field"><label>تاریخ قفل پنل</label>${dateField(`lock${f.grade}`, f.lock_date, { minYear: 1404, maxYear: 1406 })}</div></div>`).join('')}
       <button class="btn">${icon('check', { size: 16 })} ذخیره تنظیمات</button></form></div></div>
     <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('building', { size: 18 })}</span>گزارش وضعیت پرداخت هر کلاس</div><div class="table-wrap"><table class="table"><thead><tr><th>کلاس</th><th>پرداخت‌شده</th><th>در انتظار</th><th>پرداخت‌نشده</th><th style="min-width:160px">درصد وصول</th><th></th></tr></thead><tbody>
-    ${d.classes.map((c) => { const t = c.paid + c.pending + c.unpaid; const r = t ? (c.paid / t) * 100 : 0; return `<tr><td><b>${gradeName(c.grade)} ${esc(c.name)}</b></td><td class="pos">${fa(c.paid)}</td><td style="color:#c2410c">${fa(c.pending)}</td><td class="neg">${fa(c.unpaid)}</td><td><div class="row">${progress(r, 'green sm')}<b class="small">${pct(r)}</b></div></td><td><button class="btn ghost sm" data-cls="${c.id}" data-name="${gradeName(c.grade)} ${esc(c.name)}">فهرست</button></td></tr>`; }).join('')}</tbody></table></div></div>`;
+    ${d.classes.map((c) => { const t = c.paid + c.pending + c.unpaid; const r = t ? (c.paid / t) * 100 : 0; return `<tr><td><b>${gradeName(c.grade)} ${esc(c.name)}</b></td><td class="pos">${fa(c.paid)}</td><td style="color:#c2410c">${fa(c.pending)}</td><td class="neg">${fa(c.unpaid)}</td><td><div class="row">${progress(r, 'green sm')}<b class="small">${pct(r)}</b></div></td><td><button class="btn ghost sm" data-cls="${c.id}" data-name="${gradeName(c.grade)} ${esc(c.name)}">فهرست</button></td></tr>`; }).join('')}</tbody></table></div></div>
+    ${boardC ? `<div class="card" style="margin-top:18px"><div class="card-title"><span class="ib sun">${icon('calendar', { size: 18 })}</span>وضعیت واریزی ${esc(boardC.month.curLabel)}<span class="badge soft" style="margin-inline-start:auto">ماه قبل: ${esc(boardC.month.prevLabel)}</span></div>
+      <div class="row wrap" style="gap:8px;margin-bottom:10px">
+        <span class="badge ${boardC.summary.prevUnpaid ? 'red' : 'green'}">بدهکار ماه قبل: ${fa(boardC.summary.prevUnpaid)} نفر${boardC.summary.prevUnpaidAmount ? ' · ' + money(boardC.summary.prevUnpaidAmount) + '' : ''}</span>
+        <span class="badge green">پرداخت‌کرده این ماه: ${fa(boardC.summary.paid)}</span>
+        <span class="badge yellow">در انتظار: ${fa(boardC.summary.pending)}</span>
+        <span class="badge gray">پرداخت‌نشده: ${fa(boardC.summary.unpaid)}</span>
+      </div>
+      <p class="tiny muted" style="margin:0 0 8px">ماه جاری خودکار تعیین می‌شود؛ با شروع هر ماه شمسی وضعیت از نو محاسبه و ماه قبل به سابقه منتقل می‌شود.</p>
+      <div class="table-wrap" style="max-height:360px;overflow:auto"><table class="table"><thead><tr><th>دانش‌آموز</th><th>وضعیت ماه جاری</th><th>بدهی ماه قبل</th><th>سابقه</th><th></th></tr></thead><tbody>
+        ${(boardC.students || []).filter((s) => s.prev_unpaid || s.st === 'unpaid').slice(0, 40).map((s) => `<tr><td><b>${esc(s.full_name)}</b> <span class="tiny muted">${gradeName(s.grade)} ${esc(s.class_name || '')}</span></td><td><span class="badge ${s.st === 'paid' ? 'green' : s.st === 'pending' ? 'yellow' : 'red'}">${s.st === 'paid' ? 'پرداخت‌شده' : s.st === 'pending' ? 'در انتظار' : 'پرداخت‌نشده'}</span></td><td>${s.prev_unpaid ? `<span class="badge red">${money(s.prev_amount)}</span>` : '<span class="badge green">تسویه</span>'}</td><td class="small muted">${s.payments_count ? `${fa(s.payments_count)} پرداخت` : 'بدون سابقه'}</td><td><button class="btn sm ghost" data-chist="${s.id}">سابقه</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">بدهی یا پرداخت‌نشدهٔ نیازمند پیگیری وجود ندارد</td></tr>'}
+      </tbody></table></div></div>` : ''}`;
   const drawQueue = async () => {
     const list = await api(`/api/manager/receipts?status=${tab}`);
     $('#rq', el).innerHTML = list.length ? `<div class="grid c2">${list.map((p) => `<div class="card flat"><div class="row">${nameAvatar(p.full_name, 'sm')}<div class="grow"><b class="small">${esc(p.full_name)}</b><div class="tiny muted">${gradeName(p.grade)} ${esc(p.class_name || '')} • ${timeAgo(p.created_at)}</div></div><div style="text-align:end"><b class="small">${money(p.amount)}</b>${p.system_fee ? `<div class="tiny muted">شامل اشتراک سامانه ${money(p.system_fee)}</div>` : ''}<div><span class="badge ${p.invoice_id ? 'blue' : ''}">${p.invoice_id ? `فاکتور #${fa(p.invoice_id)}` : 'حق عضویت'}</span></div></div></div>

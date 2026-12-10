@@ -913,6 +913,43 @@ export default function register(r) {
     const c = ownClass(ctx, ctx.params.id);
     return all(`SELECT u.id, u.full_name, s.avatar, ${paymentStateSql()} st FROM students s JOIN users u ON u.id=s.user_id WHERE s.class_id=? AND u.active=1 ORDER BY st DESC, u.full_name`, c.id);
   });
+  // بورد ماهانهٔ واریزی‌ها: ماه جاری از تاریخ امروز محاسبه می‌شود (با شروع هر ماه شمسی خودکار جلو می‌رود)
+  r.get('/api/manager/fees/board', M, (ctx) => {
+    const ctxMonth = jalaliMonthContext();
+    const feeByGrade = Object.fromEntries(all('SELECT grade, amount FROM fee_settings WHERE center_id=?', ctx.user.center_id).map((f) => [f.grade, Number(f.amount) || 0]));
+    const rows = all(`SELECT u.id, u.full_name, s.grade, s.avatar, c.name class_name,
+        ${paymentStateSql()} st, ${prevUnpaidSql()} prev_unpaid,
+        (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.student_id=u.id AND p.status='approved' AND p.invoice_id IS NULL) paid_total,
+        (SELECT COUNT(*) FROM payments p WHERE p.student_id=u.id AND p.status='approved' AND p.invoice_id IS NULL) payments_count,
+        (SELECT MAX(p.created_at) FROM payments p WHERE p.student_id=u.id AND p.status='approved' AND p.invoice_id IS NULL) last_paid_at
+      FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id
+      WHERE u.center_id=? AND u.active=1 AND u.role='student'
+      ORDER BY prev_unpaid DESC, CASE ${paymentStateSql()} WHEN 'unpaid' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END, u.full_name`, ctx.user.center_id);
+    const students = rows.map((r) => {
+      const fee = feeByGrade[r.grade] || 0;
+      return { ...r, fee_amount: fee, prev_amount: r.prev_unpaid ? fee : 0 };
+    });
+    const summary = {
+      total: students.length,
+      paid: students.filter((s) => s.st === 'paid').length,
+      pending: students.filter((s) => s.st === 'pending').length,
+      unpaid: students.filter((s) => s.st === 'unpaid').length,
+      prevUnpaid: students.filter((s) => s.prev_unpaid).length,
+      prevUnpaidAmount: students.reduce((a, s) => a + (s.prev_amount || 0), 0),
+    };
+    return {
+      month: { curLabel: ctxMonth.curLabel, prevLabel: ctxMonth.prevLabel, curName: ctxMonth.curName, prevName: ctxMonth.prevName, y: ctxMonth.y, m: ctxMonth.m },
+      students, summary,
+    };
+  });
+  // سابقهٔ کامل پرداخت‌های یک دانش‌آموز
+  r.get('/api/manager/students/:id/fee-history', M, (ctx) => {
+    const sid = Number(ctx.params.id);
+    const student = get("SELECT u.id FROM users u WHERE u.id=? AND u.center_id=? AND u.role='student'", sid, ctx.user.center_id);
+    if (!student) fail(404, 'دانش‌آموز یافت نشد');
+    const fee = feeStatus(sid);
+    return { ...fee, history: fee?.payments || [] };
+  });
   r.get('/api/manager/receipts', M, (ctx) => {
     const status = ['pending', 'approved', 'rejected', 'reversed'].includes(ctx.query.status) ? ctx.query.status : 'pending';
     return all(`SELECT p.*, u.full_name, s.grade, c.name class_name, s.avatar FROM payments p JOIN users u ON u.id=p.student_id JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id
