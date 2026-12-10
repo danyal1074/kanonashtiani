@@ -51,6 +51,9 @@ check('سؤال‌ها بدون گزینه برمی‌گردند', Array.isArray
 const sub = await call(S.ck, 'POST', `/api/student/exams/${exId}/text-submit`, { texts: ['چون دو و دو چهار است', 'مثال: ۳+۳'] });
 check('ثبت پاسخ تشریحی', sub.status === 200 && sub.data?.pending === true, JSON.stringify(sub.data));
 
+const nT = await call(T.ck, 'GET', '/api/notifications');
+check('نشان معلم برای تصحیح تشریحی فعال است', Number(nT.data?.exams) >= 1, JSON.stringify(nT.data));
+
 const again = await call(S.ck, 'POST', `/api/student/exams/${exId}/start`);
 check('شروع دوباره پیام «قبلاً ثبت شده» می‌دهد', again.data?.already === true, JSON.stringify(again.data).slice(0, 80));
 
@@ -68,6 +71,10 @@ check('ثبت نمرهٔ تشریحی', gradeRes.status === 200 && Number(gradeR
 const rd = await call(S.ck, 'GET', `/api/student/results/${exId}`);
 check('کارنامهٔ تشریحی برای دانش‌آموز', rd.status === 200 && Number(rd.data?.percent) === 80, JSON.stringify({ percent: rd.data?.percent }));
 check('جزئیات پاسخ‌ها نمایش داده می‌شود (حالت کامل)', rd.data?.hide_detail === false, JSON.stringify({ hide: rd.data?.hide_detail }));
+check('کارنامه تشریحی علامت‌گذاری شده', rd.data?.descriptive === true, JSON.stringify({ descriptive: rd.data?.descriptive }));
+check('تفکیک درس برای تشریحی خالی است', rd.data?.bySubject && Object.keys(rd.data.bySubject).length === 0, JSON.stringify(rd.data?.bySubject));
+const nT2 = await call(T.ck, 'GET', '/api/notifications');
+check('پس از تصحیح، نشان معلم صفر می‌شود', Number(nT2.data?.exams) === 0, JSON.stringify({ exams: nT2.data?.exams }));
 
 // ۲) نحوهٔ نمایش کارنامه: فقط درصد
 const exScore = await call(T.ck, 'POST', '/api/teacher/exams', {

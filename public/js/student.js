@@ -318,20 +318,21 @@ async function takeExam(el, { id }) {
 async function results(el) {
   setHead('پیشرفت من', 'نتیجه هر تلاش، یک قدم رو به جلو');
   const [list, reports] = await Promise.all([api('/api/student/results'), api('/api/barpa-exams/reports').catch(() => [])]);
-  const chrono = [...list].reverse();
-  const mean = list.length ? list.reduce((sum,r)=>sum+Number(r.percent),0)/list.length : null;
+  const chrono = [...list].reverse().filter((r) => r.percent != null);
+  const scored = list.filter((r) => r.percent != null);
+  const mean = scored.length ? scored.reduce((sum,r)=>sum+Number(r.percent),0)/scored.length : null;
   const kinds = {online:'آنلاین',paper:'حضوری',comprehensive:'جامع کانون'};
   let tab = 'all';
   el.innerHTML = `<div class="student-results">
     <section class="student-exam-summary student-panel"><div><h2>میانگین آزمون‌های من</h2><strong>${mean == null ? '—' : pct(mean)}</strong><small>${fa(list.length)} آزمون ثبت‌شده</small></div>${studentDesign.art('trophy')}</section>
-    ${chrono.length > 1 ? `<section class="student-panel"><h2>${studentDesign.art('chart')}روند پیشرفت تحصیلی</h2>${lineChart(chrono.map(r=>jdate(r.created_at,{year:false})),[{name:'درصد آزمون',color:'#08bb61',values:chrono.map(r=>r.percent)}],{max:100,height:180})}</section>` : ''}
+    ${chrono.length > 1 ? `<section class="student-panel"><h2>${studentDesign.art('chart')}روند پیشرفت تحصیلی</h2>${lineChart(chrono.map(r=>jdate(r.created_at,{year:false})),[{name:'درصد آزمون',color:'#08bb61',values:chrono.map(r=>Number(r.percent)||0)}],{max:100,height:180})}</section>` : ''}
     <section class="student-panel"><h2>${studentDesign.art('books')}میانگین درس‌ها</h2>${studentDesign.averagesHtml(studentDesign.lessonAverages(list))}</section>
     ${reports.length ? `${L.barpaComparisonHtml(reports)}<section class="student-panel"><h2>${studentDesign.art('exam')}کارنامه‌های جامع برپا</h2>${L.barpaList(reports)}</section>` : ''}
     <div class="seg" role="tablist" aria-label="نوع آزمون">${[['all','همه آزمون‌ها'],['online','آزمون‌های آنلاین'],['kanoon','آزمون‌های کانون']].map(([key,label])=>`<button role="tab" aria-selected="${key===tab}" class="${key===tab?'on':''}" data-result-tab="${key}">${label}</button>`).join('')}</div>
     <div class="student-exam-results" id="studentExamResults"></div></div>`;
   const draw = () => {
     const rows = list.filter(r=>tab==='all'||(tab==='online'?r.kind==='online':r.kind!=='online'));
-    $('#studentExamResults',el).innerHTML = rows.length ? rows.map(r=>`<a class="student-result-card student-panel" href="#/results/${r.id}">${studentDesign.art('exam')}<div><b>${esc(r.title)}</b><small>${esc(r.subject || '')} · ${kinds[r.kind] || 'آزمون'} · ${jdate(r.created_at)}</small><small>رتبه ${fa(r.rank)} از ${fa(r.of)} · درست ${fa(r.correct)} / غلط ${fa(r.wrong)} / نزده ${fa(r.blank)}</small></div><strong>${pct(r.percent)}</strong>${studentDesign.navIcon('back',18)}</a>`).join('') : `<div class="student-panel">${empty('exam','هنوز نتیجه‌ای برای این بخش نداری')}</div>`;
+    $('#studentExamResults',el).innerHTML = rows.length ? rows.map(r=>`<a class="student-result-card student-panel" href="#/results/${r.id}">${studentDesign.art('exam')}<div><b>${esc(r.title)}</b><small>${esc(r.subject || '')} · ${kinds[r.kind] || 'آزمون'} · ${jdate(r.created_at)}</small><small>رتبه ${fa(r.rank)} از ${fa(r.of)} · درست ${fa(r.correct)} / غلط ${fa(r.wrong)} / نزده ${fa(r.blank)}</small></div>${r.percent == null ? '<strong class="badge yellow">در انتظار تصحیح</strong>' : `<strong>${pct(r.percent)}</strong>`}${studentDesign.navIcon('back',18)}</a>`).join('') : `<div class="student-panel">${empty('exam','هنوز نتیجه‌ای برای این بخش نداری')}</div>`;
   };
   draw();
   on(el,'click','[data-result-tab]',(_e,b)=>{tab=b.dataset.resultTab; $$('[data-result-tab]',el).forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-selected',String(x===b));});draw();});
@@ -342,6 +343,19 @@ async function resultDetail(el, { id }) {
   if (r.percent == null) {
     setHead(`کارنامه «${esc(r.title)}»`, 'در انتظار تصحیح معلم');
     el.innerHTML = `<div class="card">${empty('clock', 'پاسخ شما ثبت شده است؛ بعد از تصحیح معلم، نمره و کارنامه نمایش داده می‌شود.')}</div>`;
+    return;
+  }
+  if (r.descriptive) {
+    setHead(`کارنامه «${esc(r.title)}»`, jdatetime_(r.created_at), '<a class="btn ghost sm" href="#/results">→ همه نتایج</a> <button class="btn soft sm" onclick="print()">چاپ</button>');
+    const ans = Array.isArray(r.answers) ? r.answers : [];
+    el.innerHTML = `<div class="grid c3">
+      <div class="card tint-violet center"><span class="ib lg sun" style="margin:0 auto var(--s-3)">${icon('award', { size: 24 })}</span><h3 style="margin-bottom:var(--s-3)">کارنامهٔ آزمون تشریحی</h3>${ring(r.percent, { size: 150, label: pct(r.percent), sub: 'درصد' })}</div>
+      <div class="card"><div class="card-title">${icon('chart', { size: 18 })} خلاصه</div><div class="list">
+        <div class="list-item">${icon('award', { size: 16 })} رتبه<b style="margin-inline-start:auto">${fa(r.rank)} از ${fa(r.of)}</b></div>
+        <div class="list-item">${icon('users', { size: 16 })} میانگین شرکت‌کنندگان<b style="margin-inline-start:auto">${pct(r.avg)}</b></div>
+        <div class="list-item">${icon('star', { size: 16 })} امتیاز دریافتی<b class="pos" style="margin-inline-start:auto">${sgn(r.points)}</b></div></div></div>
+      <div class="card"><div class="card-title">${icon('info', { size: 18 })} راهنما</div><p class="small muted" style="margin:0">نمرهٔ این آزمون را معلم به‌صورت دستی ثبت کرده است. برای بازخورد بیشتر با مشاور یا معلم خود صحبت کنید.</p></div></div>
+      ${r.hide_detail ? '' : `<div class="card" style="margin-top:18px"><div class="card-title">${icon('search', { size: 18 })} پرسش و پاسخ شما</div><div class="stack">${(r.questions || []).map((q, i) => `<div class="card flat"><div class="bold">${fa(i + 1)}. ${esc(q.text)}</div><div class="small muted" style="margin-top:6px;white-space:pre-wrap">${esc(ans[i] || '—')}</div></div>`).join('')}</div></div>`}`;
     return;
   }
   setHead(`کارنامه «${esc(r.title)}»`, jdatetime_(r.created_at), '<a class="btn ghost sm" href="#/results">→ همه نتایج</a> <button class="btn soft sm" onclick="print()"> چاپ</button>');

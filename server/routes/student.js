@@ -319,7 +319,7 @@ export default function register(r) {
 
   r.get('/api/student/results', S, (ctx) => studentResults(ctx.user.id));
   r.get('/api/student/results/:id', S, (ctx) => {
-    const row = get('SELECT r.*, e.title, e.kind, e.questions, e.subject, e.deadline, e.report_mode FROM exam_results r JOIN exams e ON e.id=r.exam_id WHERE r.exam_id=? AND r.student_id=?', Number(ctx.params.id), ctx.user.id);
+    const row = get('SELECT r.*, e.title, e.kind, e.questions, e.subject, e.deadline, e.report_mode, e.descriptive FROM exam_results r JOIN exams e ON e.id=r.exam_id WHERE r.exam_id=? AND r.student_id=?', Number(ctx.params.id), ctx.user.id);
     if (!row) fail(404, 'کارنامه یافت نشد');
     const qs = JSON.parse(row.questions).map((q) => ({ ...q, subject: q.subject || row.subject || 'عمومی' }));
     const answers = JSON.parse(row.answers);
@@ -327,7 +327,8 @@ export default function register(r) {
     const of = get('SELECT COUNT(*) n FROM exam_results WHERE exam_id=?', row.exam_id).n;
     const avg = get('SELECT AVG(percent) a FROM exam_results WHERE exam_id=?', row.exam_id).a;
     return { title: row.title, kind: row.kind, percent: row.percent, correct: row.correct, wrong: row.wrong, blank: row.blank, points: row.points, created_at: row.created_at,
-      rank, of, avg: Math.round(avg * 10) / 10, bySubject: gradeExam(qs, answers).bySubject, questions: releasedQuestions(row,qs), answers,
+      descriptive: Number(row.descriptive) === 1,
+      rank, of, avg: Math.round(avg * 10) / 10, bySubject: Number(row.descriptive) === 1 ? {} : gradeExam(qs, answers).bySubject, questions: releasedQuestions(row,qs), answers,
       hide_detail: (() => {
         const mode = row.report_mode || 'full';
         if (row.percent == null) return true;

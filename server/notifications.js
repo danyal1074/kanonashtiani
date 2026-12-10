@@ -45,6 +45,9 @@ export function notificationCounts(u) {
   }
 
   if (u.role === 'teacher') {
+    // پاسخ‌های تشریحی که هنوز تصحیح نشده‌اند
+    out.exams = num(get(`SELECT COUNT(*) n FROM exam_text_answers t JOIN exams e ON e.id=t.exam_id
+      WHERE e.created_by=? AND e.descriptive=1 AND t.graded_at IS NULL`, u.id));
     const since = notifSeenAt(u.id, 'submissions');
     out.submissions = num(get(`SELECT COUNT(*) n FROM submissions sub JOIN assignments a ON a.id=sub.assignment_id
       WHERE a.teacher_id=? AND sub.submitted_at > COALESCE(?, datetime('now','-7 days')) AND sub.submitted_at <= datetime('now')`, u.id, since));

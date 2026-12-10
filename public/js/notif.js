@@ -15,6 +15,7 @@ export const NOTIF_BY_PATH = {
     '/messages': 'messages',
     '/announcements': 'announcements',
     '/assignments': 'submissions',
+    '/exams': 'exams',
     '/reports': 'reports',
   },
   counselor: {
