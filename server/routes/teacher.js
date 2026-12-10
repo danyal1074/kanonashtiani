@@ -158,6 +158,30 @@ export function examWithResults(e) {
       answer: Number(q.answer),
     };
   });
+  // تحلیل هر دانش‌آموز: وضعیت تک‌تک سؤال‌ها، تفکیک درسی و نقاط قوت/ضعف
+  for (const r of results) {
+    if (Number(e.descriptive) === 1) { r.statuses = []; r.by_subject = []; r.strength = null; r.weakness = null; continue; }
+    let ansArr = [];
+    try { ansArr = JSON.parse(r.answers || '[]'); } catch { ansArr = []; }
+    const statuses = questions.map((q, qi) => {
+      const given = ansArr[qi];
+      if (given === null || given === undefined) return 'blank';
+      return Number(given) === Number(q.answer) ? 'correct' : 'wrong';
+    });
+    const bySub = {};
+    questions.forEach((q, qi) => {
+      const sub = q.subject || e.subject || 'عمومی';
+      bySub[sub] = bySub[sub] || { correct: 0, total: 0 };
+      bySub[sub].total++;
+      if (statuses[qi] === 'correct') bySub[sub].correct++;
+    });
+    const subs = Object.entries(bySub).map(([name, v]) => ({ name, correct: v.correct, total: v.total, pct: v.total ? Math.round((v.correct / v.total) * 100) : 0 }));
+    subs.sort((a, b) => b.pct - a.pct);
+    r.statuses = statuses;
+    r.by_subject = subs;
+    r.strength = subs[0]?.name || null;
+    r.weakness = subs.length > 1 ? subs[subs.length - 1].name : null;
+  }
   const pdf_url = e.pdf_path ? (String(e.pdf_path).startsWith('/') ? e.pdf_path : `/uploads/${e.pdf_path}`) : null;
   const absences = all('SELECT student_id, created_at FROM exam_absences WHERE exam_id=?', e.id);
   // مقایسه با میانگین کانون (همان پایه، آزمون‌های آنلاین دیگر)

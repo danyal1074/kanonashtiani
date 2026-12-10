@@ -75,6 +75,12 @@ check('شروع آزمون', st1.status === 200, JSON.stringify(st1.data));
 check('قواعد به دانش‌آموز برمی‌گردد', st1.data?.negative_marking === true, JSON.stringify(st1.data && { neg: st1.data.negative_marking }));
 const sub1 = await call(S.ck, 'POST', `/api/student/exams/${negId}/submit`, { answers: [0, 2], order: [0, 1] });
 check('ارسال پاسخ', sub1.status === 200, JSON.stringify(sub1.data).slice(0, 80));
+const detNeg = await call(T.ck, 'GET', `/api/teacher/exams/${negId}`);
+const rrNeg = (detNeg.data?.results || [])[0] || {};
+check('تحلیل کارنامه: تفکیک درسی', Array.isArray(rrNeg.by_subject) && rrNeg.by_subject.length > 0, JSON.stringify(rrNeg.by_subject));
+check('تحلیل کارنامه: وضعیت تک‌تک سؤال‌ها', Array.isArray(rrNeg.statuses) && rrNeg.statuses.length === 2, JSON.stringify(rrNeg.statuses));
+check('تحلیل کارنامه: نقطهٔ قوت/ضعف', 'strength' in rrNeg && 'weakness' in rrNeg, JSON.stringify({ s: rrNeg.strength, w: rrNeg.weakness }));
+
 check('درصد با نمرهٔ منفی محاسبه شد', Number(sub1.data?.percent) < 100 && Number(sub1.data?.percent) > 0, JSON.stringify({ percent: sub1.data?.percent, correct: sub1.data?.correct }));
 
 // ۲) آزمون بدون نمرهٔ منفی برای مقایسه (همان پاسخ‌ها)

@@ -391,11 +391,19 @@ async function examDetail(el, { id }) {
       },
     });
   };
-  const reportCard = (r) => `<div style="border:1px solid #cbd5e1;border-radius:12px;padding:18px;margin-bottom:14px;break-inside:avoid">
+  const reportCard = (r) => {
+    const stColor = { correct: '#047857', wrong: '#b91c1c', blank: '#94a3b8' };
+    const stText = { correct: 'درست', wrong: 'غلط', blank: 'بی‌پاسخ' };
+    const rec = r.percent >= 85 ? 'عملکرد عالی؛ حفظ این روند با تمرین‌های چالشی پیشنهاد می‌شود.'
+      : r.percent >= 65 ? 'عملکرد خوب؛ با تمرکز روی سؤال‌های غلط می‌تواند به سطح عالی برسد.'
+        : r.percent >= 45 ? 'پایهٔ قابل قبول؛ تمرین هدفمند روی مباحث ضعیف لازم است.'
+          : 'نیاز به مرور دوبارهٔ مباحث و همراهی مشاور آموزشی دارد.';
+    const subs = r.by_subject || [];
+    return `<div style="border:1px solid #cbd5e1;border-radius:12px;padding:16px;margin-bottom:14px;break-inside:avoid">
     <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0b5f66;padding-bottom:8px;margin-bottom:10px">
-      <b style="font-size:16px">کارنامهٔ آزمون ${esc(e.title)}</b><span style="font-size:12px;color:#475569">${jdate(new Date().toISOString())}</span>
+      <b style="font-size:16px">کارنامه و تحلیل آزمون ${esc(e.title)}</b><span style="font-size:12px;color:#475569">${jdate(new Date().toISOString())}</span>
     </div>
-    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;font-size:13px">
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-size:13px">
       <div><b>دانش‌آموز:</b> ${esc(r.full_name)}</div>
       <div><b>کلاس:</b> ${esc(r.class_name || '—')}</div>
       <div><b>روش:</b> ${r.source === 'online' ? 'آنلاین' : 'اسکن'}</div>
@@ -406,8 +414,18 @@ async function examDetail(el, { id }) {
       <div><b>پاسخ غلط:</b> ${fa(r.wrong)}</div>
       <div><b>بی‌پاسخ:</b> ${fa(r.blank)}</div>
     </div>
-    <div style="margin-top:16px;font-size:11px;color:#64748b;display:flex;justify-content:space-between"><span>امضای معلم: ....................</span><span>امضای اولیا: ....................</span></div>
+    ${subs.length ? `<div style="margin-top:10px"><b style="font-size:12px">تحلیل درسی</b>
+      <table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:4px">
+        <thead><tr style="background:#f1f5f9"><th style="padding:4px;text-align:right">درس</th><th>درست</th><th>کل</th><th>درصد</th></tr></thead>
+        <tbody>${subs.map((s) => `<tr><td style="padding:4px;border-top:1px solid #e2e8f0;text-align:right">${esc(s.name)}</td><td style="text-align:center">${fa(s.correct)}</td><td style="text-align:center">${fa(s.total)}</td><td style="text-align:center"><b style="color:${s.pct >= 70 ? '#047857' : s.pct >= 40 ? '#b45309' : '#b91c1c'}">${pct(s.pct)}</b></td></tr>`).join('')}</tbody>
+      </table></div>` : ''}
+    ${(r.statuses || []).length ? `<div style="margin-top:10px"><b style="font-size:12px">وضعیت سؤال‌ها</b><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${r.statuses.map((st, i) => `<span style="display:inline-flex;width:26px;height:26px;align-items:center;justify-content:center;border-radius:6px;font-size:11px;color:#fff;background:${stColor[st]}" title="سؤال ${fa(i + 1)}: ${stText[st]}">${fa(i + 1)}</span>`).join('')}</div>
+      <div style="font-size:11px;color:#475569;margin-top:4px">راهنما: <span style="color:#047857">■ درست</span> · <span style="color:#b91c1c">■ غلط</span> · <span style="color:#94a3b8">■ بی‌پاسخ</span></div></div>` : ''}
+    ${(r.strength || r.weakness) ? `<div style="margin-top:8px;font-size:12px"><b>نقطهٔ قوت:</b> ${esc(r.strength || '—')}${r.weakness ? ` · <b>نیازمند تمرین:</b> ${esc(r.weakness)}` : ''}</div>` : ''}
+    <div style="margin-top:8px;font-size:12px;background:#f8fafc;border-radius:8px;padding:8px"><b>تحلیل و توصیه:</b> ${esc(rec)}${e.center_avg != null ? ` (میانگین کانون: ${pct(e.center_avg)})` : ''}</div>
+    <div style="margin-top:14px;font-size:11px;color:#64748b;display:flex;justify-content:space-between"><span>امضای معلم: ....................</span><span>امضای اولیا: ....................</span></div>
   </div>`;
+  };
   $('#printReports').onclick = () => {
     if (!e.results.length) return toast('هنوز نتیجه‌ای برای چاپ نیست', 'err');
     printOverlay(e.results.map(reportCard).join(''), `کارنامه‌های ${e.title}`);
