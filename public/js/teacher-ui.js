@@ -180,7 +180,7 @@ export async function classes(el) {
   classesCache = d.classes;
   const live = d.classes.filter((c) => d.today.some((s) => s.class_id === c.id));
   let tab = live.length ? 'live' : 'all';
-  setHead('کلاس‌های من', 'حضور و غیاب و تکلیف هر کلاس', `<a class="tp-round tp-primary tp-head-act" href="#/assignments?new=1" aria-label="تکلیف جدید">${li('plus', 24)}</a>`);
+  setHead('کلاس‌های من', 'حضور و غیاب و تکلیف هر کلاس', `<a class="tp-round tp-head-act" href="#/classes/split" aria-label="تقسیم دانش‌آموزان بین دو کلاس" title="تقسیم دانش‌آموزان">${li('users', 24)}</a><a class="tp-round tp-primary tp-head-act" href="#/assignments?new=1" aria-label="تکلیف جدید">${li('plus', 24)}</a>`);
   const ICONS = ['book', 'file-text', 'target', 'flask'];
   const draw = () => {
     const list = tab === 'live' ? live : d.classes;

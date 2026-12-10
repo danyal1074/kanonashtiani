@@ -272,6 +272,31 @@ export default function register(r) {
       FROM schedule sc JOIN classes c ON c.id=sc.class_id WHERE sc.teacher_id=? ORDER BY sc.weekday, sc.start`, ctx.user.id),
   }));
 
+  // ---------- تقسیم دانش‌آموزان بین دو کلاس هم‌پایه ----------
+  r.get('/api/teacher/classes/:id/students', T, (ctx) => {
+    const c = ownClass(ctx.user.id, Number(ctx.params.id));
+    const students = all(`SELECT u.id, u.full_name, s.avatar FROM students s JOIN users u ON u.id=s.user_id
+      WHERE s.class_id=? AND u.active=1 ORDER BY u.full_name`, c.id);
+    return { class_id: c.id, name: c.name, grade: c.grade, students };
+  });
+
+  r.post('/api/teacher/classes/:id/move-students', T, (ctx) => {
+    const from = ownClass(ctx.user.id, Number(ctx.params.id));
+    const toId = Number(ctx.body?.to_class_id);
+    if (!toId) fail(400, 'کلاس مقصد را انتخاب کنید');
+    const to = ownClass(ctx.user.id, toId);
+    if (to.id === from.id) fail(400, 'کلاس مبدأ و مقصد یکی است');
+    if (Number(to.grade) !== Number(from.grade)) fail(400, 'فقط بین کلاس‌های هم‌پایه می‌توان جابه‌جا کرد');
+    const ids = (Array.isArray(ctx.body?.student_ids) ? ctx.body.student_ids : []).map(Number).filter(Boolean);
+    if (!ids.length) fail(400, 'حداقل یک دانش‌آموز انتخاب کنید');
+    if (ids.length > 300) fail(400, 'تعداد انتخاب‌شده بیش از حد است');
+    const valid = new Set(all('SELECT user_id FROM students WHERE class_id=?', from.id).map((x) => x.user_id));
+    const move = ids.filter((id) => valid.has(id));
+    if (!move.length) fail(400, 'هیچ‌یک از انتخاب‌شده‌ها در این کلاس نیستند');
+    tx(() => { for (const id of move) run('UPDATE students SET class_id=? WHERE user_id=?', to.id, id); });
+    return { ok: true, moved: move.length, to: { id: to.id, name: to.name, grade: to.grade } };
+  });
+
   // ---------- حضور و غیاب ----------
   r.get('/api/teacher/attendance', T, (ctx) => {
     const c = ownClass(ctx.user.id, ctx.query.class_id);
