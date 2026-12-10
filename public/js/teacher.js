@@ -3,6 +3,7 @@ import { teacherTimetable } from './timetable.js';
 import { textbooksView, textbookView } from './textbooks.js';
 import { exerciseView, attemptView, quizView, papersView, paperView } from './textbook-exercises.js';
 import * as L from './legacy.js';
+import { examBuilderView } from './exam-builder.js';
 import { api, post, put, del, esc, fa, num, pct, $, $$, on, toast, busy, modal, confirmBox, setHead, avatar, progress, ring, empty, cdHtml, jdate, jtime, jshort,
   timeAgo, subjIcon, gradeName, dateField, readDate, tehranIso, fileToData, barChart, lineChart, WEEKDAYS, addDays, formData, state, en, icon, kpiCard, nameAvatar, JMONTHS, jparts } from './core.js';
 import { messagesView, announcementsView, accountView } from './common.js';
@@ -157,13 +158,12 @@ async function asgReport(el) {
 // ================= آزمون‌ها =================
 async function exams(el) {
   const classes = await myClasses();
-  setHead('آزمون‌ها', 'آزمون آنلاین با تصحیح خودکار یا آزمون کاغذی با اسکن پاسخ‌برگ', `<div class="row" style="gap:6px"><a class="btn sm" href="#/hoosh-studio" style="background:linear-gradient(135deg,#eef2ff,#e0e7ff);color:#3730a3;border:1px solid #c7d2fe">${icon('sparkles', { size: 15 })} استودیوی هوش کمپلکس</a><button class="btn sm" id="newExam">+ آزمون جدید</button></div>`);
+  setHead('آزمون‌ها', 'آزمون آنلاین با تصحیح خودکار یا آزمون کاغذی با اسکن پاسخ‌برگ', `<div class="row" style="gap:6px"><a class="btn sm" href="#/hoosh-studio" style="background:linear-gradient(135deg,#eef2ff,#e0e7ff);color:#3730a3;border:1px solid #c7d2fe">${icon('sparkles', { size: 15 })} استودیوی هوش کمپلکس</a><a class="btn sm" id="newExam" href="#/exams/new">+ آزمون جدید</a></div>`);
   const list = await api('/api/teacher/exams');
   el.innerHTML = `<div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>عنوان</th><th>نوع</th><th>پایه/کلاس</th><th>سؤال</th><th>شرکت‌کننده</th><th>میانگین</th><th>تاریخ</th></tr></thead><tbody>
     ${list.map((e) => `<tr class="click" data-href="#/exams/${e.id}"><td class="bold">${subjIcon(e.subject)} ${esc(e.title)}</td><td><span class="badge ${e.kind === 'online' ? 'blue' : 'orange'}">${e.kind === 'online' ? ' آنلاین' : ' کاغذی'}</span></td>
     <td>${gradeName(e.grade)}${e.class_name ? ` - ${esc(e.class_name)}` : ' (همه کلاس‌ها)'}</td><td>${fa(e.qcount)}</td><td>${fa(e.results)}</td><td>${e.avg == null ? '—' : pct(e.avg)}</td><td class="tiny">${jdate(e.created_at)}</td></tr>`).join('') || `<tr><td colspan="7">${empty('file-check', 'هنوز آزمونی نساخته‌اید')}</td></tr>`}</tbody></table></div></div>`;
   on(el, 'click', 'tr[data-href]', (e, tr) => { location.hash = tr.dataset.href; });
-  $('#newExam').onclick = () => examEditor(classes);
 }
 
 function examEditor(classes) {
@@ -765,6 +765,7 @@ export const routes = [
   { path: '/assignments', view: assignments },
   { path: '/assignments/report', view: asgReport },
   { path: '/exams', view: exams },
+  { path: '/exams/new', view: examBuilderView },
   { path: '/exams/:id', view: examDetail },
   { path: '/question-bank', view: questionBankView },
   { path: '/question-bank/:tab', view: questionBankView },
