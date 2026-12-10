@@ -9,7 +9,7 @@ const GROUPS = [
 ];
 const ICONS = { '/home': 'dashboard', '/classes': 'users', '/attendance': 'user-check', '/assignments': 'clipboard', '/exams': 'file-check', '/reports': 'chart', '/materials': 'book', '/textbooks': 'book', '/timetable': 'calendar', '/plans': 'timer', '/counselor': 'users', '/messages': 'message', '/more': 'grid', '/account': 'user' };
 const LABELS = { '/home': 'میز کار', '/plans': 'برنامه مطالعاتی', '/messages': 'پیام‌ها' };
-const navItem = (n) => `<a class="nav-item" href="#${n.path}" data-path="${n.path}"><span class="ni">${icon(ICONS[n.path] || n.icon, { size: 19 })}</span><span class="nl">${esc(LABELS[n.path] || n.label)}</span>${n.badge ? `<span class="cnt">${fa(n.badge)}</span>` : ''}</a>`;
+const navItem = (n) => `<a class="nav-item" href="#${n.path}" data-path="${n.path}" ${n.notifKey ? `data-notif="${n.notifKey}"` : ''} ><span class="ni">${icon(ICONS[n.path] || n.icon, { size: 19 })}</span><span class="nl">${esc(LABELS[n.path] || n.label)}</span>${n.badge ? `<span class="cnt">${fa(n.badge)}</span>` : ''}</a>`;
 
 export function teacherShellHtml(me, nav, bottom) {
   const byPath = new Map(nav.map((n) => [n.path, n]));

@@ -12,6 +12,7 @@ import { prepareTeacher } from './teacher-ui.js';
 import * as manager from './manager.js';
 import * as admin from './admin.js';
 import * as counselor from './counselor.js';
+import { withBadges as notifBadges, refresh as notifRefresh, markSeen as notifMarkSeen } from './notif.js';
 import { leaveMessages } from './messenger.js';
 
 const PANELS = { student, teacher, counselor, manager, admin };
@@ -36,14 +37,15 @@ function shell(me) {
   const isCounselor = me.user.role === 'counselor';
   const coLogo = logoHtml(c?.logo || '/img/logo-ashtiani.png');
   const locked = me.fee?.locked;
-  const navHtml = panel.nav(me).map((n) => {
+  const navItems = notifBadges(panel.nav(me), me.user.role);
+  const navHtml = navItems.map((n) => {
     const isLocked = locked && !n.open;
-    return `<a class="nav-item ${isLocked ? 'locked' : ''}" href="#${n.path}" data-path="${n.path}"><span class="ni">${icon(isLocked ? 'lock' : n.icon)}</span><span>${n.label}</span>${n.badge ? `<span class="cnt">${fa(n.badge)}</span>` : ''}</a>`;
+    return `<a class="nav-item ${isLocked ? 'locked' : ''}" href="#${n.path}" data-path="${n.path}" ${n.notifKey ? `data-notif="${n.notifKey}"` : ''}><span class="ni">${icon(isLocked ? 'lock' : n.icon)}</span><span>${n.label}</span>${n.badge ? `<span class="cnt">${fa(n.badge)}</span>` : ''}</a>`;
   }).join('');
   const bottom = (panel.bottomNav?.(me) || []).map((n) => `<a href="#${n.path}" data-path="${n.path}"><span class="bi">${me.user.role === 'student' ? student.navIcon(locked && !n.open ? 'more' : n.icon) : icon(locked && !n.open ? 'lock' : n.icon, { size: 22 })}</span>${n.label}${n.badge ? `<span class="cnt">${fa(n.badge)}</span>` : ''}</a>`).join('');
   const who = me.student ? avatar(me.student.avatar) : nameAvatar(me.user.full_name);
   const brandName = c ? esc(c.name) : 'مدیریت سامانه';
-  root.innerHTML = me.user.role === 'teacher' && lookModules.look === 'new' ? lookModules.ui.teacherShellHtml(me, panel.nav(me), panel.bottomNav?.(me) || []) : me.user.role === 'manager' && lookModules.look === 'new' ? lookModules.ui.managerShellHtml(me, panel.nav(me), panel.bottomNav?.(me) || []) : `
+  root.innerHTML = me.user.role === 'teacher' && lookModules.look === 'new' ? lookModules.ui.teacherShellHtml(me, navItems, panel.bottomNav?.(me) || []) : me.user.role === 'manager' && lookModules.look === 'new' ? lookModules.ui.managerShellHtml(me, navItems, panel.bottomNav?.(me) || []) : `
     ${me.impersonator ? `<div class="imp-bar" role="status">${icon('eye', { size: 18 })} در حال مشاهده پنل «${esc(me.user.full_name)}» (${ROLE_NAMES[me.user.role]}) به‌جای ${esc(me.impersonator.full_name)} <button class="btn sm ghost" id="stopImp">بازگشت به پنل ${ROLE_NAMES[me.impersonator.role] || 'مدیر'}</button></div>` : ''}
     <div class="mobile-head no-print"><button class="icon-btn" id="menuBtn" aria-label="باز کردن منو" aria-controls="sidebar" aria-expanded="false">${icon('menu', { size: 22 })}</button><div class="brand-logo">${me.user.role === 'student' ? student.studentLogo(c) : isCounselor ? coLogo : logoHtml(c?.logo)}</div>
       <div class="grow"><div class="t1 ellipsis">${brandName}</div><div class="t2">پلتفرم رشد نخبه</div></div>${who}</div>
@@ -92,6 +94,7 @@ function shell(me) {
   const goMe = () => { location.hash = me.user.role === 'student' ? '#/profile' : '#/account'; };
   $('#meChip').onclick = goMe;
   $('#meChip').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goMe(); } };
+  notifRefresh(me.user.role);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !$('.modal-back') && sb.classList.contains('open')) toggle(false);
   }, { signal });
@@ -168,6 +171,8 @@ async function render() {
   }
   if (me.fee?.locked && !found.r.open) { location.hash = '#/payment'; return; }
   markActive(path);
+  // باز کردن هر بخش، نشان‌های «محتوای تازه»ی همان بخش را دیده‌شده می‌کند
+  notifMarkSeen(me.user.role, path);
   if (me.user.role === 'student') student.prepareStudentPage(path);
   if (me.user.role === 'teacher') {
     if (lookModules.look === 'new') lookModules.ui.prepareTeacher(me, path);

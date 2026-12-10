@@ -27,7 +27,7 @@ const ICONS = {
   '/settings': 'sliders', '/account': 'user',
 };
 
-const item = (n) => `<a class="nav-item" href="#${n.path}" data-path="${n.path}"><span class="ni">${icon(ICONS[n.path] || n.icon, { size: 19 })}</span><span class="nl">${LABELS[n.path] || n.label}</span>${n.badge ? `<span class="cnt">${fa(n.badge)}</span>` : ''}</a>`;
+const item = (n) => `<a class="nav-item" href="#${n.path}" data-path="${n.path}" ${n.notifKey ? `data-notif="${n.notifKey}"` : ''} ><span class="ni">${icon(ICONS[n.path] || n.icon, { size: 19 })}</span><span class="nl">${LABELS[n.path] || n.label}</span>${n.badge ? `<span class="cnt">${fa(n.badge)}</span>` : ''}</a>`;
 
 export function managerShellHtml(me, nav, bottom) {
   const c = me.center;

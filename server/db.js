@@ -1189,6 +1189,17 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
       CREATE INDEX IF NOT EXISTS ix_exam_abs_student ON exam_absences(student_id);
     `);
   },
+  // نسخه ۳۸: زمان آخرین مشاهدهٔ هر بخش (برای نشان/بج منو)
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS notif_seen (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        key TEXT NOT NULL,
+        seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (user_id, key)
+      );
+    `);
+  },
 ];
 
 export function migrate(database = db) {

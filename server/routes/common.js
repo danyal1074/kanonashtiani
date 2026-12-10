@@ -8,6 +8,7 @@ import { all, get, run, tx, ROOT, DATA_DIR } from '../db.js';
 import { COOKIE, isHttps, serveFile, parseCookies } from '../http.js';
 import { fail, hashPasswordAsync, verifyPasswordAsync, needsRehash, signToken, readToken, ymd, jMonthOf, toEnDigits, clampStr, normalizeIranianMobile, normalizeNationalCode, randomCode, saveUpload } from '../util.js';
 import { feeStatus, announcementsFor, contactsOf, levelOf, totalPoints } from '../logic.js';
+import { notificationCounts, markNotifSeen, NOTIF_KEYS } from '../notifications.js';
 import { counselorCanSee, counselorScope } from '../counselor-access.js';
 import { canReadStudentReport } from '../record-access.js';
 
@@ -135,6 +136,15 @@ export default function register(r) {
     run('UPDATE users SET pass_hash=?, must_change_password=0 WHERE id=?', h, ctx.user.id); if (ctx.user) ctx.user.must_change_password = 0;
     setSession(ctx, { id: ctx.user.id, pass_hash: h });
     return { ok: true };
+  });
+
+  // ---------- نشان (بج) منو برای همهٔ موضوعات ----------
+  r.get('/api/notifications', { allowLocked: true }, (ctx) => notificationCounts(ctx.user));
+  r.post('/api/notifications/seen', { allowLocked: true }, (ctx) => {
+    const key = String(ctx.body?.key || '');
+    if (!NOTIF_KEYS.includes(key)) fail(400, 'کلید اعلان نامعتبر است');
+    const marked = markNotifSeen(ctx.user.id, key);
+    return { ok: marked, counts: notificationCounts(ctx.user) };
   });
 
   r.put('/api/me/avatar', { roles: ['student'] }, (ctx) => {
