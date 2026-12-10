@@ -1,4 +1,4 @@
-// تست بورد ماهانه واریزی‌ها: چرخش خودکار ماه، تفکیک بدهکار ماه قبل، سابقه پرداخت
+// تست بورد ماهانه واریزی‌ها: چرخش خودکار ماه، تیک واریزی چند ماه، سابقه پرداخت
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,7 +9,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'roshd-fees-'));
 const PORT = 4500 + Math.floor(Math.random() * 400);
 const env = { ...process.env, ROSHD_DATA_DIR: path.join(tmp, 'data'), ROSHD_UPLOAD_DIR: path.join(tmp, 'up'), PORT: String(PORT), ROSHD_USER_BURST: '2000', ROSHD_USER_RPS: '200', ROSHD_HOST: '127.0.0.1' };
-const seed = spawnSync(process.execPath, ['server/seed.js'], { cwd: ROOT, env, stdio: 'inherit' });
+const seed = spawnSync(process.execPath, ['server/seed.js'], { cwd: ROOT, env, stdio: 'ignore' });
 if (seed.status !== 0) { console.error('seed failed'); process.exit(1); }
 const app = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env, stdio: 'ignore' });
 const B = `http://127.0.0.1:${PORT}`;
@@ -26,45 +26,61 @@ const call = async (ck, method, p, body) => {
   return { status: r.status, data: await r.json().catch(() => null) };
 };
 
-const M = await login('manager', 'manager');
-check('ورود مدیر', Boolean(M));
-
-// دانش‌آموز ساختگی که از ماه قبل عضو است و هیچ پرداختی ندارد
 const { DatabaseSync } = await import('node:sqlite');
 const db = new DatabaseSync(path.join(env.ROSHD_DATA_DIR, 'roshd.db'));
 const centerId = db.prepare('SELECT id FROM centers ORDER BY id LIMIT 1').get().id;
 const cls = db.prepare('SELECT id, grade FROM classes WHERE center_id=? ORDER BY grade LIMIT 1').get(centerId);
-const insUser = db.prepare("INSERT INTO users (center_id, role, full_name, pass_hash, created_at) VALUES (?,?,?,?,?)")
-  .run(centerId, 'student', 'بدهکار آزمایشی ماه قبل', 'x', '2026-08-01 00:00:00');
-const uid = Number(insUser.lastInsertRowid);
+const uid = Number(db.prepare("INSERT INTO users (center_id, role, full_name, pass_hash) VALUES (?,?,?,?)").run(centerId, 'student', 'دانش‌آموز تست واریزی', 'x').lastInsertRowid);
 db.prepare('INSERT INTO students (user_id, grade, class_id) VALUES (?,?,?)').run(uid, cls.grade, cls.id);
 db.close();
 
+const M = await login('manager', 'manager');
+check('ورود مدیر', Boolean(M));
+
 const board = await call(M, 'GET', '/api/manager/fees/board');
 const b = board.data || {};
-check('بورد ماهانه پاسخ می‌دهد', board.status === 200 && Array.isArray(b.students) && b.students.length > 0, JSON.stringify(b).slice(0, 100));
-check('برچسب ماه جاری و ماه قبل دارد', Boolean(b.month?.curLabel) && Boolean(b.month?.prevLabel) && b.month.curLabel !== b.month.prevLabel, JSON.stringify(b.month));
-check('خلاصهٔ بورد کامل است', ['total', 'paid', 'pending', 'unpaid', 'prevUnpaid', 'prevUnpaidAmount'].every((k) => typeof b.summary?.[k] === 'number'), JSON.stringify(b.summary));
+check('بورد ماهانه پاسخ می‌دهد', board.status === 200 && Array.isArray(b.students) && b.students.length > 0);
+check('شش ماه شمسی برمی‌گردد', Array.isArray(b.months) && b.months.length === 6 && b.months.every((m) => m.label && m.start && m.end), JSON.stringify(b.months?.slice(0, 2)));
+check('خلاصهٔ ماه جاری کامل است', ['total', 'paid', 'pending', 'unpaid', 'collected'].every((k) => typeof b.summary?.[k] === 'number'), JSON.stringify(b.summary));
+check('دیگر خبری از «بدهی ماه قبل» نیست', b.students.every((s) => !('prev_unpaid' in s)) && b.summary.prevUnpaid === undefined);
 
-const debtor = (b.students || []).find((s) => s.id === uid);
-check('دانش‌آموز بدون واریزی ماه قبل به‌عنوان بدهکار علامت می‌خورد', Boolean(debtor) && Boolean(debtor.prev_unpaid), JSON.stringify(debtor || {}));
-check('مبلغ بدهی ماه قبل محاسبه می‌شود', Number(debtor?.prev_amount) > 0, JSON.stringify({ prev_amount: debtor?.prev_amount }));
-check('در خلاصه هم شمرده می‌شود', b.summary.prevUnpaid >= 1, JSON.stringify(b.summary));
+const me = (b.students || []).find((s) => s.id === uid);
+check('دانش‌آموز تست در بورد هست', Boolean(me));
+check('در ابتدا هیچ ماه تیک‌خورده ندارد', Array.isArray(me?.paid_months) && me.paid_months.length === 0, JSON.stringify(me?.paid_months));
 
-// تفکیک: ثبت پرداخت ماه جاری نباید بدهی ماه قبل را پاک کند
-await call(M, 'POST', '/api/manager/students/fee-paid', { ids: [uid], paid: true });
-const after = await call(M, 'GET', '/api/manager/fees/board');
-const t = (after.data?.students || []).find((s) => s.id === uid);
-check('پس از ثبت پرداخت ماه جاری، وضعیت «پرداخت‌شده» می‌شود', t?.st === 'paid', JSON.stringify(t || {}));
-check('بدهی ماه قبل همچنان جدا نمایش داده می‌شود', Boolean(t?.prev_unpaid), JSON.stringify({ prev: t?.prev_unpaid }));
+// تیک دو ماه با هم
+const twoMonths = [b.months[0].label, b.months[1].label];
+const tick2 = await call(M, 'POST', `/api/manager/students/${uid}/fee-months`, { months: twoMonths });
+check('تیک دو ماه با هم ثبت می‌شود', tick2.status === 200 && tick2.data?.added === 2, JSON.stringify(tick2.data));
+let b2 = (await call(M, 'GET', '/api/manager/fees/board')).data;
+let row = (b2.students || []).find((s) => s.id === uid);
+check('هر دو ماه در بورد تیک‌خورده دیده می‌شوند', twoMonths.every((l) => row.paid_months.includes(l)), JSON.stringify(row.paid_months));
+check('وضعیت ماه جاری «پرداخت‌شده» می‌شود', row.st === 'paid', row.st);
 
+// سابقه باید دو پرداخت داشته باشد
 const hist = await call(M, 'GET', `/api/manager/students/${uid}/fee-history`);
-check('سابقه پرداخت‌ها خوانده می‌شود', hist.status === 200 && Array.isArray(hist.data?.history) && hist.data.history.length > 0, String(hist.data?.history?.length));
-check('سابقه شامل مبلغ و دوره است', (hist.data.history || []).every((p) => p.amount != null), JSON.stringify((hist.data.history || [])[0] || {}));
+const periods = (hist.data?.history || []).map((p) => p.period);
+check('سابقه هر دو ماه را دارد', twoMonths.every((l) => periods.includes(l)), JSON.stringify(periods));
 
-// چرخش ماه: برچسب باید از تاریخ امروز ساخته شود (بدون کش)
-const today = new Date().toISOString().slice(0, 10);
-check('برچسب ماه از تاریخ امروز محاسبه شده (بدون کش)', String(b.month?.curLabel || '').length > 2 && today.length === 10);
+// تیک تکراری، پرداخت جدید نمی‌سازد
+const tickAgain = await call(M, 'POST', `/api/manager/students/${uid}/fee-months`, { months: twoMonths });
+check('تیک تکراری پرداخت اضافه نمی‌سازد', tickAgain.data?.added === 0, JSON.stringify(tickAgain.data));
+
+// برداشتن یک تیک
+const oneMonth = [b.months[1].label];
+const untick = await call(M, 'POST', `/api/manager/students/${uid}/fee-months`, { months: oneMonth });
+check('برداشتن تیک ثبت می‌شود', untick.status === 200 && untick.data?.removed === 1, JSON.stringify(untick.data));
+b2 = (await call(M, 'GET', '/api/manager/fees/board')).data;
+row = (b2.students || []).find((s) => s.id === uid);
+check('فقط ماه باقی‌مانده تیک دارد', row.paid_months.length === 1 && row.paid_months[0] === oneMonth[0], JSON.stringify(row.paid_months));
+
+// ماه نامعتبر نادیده گرفته می‌شود
+const bad = await call(M, 'POST', `/api/manager/students/${uid}/fee-months`, { months: ['ماه جعلی ۱'] });
+check('ماه نامعتبر پذیرفته نمی‌شود', bad.status === 200 && (bad.data?.added || 0) === 0, JSON.stringify(bad.data));
+
+// دانش‌آموز غیرمجاز
+const badStudent = await call(M, 'POST', '/api/manager/students/999999/fee-months', { months: [b.months[0].label] });
+check('دانش‌آموز ناموجود ۴۰۴ می‌دهد', badStudent.status === 404, String(badStudent.status));
 
 console.log(`\nنتیجه تست بورد واریزی‌ها: ${pass} موفق، ${fail} ناموفق`);
 app.kill();

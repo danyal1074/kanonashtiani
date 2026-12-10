@@ -58,17 +58,6 @@ export function notificationCounts(u) {
   if (u.role === 'manager' || u.role === 'admin') {
     out.receipts = num(get(`SELECT COUNT(*) n FROM payments p JOIN users us ON us.id=p.student_id
       WHERE us.center_id=? AND p.status='pending'`, u.center_id));
-    // بدهکاران ماه قبل (همان مبنای بورد واریزی‌ها)
-    try {
-      const ctx = jalaliMonthContext();
-      out.fees = num(get(`SELECT COUNT(*) n FROM users u JOIN students s ON s.user_id=u.id
-        WHERE u.center_id=? AND u.active=1 AND u.role='student' AND date(u.created_at) < ?
-        AND COALESCE((SELECT amount FROM fee_settings fs WHERE fs.center_id=u.center_id AND fs.grade=s.grade), 0) > 0
-        AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.student_id=u.id AND p.status='approved' AND p.invoice_id IS NULL
-          AND ((p.period IS NOT NULL AND (p.period LIKE ? OR p.period LIKE '%کل سال%'))
-            OR (p.period IS NULL AND date(p.created_at) >= ? AND date(p.created_at) < ?)))`,
-      u.center_id, ctx.curStart, `%${ctx.prevName}%`, ctx.prevStart, ctx.curStart));
-    } catch { out.fees = 0; }
   }
 
   return out;

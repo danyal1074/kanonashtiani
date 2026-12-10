@@ -26,7 +26,6 @@ export const NOTIF_BY_PATH = {
   manager: {
     '/messages': 'messages',
     '/announcements': 'announcements',
-    '/students': 'fees',
     '/fees': 'receipts',
   },
   admin: {},

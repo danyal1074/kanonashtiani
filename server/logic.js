@@ -123,6 +123,20 @@ export function jalaliMonthContext(todayStr = ymd()) {
   };
 }
 
+// فهرست N ماه شمسی اخیر با بازهٔ میلادی — برای تیک زدن واریزی چند ماه
+export function recentJalaliMonths(count = 6, todayStr = ymd()) {
+  const iso = (a) => `${a[0]}-${String(a[1]).padStart(2, '0')}-${String(a[2]).padStart(2, '0')}`;
+  const [cy, cm] = jMonthOf(todayStr);
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    let y = cy, m = cm - i;
+    while (m < 1) { m += 12; y -= 1; }
+    const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
+    out.push({ y, m, label: `${JMONTHS[m - 1]} ${y}`, start: iso(j2g(y, m, 1)), end: iso(j2g(ny, nm, 1)) });
+  }
+  return out;
+}
+
 export function isPaymentForPeriod(p, monthName, monthStart, nextMonthStart = null) {
   if (p.period && String(p.period).trim()) {
     const per = String(p.period);

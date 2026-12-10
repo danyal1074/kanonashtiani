@@ -4,7 +4,7 @@ import path from 'node:path';
 import { parseBarpaPdfFile } from '../../scripts/barpa-parser.mjs';
 import { all, get, run, tx, ROOT, UPLOAD_DIR } from '../db.js';
 import { fail, ymd, addDays, clampStr, hashPassword, isValidNationalCode, normalizeNationalCode, normalizeIranianMobile, parseBirthDate, toEnDigits, j2g, jMonthOf, JMONTHS, saveUpload } from '../util.js';
-import { feeStatus, announcementAudience, saveExamResult, recalcInvoice, markFeePaid, unmarkFeePaid, backfillZeroPayments, periodLabel, jalaliMonthContext, markSeminarAttendance } from '../logic.js';
+import { feeStatus, announcementAudience, saveExamResult, recalcInvoice, markFeePaid, unmarkFeePaid, backfillZeroPayments, periodLabel, jalaliMonthContext, markSeminarAttendance, recentJalaliMonths } from '../logic.js';
 export { recalcInvoice };
 import { importStudents } from '../importer.js';
 import { syncStudentsLater, removeStudentsLater, classroomEnabled, pendingRemovals, fullSync, ClassroomError } from '../classroom.js';
@@ -65,12 +65,8 @@ function paymentStateSql() {
 }
 
 function prevUnpaidSql() {
-  const { prevName, prevStart, curStart } = jalaliMonthContext();
-  const matchPrev = `((p.period IS NOT NULL AND (p.period LIKE '%${prevName}%' OR p.period LIKE '%کل سال%')) OR (p.period IS NULL AND date(p.created_at) >= '${prevStart}' AND date(p.created_at) < '${curStart}'))`;
-  return `CASE WHEN date(u.created_at) < '${curStart}'
-    AND COALESCE((SELECT amount FROM fee_settings fs WHERE fs.center_id=u.center_id AND fs.grade=s.grade), 0) > 0
-    AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.student_id=u.id AND p.status='approved' AND p.invoice_id IS NULL AND ${matchPrev})
-    THEN 1 ELSE 0 END`;
+  // نمایش «بدهی ماه قبل» عمداً غیرفعال شده است (درخواست مدیر)
+  return '0';
 }
 
 export default function register(r) {
@@ -913,34 +909,88 @@ export default function register(r) {
     const c = ownClass(ctx, ctx.params.id);
     return all(`SELECT u.id, u.full_name, s.avatar, ${paymentStateSql()} st FROM students s JOIN users u ON u.id=s.user_id WHERE s.class_id=? AND u.active=1 ORDER BY st DESC, u.full_name`, c.id);
   });
-  // بورد ماهانهٔ واریزی‌ها: ماه جاری از تاریخ امروز محاسبه می‌شود (با شروع هر ماه شمسی خودکار جلو می‌رود)
+  // بورد ماهانهٔ واریزی‌ها: ماه جاری از تاریخ امروز و تیک واریزی شش ماه اخیر
   r.get('/api/manager/fees/board', M, (ctx) => {
-    const ctxMonth = jalaliMonthContext();
+    const months = recentJalaliMonths(6);
+    const curLabel = months[0].label;
     const feeByGrade = Object.fromEntries(all('SELECT grade, amount FROM fee_settings WHERE center_id=?', ctx.user.center_id).map((f) => [f.grade, Number(f.amount) || 0]));
     const rows = all(`SELECT u.id, u.full_name, s.grade, s.avatar, c.name class_name,
-        ${paymentStateSql()} st, ${prevUnpaidSql()} prev_unpaid,
+        ${paymentStateSql()} st,
         (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.student_id=u.id AND p.status='approved' AND p.invoice_id IS NULL) paid_total,
         (SELECT COUNT(*) FROM payments p WHERE p.student_id=u.id AND p.status='approved' AND p.invoice_id IS NULL) payments_count,
         (SELECT MAX(p.created_at) FROM payments p WHERE p.student_id=u.id AND p.status='approved' AND p.invoice_id IS NULL) last_paid_at
       FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id
       WHERE u.center_id=? AND u.active=1 AND u.role='student'
-      ORDER BY prev_unpaid DESC, CASE ${paymentStateSql()} WHEN 'unpaid' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END, u.full_name`, ctx.user.center_id);
+      ORDER BY CASE ${paymentStateSql()} WHEN 'unpaid' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END, u.full_name`, ctx.user.center_id);
+
+    // ماه هر پرداخت تأییدشده (دستی یا رسید تأییدشده)
+    const pays = all(`SELECT p.student_id, p.period, p.created_at, p.amount FROM payments p JOIN users u ON u.id=p.student_id
+      WHERE u.center_id=? AND p.status='approved' AND p.invoice_id IS NULL AND p.reversed_at IS NULL`, ctx.user.center_id);
+    const labels = new Set(months.map((m) => m.label));
+    const monthOf = (p) => {
+      if (p.period && labels.has(String(p.period))) return String(p.period);
+      if (p.period && String(p.period).includes('کل سال')) return null;
+      const d = String(p.created_at || '').slice(0, 10);
+      if (!d) return null;
+      const [y, m] = jMonthOf(d);
+      return `${JMONTHS[m - 1]} ${y}`;
+    };
+    const paidMap = new Map();
+    let collected = 0;
+    for (const p of pays) {
+      const label = monthOf(p);
+      if (!label) continue;
+      if (!paidMap.has(p.student_id)) paidMap.set(p.student_id, new Set());
+      paidMap.get(p.student_id).add(label);
+      if (label === curLabel) collected += Number(p.amount) || 0;
+    }
     const students = rows.map((r) => {
       const fee = feeByGrade[r.grade] || 0;
-      return { ...r, fee_amount: fee, prev_amount: r.prev_unpaid ? fee : 0 };
+      const paid = paidMap.get(r.id) || new Set();
+      return { ...r, fee_amount: fee, paid_months: months.filter((m) => paid.has(m.label)).map((m) => m.label) };
     });
     const summary = {
       total: students.length,
       paid: students.filter((s) => s.st === 'paid').length,
       pending: students.filter((s) => s.st === 'pending').length,
       unpaid: students.filter((s) => s.st === 'unpaid').length,
-      prevUnpaid: students.filter((s) => s.prev_unpaid).length,
-      prevUnpaidAmount: students.reduce((a, s) => a + (s.prev_amount || 0), 0),
+      collected,
     };
-    return {
-      month: { curLabel: ctxMonth.curLabel, prevLabel: ctxMonth.prevLabel, curName: ctxMonth.curName, prevName: ctxMonth.prevName, y: ctxMonth.y, m: ctxMonth.m },
-      students, summary,
-    };
+    return { months, students, summary, month: { curLabel, curName: months[0].label.split(' ')[0] } };
+  });
+  // تیک زدن/برداشتن واریزی برای هر ماه (چند ماه با هم)
+  r.post('/api/manager/students/:id/fee-months', M, (ctx) => {
+    const sid = Number(ctx.params.id);
+    const student = get("SELECT s.grade, u.full_name FROM users u JOIN students s ON s.user_id=u.id WHERE u.id=? AND u.center_id=? AND u.role='student'", sid, ctx.user.center_id);
+    if (!student) fail(404, 'دانش‌آموز یافت نشد');
+    const months = recentJalaliMonths(6);
+    const allowed = new Set(months.map((m) => m.label));
+    const target = new Set((Array.isArray(ctx.body?.months) ? ctx.body.months : []).map(String).filter((l) => allowed.has(l)));
+    const fee = get('SELECT amount FROM fee_settings WHERE center_id=? AND grade=?', ctx.user.center_id, student.grade) || { amount: 0 };
+    const cen = get('SELECT system_fee, system_fee_enabled FROM centers WHERE id=?', ctx.user.center_id);
+    const total = (Number(fee.amount) || 0) + (cen?.system_fee_enabled ? (Number(cen.system_fee) || 0) : 0);
+    let added = 0, removed = 0;
+    tx(() => {
+      const pays = all("SELECT id, period, created_at, amount FROM payments WHERE student_id=? AND invoice_id IS NULL AND status='approved' AND reversed_at IS NULL AND manual=1", sid);
+      const have = new Set();
+      for (const p of pays) {
+        const label = p.period && allowed.has(String(p.period)) ? String(p.period) : null;
+        if (label && target.has(label)) { have.add(label); continue; }
+        if (label && !target.has(label)) {
+          run("UPDATE payments SET status='reversed', reversed_at=datetime('now'), reversed_by=?, reverse_reason=? WHERE id=?", ctx.user.id, 'حذف تیک واریزی توسط مدیر', p.id);
+          if (Number(p.amount) > 0) run('INSERT INTO transactions (center_id, type, amount, title, category, date, ref) VALUES (?,?,?,?,?,?,?)', ctx.user.center_id, 'expense', p.amount, `سند اصلاحی حذف تیک واریزی - ${student.full_name}`, 'اصلاحیه', ymd(), `reversal:${p.id}`);
+          removed++;
+        }
+      }
+      for (const label of target) {
+        if (have.has(label)) continue;
+        const info = run("INSERT INTO payments (student_id, amount, status, period, manual, reviewed_at) VALUES (?,?,'approved',?,1,datetime('now'))", sid, total, label);
+        const pid = Number(info.lastInsertRowid);
+        if (total > 0) run('INSERT INTO transactions (center_id, type, amount, title, category, date, ref) VALUES (?,?,?,?,?,?,?)', ctx.user.center_id, 'income', total, `حق عضویت ${label} - ${student.full_name}`, 'حق عضویت', ymd(), `pay:${pid}`);
+        added++;
+      }
+    });
+    return { ok: true, added, removed, months: [...target] };
   });
   // سابقهٔ کامل پرداخت‌های یک دانش‌آموز
   r.get('/api/manager/students/:id/fee-history', M, (ctx) => {
