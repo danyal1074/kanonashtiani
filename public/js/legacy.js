@@ -1246,7 +1246,19 @@ export async function mgrBarpa(el) {
 }
 
 // ================= استودیوی جامع طرح آزمون هوش و استعداد تحلیلی =================
-if (!window._examBasket) window._examBasket = [];
+// سبد آزمون باید بعد از بارگذاری مجدد صفحه هم باقی بماند (قبلاً با رفرش صفر می‌شد)
+const HOOSH_BASKET_KEY = 'roshd.hoosh.basket.v1';
+function readHooshBasket() {
+  try {
+    const raw = localStorage.getItem(HOOSH_BASKET_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter((x) => x && x.bookId && Number(x.pageNum) > 0) : [];
+  } catch { return []; }
+}
+function saveHooshBasket() {
+  try { localStorage.setItem(HOOSH_BASKET_KEY, JSON.stringify(window._examBasket || [])); } catch { /* حافظه مرورگر در دسترس نیست */ }
+}
+if (!window._examBasket) window._examBasket = readHooshBasket();
 
 export async function hooshStudio(el) {
   setHead('استودیوی طرح آزمون هوش و استعداد تحلیلی', 'طراحی دفترچه آزمون چاپی A4 و صدور پاسخ‌برگ ۴ گزینه‌ای');
@@ -1266,6 +1278,7 @@ export async function hooshStudio(el) {
     grade: activeBook?.grade || 'ششم',
     duration: 45,
     hasNegativeScore: true,
+    answerSheetCount: 60,
     teacher: 'استاد کانون نخبه‌پروری',
     date: jdate(new Date())
   };
@@ -1446,6 +1459,10 @@ export async function hooshStudio(el) {
                   <label class="tiny muted">مدت پاسخگویی (دقیقه)</label>
                   <input class="input" id="cfgDuration" type="number" value="${examConfig.duration}" style="font-size:12px">
                 </div>
+                <div class="field">
+                  <label class="tiny muted">تعداد سؤال پاسخ‌برگ</label>
+                  <input class="input" id="cfgAnswerCount" type="number" min="10" max="200" step="5" value="${Number(examConfig.answerSheetCount) || 60}" style="font-size:12px">
+                </div>
               </div>
 
               <div class="row between" style="flex-wrap:wrap;gap:8px;padding-top:12px;border-top:1px solid var(--border)">
@@ -1511,7 +1528,18 @@ export async function hooshStudio(el) {
     if (searchInput) {
       searchInput.oninput = () => {
         searchWord = searchInput.value.trim();
+        // بازسازی کامل نما نباید تمرکز، مکان‌نما و موقعیت اسکرول فهرست را از بین ببرد
+        const caret = searchInput.selectionStart ?? searchInput.value.length;
+        const listScroll = $('#topicsContainer', el)?.scrollTop || 0;
         renderStudio();
+        const nextInput = $('#topicSearchInput', el);
+        if (nextInput) {
+          nextInput.focus({ preventScroll: true });
+          const pos = Math.min(caret, nextInput.value.length);
+          try { nextInput.setSelectionRange(pos, pos); } catch { /* برخی مرورگرها اجازه نمی‌دهند */ }
+        }
+        const nextList = $('#topicsContainer', el);
+        if (nextList) nextList.scrollTop = listScroll;
       };
     }
 
@@ -1559,6 +1587,7 @@ export async function hooshStudio(el) {
             imageUrl: imgUrl
           });
         }
+        saveHooshBasket();
         renderStudio();
       };
     });
@@ -1583,6 +1612,7 @@ export async function hooshStudio(el) {
           }
         }
         toast(`همه برگه‌های مبحث «${activeTopic.title}» به سبد اضافه شد`, 'ok');
+        saveHooshBasket();
         renderStudio();
       };
     }
@@ -1592,6 +1622,7 @@ export async function hooshStudio(el) {
       btn.onclick = () => {
         const idx = Number(btn.dataset.removeBasket);
         window._examBasket.splice(idx, 1);
+        saveHooshBasket();
         renderStudio();
       };
     });
@@ -1601,6 +1632,7 @@ export async function hooshStudio(el) {
     if (clearBtn) {
       clearBtn.onclick = () => {
         window._examBasket = [];
+        saveHooshBasket();
         renderStudio();
       };
     }
@@ -1626,6 +1658,12 @@ export async function hooshStudio(el) {
     if (gInput) gInput.onchange = () => { examConfig.grade = gInput.value.trim(); };
     const dInput = $('#cfgDuration', el);
     if (dInput) dInput.onchange = () => { examConfig.duration = Number(dInput.value) || 45; };
+    const acInput = $('#cfgAnswerCount', el);
+    if (acInput) acInput.onchange = () => {
+      const v = Math.floor(Number(acInput.value));
+      examConfig.answerSheetCount = v >= 10 && v <= 200 ? v : 60;
+      acInput.value = examConfig.answerSheetCount;
+    };
     const nInput = $('#cfgNegative', el);
     if (nInput) nInput.onchange = () => { examConfig.hasNegativeScore = nInput.checked; };
 
@@ -1820,6 +1858,9 @@ export async function hooshStudio(el) {
     if (mode === 'exam' && !basket.length) {
       return toast('لطفاً حداقل یک برگه به سبد آزمون اضافه کنید', 'error');
     }
+    // تعداد شماره‌های پاسخ‌برگ از تنظیم آزمون می‌آید (پیش‌فرض ۶۰) نه عدد ثابت
+    const sheetTotal = Math.max(10, Math.min(200, Math.floor(Number(examConfig.answerSheetCount)) || 60));
+    const sheetPerCol = Math.ceil(sheetTotal / 4);
 
     const printHtml = mode === 'exam' ? `
       <div class="hoosh-print-wrap" style="background:#fff;color:#0f172a;direction:rtl">
@@ -1877,7 +1918,7 @@ export async function hooshStudio(el) {
         <div style="text-align:center;font-size:13px;margin-bottom:4px">بسم الله الرحمن الرحیم</div>
         <div style="border-bottom:2px solid #1e40af;padding-bottom:10px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center">
           <div>
-            <div style="font-size:18px;font-weight:900;color:#0f172a">پاسخ‌برگ اختصاصی ۴ گزینه‌ای آزمون</div>
+            <div style="font-size:18px;font-weight:900;color:#0f172a">پاسخ‌برگ اختصاصی ۴ گزینه‌ای آزمون (${num(sheetTotal)} سؤال)</div>
             <div style="font-size:11px;color:#475569;margin-top:2px">کانون نخبه‌پروری دانشمند شهید دکتر سعید کاظمی آشتیانی تربت حیدریه</div>
             <div style="font-size:12px;color:#1e40af;font-weight:700;margin-top:4px">${esc(examConfig.title)} - ${esc(examConfig.grade)}</div>
           </div>
@@ -1899,8 +1940,9 @@ export async function hooshStudio(el) {
                 <span>سؤال</span>
                 <span style="display:flex;gap:6px"><span>۱</span><span>۲</span><span>۳</span><span>۴</span></span>
               </div>
-              ${Array.from({ length: 15 }).map((_, row) => {
-                const qNum = col * 15 + row + 1;
+              ${Array.from({ length: sheetPerCol }).map((_, row) => {
+                const qNum = col * sheetPerCol + row + 1;
+                if (qNum > sheetTotal) return '';
                 return `
                   <div style="display:flex;justify-content:space-between;align-items:center;padding:1px 0">
                     <span style="font-weight:700;color:#64748b;width:20px">${num(qNum)}</span>

@@ -3,7 +3,7 @@
 import { put } from './core.js';
 
 export const lookModules = { look: null, role: null, ui: null };
-const CSS = { new: '/css/admin.css', classic: '/css/manager-classic.css' };
+const CSS = { new: '/css/admin.css?v=20261210a', classic: '/css/manager-classic.css?v=20261210a' };
 
 function loadCss(href) {
   return new Promise((resolve) => {
