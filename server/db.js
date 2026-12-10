@@ -1219,6 +1219,12 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
       CREATE INDEX IF NOT EXISTS ix_exam_events ON exam_events(exam_id, student_id);
     `);
   },
+  // نسخه ۴۰: لینک اختصاصی آزمون (برای پوستر اطلاع‌رسانی و اشتراک‌گذاری)
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(exams)').all().map((c) => c.name);
+    if (!cols.includes('share_token')) database.exec('ALTER TABLE exams ADD COLUMN share_token TEXT');
+    database.exec('CREATE UNIQUE INDEX IF NOT EXISTS ux_exams_share ON exams(share_token) WHERE share_token IS NOT NULL');
+  },
 ];
 
 export function migrate(database = db) {

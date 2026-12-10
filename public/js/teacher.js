@@ -287,7 +287,7 @@ async function examDetail(el, { id }) {
   const e = await api(`/api/teacher/exams/${id}`);
   const done = new Set(e.results.map((r) => r.student_id));
   setHead(`${esc(e.title)}`, `${e.pdf_url ? 'آزمون PDF آنلاین' : (e.kind === 'online' ? 'آزمون آنلاین' : 'آزمون کاغذی')} • پایه ${gradeName(e.grade)} • ${fa(e.questions.length)} سؤال`,
-    `<a class="btn ghost sm" href="#/exams">→ آزمون‌ها</a> ${e.pdf_url ? `<a class="btn ghost sm" href="${esc(e.pdf_url)}" target="_blank">${icon('file-text', { size: 16 })} فایل PDF</a>` : ''} <button class="btn ghost sm" id="posterBtn">${icon('award', { size: 16 })} پوستر نفرات برتر</button> <button class="btn ghost sm" id="printSheet">${icon('printer', { size: 16 })} پاسخ‌برگ</button> <button class="btn sm green" id="scan">${icon('camera', { size: 16 })} اسکن پاسخ‌برگ</button> <button class="btn ghost sm" id="delExam" aria-label="حذف آزمون">${icon('trash', { size: 16 })}</button>`);
+    `<a class="btn ghost sm" href="#/exams">→ آزمون‌ها</a> ${e.pdf_url ? `<a class="btn ghost sm" href="${esc(e.pdf_url)}" target="_blank">${icon('file-text', { size: 16 })} فایل PDF</a>` : ''} <button class="btn ghost sm" id="posterBtn">${icon('award', { size: 16 })} پوستر نفرات برتر</button> <button class="btn ghost sm" id="printSheet">${icon('printer', { size: 16 })} پاسخ‌برگ</button> <button class="btn sm green" id="scan">${icon('camera', { size: 16 })} اسکن پاسخ‌برگ</button> <button class="btn ghost sm" id="shareBtn">${icon('send', { size: 16 })} لینک و پوستر</button> <button class="btn ghost sm" id="delExam" aria-label="حذف آزمون">${icon('trash', { size: 16 })}</button>`);
   const dist = [0, 0, 0, 0, 0];
   e.results.forEach((r) => { dist[Math.min(4, Math.floor(r.percent / 20))]++; });
   const absentSet = new Set((e.absences || []).map((a) => a.student_id));
@@ -338,6 +338,57 @@ async function examDetail(el, { id }) {
     });
     const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = `top-performers-${id}.png`; a.click();
     toast('پوستر نفرات برتر آماده و دانلود شد', 'ok');
+  };
+  // لینک اختصاصی و پوستر اطلاع‌رسانی آزمون
+  $('#shareBtn').onclick = async () => {
+    await post(`/api/teacher/exams/${id}/share`);
+    const url = `${location.origin}/#/exams/${id}`;
+    const W = 1080, H = 1350;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, '#0b5f66'); grad.addColorStop(1, '#123f7a');
+    g.fillStyle = grad; g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(255,255,255,0.97)';
+    g.beginPath();
+    if (g.roundRect) g.roundRect(60, 60, W - 120, H - 120, 32); else g.rect(60, 60, W - 120, H - 120);
+    g.fill();
+    g.textAlign = 'center';
+    g.fillStyle = '#0b5f66'; g.font = 'bold 44px Vazirmatn, sans-serif';
+    g.fillText('آزمون آنلاین', W / 2, 180);
+    g.fillStyle = '#0f172a'; g.font = 'bold 40px Vazirmatn, sans-serif';
+    g.fillText(String(e.title || '').slice(0, 40), W / 2, 270);
+    g.fillStyle = '#475569'; g.font = '30px Vazirmatn, sans-serif';
+    g.fillText(`${gradeName(e.grade)} · ${e.subject || ''}`, W / 2, 340);
+    g.fillStyle = '#0f172a'; g.font = 'bold 34px Vazirmatn, sans-serif';
+    g.fillText(`مدت: ${fa(e.duration_min)} دقیقه`, W / 2, 430);
+    if (e.starts_at) g.fillText(`شروع: ${new Date(e.starts_at).toLocaleString('fa-IR')}`, W / 2, 490);
+    if (e.deadline) g.fillText(`مهلت: ${new Date(e.deadline).toLocaleString('fa-IR')}`, W / 2, 550);
+    g.strokeStyle = '#cbd5e1'; g.setLineDash([10, 8]); g.beginPath(); g.moveTo(120, 620); g.lineTo(W - 120, 620); g.stroke(); g.setLineDash([]);
+    g.fillStyle = '#1e293b'; g.font = 'bold 30px Vazirmatn, sans-serif';
+    g.fillText('از لینک زیر وارد پنل شوید و آزمون را بزنید:', W / 2, 690);
+    g.fillStyle = '#0b5f66'; g.font = 'bold 30px monospace';
+    g.fillText(url.replace(/^https?:\/\//, '').slice(0, 48), W / 2, 750);
+    g.fillStyle = '#94a3b8'; g.font = '24px Vazirmatn, sans-serif';
+    g.fillText('پلتفرم رشد نخبه', W / 2, H - 140);
+    const dataUrl = c.toDataURL('image/png');
+    modal({
+      title: 'لینک اختصاصی و پوستر آزمون', wide: true,
+      body: `<div class="stack" style="gap:10px">
+        <div class="field"><label>لینک آزمون</label><div class="row" style="gap:6px"><input class="input ltr grow" id="shareUrl" readonly value="${esc(url)}"><button class="btn sm soft" type="button" id="copyShare">کپی</button></div></div>
+        <div class="tiny muted">لینک عمومی است، اما برای شرکت دانش‌آموز باید با حساب خودش وارد شود.</div>
+        <img src="${dataUrl}" alt="پوستر آزمون" style="max-width:100%;border-radius:12px;border:1px solid var(--line)">
+      </div>`,
+      actions: [
+        { label: 'دانلود پوستر', primary: true, onClick: () => { const a = document.createElement('a'); a.href = dataUrl; a.download = `exam-${id}-poster.png`; a.click(); return false; } },
+        { label: 'بستن', cls: 'ghost', value: true },
+      ],
+      onOpen: (m) => {
+        $('#copyShare', m).onclick = async () => {
+          try { await navigator.clipboard.writeText(url); toast('لینک کپی شد', 'ok'); } catch { toast('کپی نشد؛ متن را دستی بردارید', 'err'); }
+        };
+      },
+    });
   };
   $('#delExam').onclick = async () => { if (await confirmBox('آزمون و همه نتایج آن حذف شود؟', 'حذف')) { await del(`/api/teacher/exams/${id}`); toast('حذف شد', 'ok'); location.hash = '#/exams'; } };
   on(el, 'click', '[data-absent]', async (ev, b) => {

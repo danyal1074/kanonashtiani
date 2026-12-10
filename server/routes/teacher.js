@@ -442,6 +442,17 @@ export default function register(r) {
     return e;
   };
   r.get('/api/teacher/exams/:id', T, (ctx) => examWithResults(ownExam(ctx)));
+  // لینک اختصاصی آزمون (برای پوستر اطلاع‌رسانی)
+  r.post('/api/teacher/exams/:id/share', T, (ctx) => {
+    const e = ownExam(ctx);
+    let token = e.share_token;
+    if (!token) {
+      token = crypto.randomBytes(9).toString('base64url');
+      run('UPDATE exams SET share_token=? WHERE id=?', token, e.id);
+    }
+    return { ok: true, token };
+  });
+
   r.del('/api/teacher/exams/:id', T, (ctx) => {
     const e = ownExam(ctx);
     tx(() => {
