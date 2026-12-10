@@ -178,7 +178,7 @@ try {
   const buildPage = await apiCall(s4Ck, 'POST', '/api/qb/exams/build', {
     book_id: 'math-4', scope_type: 'pages', from_page: 4, to_page: 4, question_count: 10, difficulty_mode: 'mixed',
   });
-  check('ساخت آزمون از صفحه ۴ و عدم افشای پاسخ صحیح', buildPage.status === 200 && buildPage.json.questions.length >= 4 && buildPage.json.shortage > 0 && buildPage.json.questions.every((q) => !q.answer_json && !q.correct_answer && !q.explanation));
+  check('ساخت آزمون از صفحه ۴ و عدم افشای پاسخ صحیح', buildPage.status === 200 && buildPage.json.questions.length >= 4 && buildPage.json.questions.every((q) => q.primary_page === 4) && buildPage.json.questions.every((q) => !q.answer_json && !q.correct_answer && !q.explanation));
 
   // عدم دسترسی به کارنامه قبل از ثبت نهایی
   check('مسدود بودن کارنامه پیش از ثبت نهایی آزمون', (await apiCall(s4Ck, 'GET', `/api/qb/attempts/${buildPage.json.attempt_id}/report`)).status === 403);
@@ -222,7 +222,7 @@ try {
 
   const descQ = offTake.json.questions.find((q) => q.type === 'descriptive');
   if (descQ) {
-    const gr = await apiCall(t4Ck, 'POST', `/api/qb/attempts/${offAttId}/grade`, { manual_scores: { [descQ.id]: 1.5 } });
+    const gr = await apiCall(t4Ck, 'POST', `/api/qb/attempts/${offAttId}/grade`, { manual_scores: { [descQ.id]: Number(descQ.score || 1) } });
     check('تصحیح تشریحی معلم و ثبت نمره نهایی', gr.status === 200);
   }
 
