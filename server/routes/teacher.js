@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { all, get, run, tx, UPLOAD_DIR } from '../db.js';
 import { fail, ymd, addDays, weekStart, faWeekday, clampStr, saveUpload, hashPassword, isValidNationalCode, normalizeNationalCode, normalizeIranianMobile, parseBirthDate } from '../util.js';
-import { addPoints, totalPoints, levelOf, gradeRanking, saveExamResult, ensureLearningPath, generateLearningPath, subjectScores } from '../logic.js';
+import { addPoints, totalPoints, levelOf, gradeRanking, saveExamResult, ensureLearningPath, generateLearningPath, subjectScores, markExamAbsence } from '../logic.js';
 import { studentResults, studyWeek } from './student.js';
 import { syncStudentsLater } from '../classroom.js';
 import { generateExamQuestions, extractTextExamFromBookPages } from '../exam-ai.js';
@@ -158,7 +158,9 @@ export function examWithResults(e) {
     };
   });
   const pdf_url = e.pdf_path ? (String(e.pdf_path).startsWith('/') ? e.pdf_path : `/uploads/${e.pdf_path}`) : null;
-  return { ...e, questions, question_stats, pdf_url, students, results: results.map(({ answers, ...rest }) => rest),
+  const absences = all('SELECT student_id, created_at FROM exam_absences WHERE exam_id=?', e.id);
+  return { ...e, questions, question_stats, pdf_url, students, absences,
+    results: results.map(({ answers, ...rest }) => rest),
     avg: results.length ? Math.round(results.reduce((a, r) => a + r.percent, 0) / results.length) : null };
 }
 
@@ -409,8 +411,19 @@ export default function register(r) {
   r.get('/api/teacher/exams/:id', T, (ctx) => examWithResults(ownExam(ctx)));
   r.del('/api/teacher/exams/:id', T, (ctx) => {
     const e = ownExam(ctx);
-    tx(() => { run('DELETE FROM points WHERE ref=?', `exam:${e.id}`); run('DELETE FROM exams WHERE id=?', e.id); });
+    tx(() => {
+      run('DELETE FROM points WHERE ref=?', `exam:${e.id}`);
+      run('DELETE FROM points WHERE ref=?', `exam_absent:${e.id}`);
+      run('DELETE FROM exams WHERE id=?', e.id);
+    });
     return { ok: true };
+  });
+  // ثبت غیبت دانش‌آموز در آزمون (امتیاز منفی)
+  r.post('/api/teacher/exams/:id/absence', T, (ctx) => {
+    const e = ownExam(ctx);
+    const st = ownStudent(ctx.user.id, ctx.body.student_id);
+    if (st.grade !== e.grade || (e.class_id && st.class_id !== e.class_id)) fail(400, 'این دانش‌آموز در جامعه این آزمون نیست');
+    return markExamAbsence(e.id, st.id, Boolean(ctx.body.absent), ctx.user.id);
   });
   r.post('/api/teacher/exams/:id/result', T, (ctx) => {
     const e = ownExam(ctx);

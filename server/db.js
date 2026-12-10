@@ -1151,6 +1151,44 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
     if (!cols.includes('starts_at')) database.exec('ALTER TABLE exams ADD COLUMN starts_at TEXT');
     if (!cols.includes('shuffle_questions')) database.exec('ALTER TABLE exams ADD COLUMN shuffle_questions INTEGER DEFAULT 0');
   },
+  // نسخه ۳۶: همایش‌های والدین و ثبت حضور (مبنای امتیاز مثبت)
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS seminars (
+        id INTEGER PRIMARY KEY,
+        center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        held_at TEXT NOT NULL,
+        location TEXT,
+        points INTEGER NOT NULL DEFAULT 10,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS ix_seminars_center ON seminars(center_id, held_at DESC);
+      CREATE TABLE IF NOT EXISTS seminar_attendance (
+        seminar_id INTEGER NOT NULL REFERENCES seminars(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        status TEXT NOT NULL CHECK (status IN ('present', 'absent', 'excused')) DEFAULT 'present',
+        marked_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT DEFAULT (datetime('now')),
+        PRIMARY KEY (seminar_id, student_id)
+      );
+      CREATE INDEX IF NOT EXISTS ix_seminar_att_student ON seminar_attendance(student_id);
+    `);
+  },
+  // نسخه ۳۷: ثبت غیبت در آزمون (مبنای امتیاز منفی)
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS exam_absences (
+        exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        marked_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT DEFAULT (datetime('now')),
+        PRIMARY KEY (exam_id, student_id)
+      );
+      CREATE INDEX IF NOT EXISTS ix_exam_abs_student ON exam_absences(student_id);
+    `);
+  },
 ];
 
 export function migrate(database = db) {

@@ -33,6 +33,50 @@ export function addPoints(studentId, amount, category, reason, ref = null) {
 
 export const totalPoints = (sid) => Math.max(0, get('SELECT COALESCE(SUM(amount),0) t FROM points WHERE student_id=?', sid).t);
 
+// ---------- مبناهای امتیاز: حضور والدین در همایش (+) و غیبت در آزمون (−) ----------
+export const SEMINAR_ATTENDANCE_POINTS = 10;
+export const EXAM_ABSENCE_POINTS = -10;
+
+export function markSeminarAttendance(seminarId, studentId, status, markedBy = null) {
+  const seminar = get('SELECT * FROM seminars WHERE id=?', seminarId);
+  if (!seminar) return { ok: false, error: 'seminar_not_found' };
+  const next = ['present', 'absent', 'excused'].includes(status) ? status : null;
+  const ref = `seminar:${seminarId}`;
+  tx(() => {
+    if (next) {
+      run(`INSERT INTO seminar_attendance (seminar_id, student_id, status, marked_by) VALUES (?,?,?,?)
+        ON CONFLICT(seminar_id, student_id) DO UPDATE SET status=excluded.status, marked_by=excluded.marked_by`,
+      seminarId, studentId, next, markedBy);
+    } else {
+      run('DELETE FROM seminar_attendance WHERE seminar_id=? AND student_id=?', seminarId, studentId);
+    }
+    // امتیاز همیشه از نو نوشته می‌شود تا تغییر وضعیت، امتیاز قبلی را پاک کند
+    run('DELETE FROM points WHERE student_id=? AND ref=?', studentId, ref);
+    if (next === 'present') {
+      const pts = Number(seminar.points) > 0 ? Number(seminar.points) : SEMINAR_ATTENDANCE_POINTS;
+      addPoints(studentId, pts, 'همایش والدین', `حضور والدین در همایش «${seminar.title}»`, ref);
+    }
+  });
+  return { ok: true, status: next };
+}
+
+export function markExamAbsence(examId, studentId, absent, markedBy = null) {
+  const exam = get('SELECT id, title FROM exams WHERE id=?', examId);
+  if (!exam) return { ok: false, error: 'exam_not_found' };
+  const ref = `exam_absent:${examId}`;
+  tx(() => {
+    if (absent) {
+      run('INSERT OR IGNORE INTO exam_absences (exam_id, student_id, marked_by) VALUES (?,?,?)', examId, studentId, markedBy);
+      run('DELETE FROM points WHERE student_id=? AND ref=?', studentId, ref);
+      addPoints(studentId, EXAM_ABSENCE_POINTS, 'غیبت در آزمون', `غیبت در آزمون «${exam.title}»`, ref);
+    } else {
+      run('DELETE FROM exam_absences WHERE exam_id=? AND student_id=?', examId, studentId);
+      run('DELETE FROM points WHERE student_id=? AND ref=?', studentId, ref);
+    }
+  });
+  return { ok: true, absent: Boolean(absent) };
+}
+
 export function gradeRanking(centerId, grade) {
   return all(`SELECT u.id, u.full_name, s.avatar, s.class_id, COALESCE(SUM(p.amount),0) total
     FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN points p ON p.student_id=u.id
@@ -202,6 +246,9 @@ export function saveExamResult(exam, studentId, answers, source) {
       ON CONFLICT(exam_id, student_id) DO UPDATE SET answers=excluded.answers, correct=excluded.correct, wrong=excluded.wrong, blank=excluded.blank, percent=excluded.percent, points=excluded.points, source=excluded.source, created_at=datetime('now')`,
     exam.id, studentId, JSON.stringify(answers), g.correct, g.wrong, g.blank, g.percent, pts, source);
     run('DELETE FROM points WHERE student_id=? AND ref=?', studentId, `exam:${exam.id}`);
+    // اگر قبلاً غیبت ثبت شده بود، با شرکت در آزمون پاک می‌شود
+    run('DELETE FROM exam_absences WHERE exam_id=? AND student_id=?', exam.id, studentId);
+    run('DELETE FROM points WHERE student_id=? AND ref=?', studentId, `exam_absent:${exam.id}`);
     if (pts > 0) addPoints(studentId, pts, 'آزمون', `نتیجه آزمون «${exam.title}» (${g.percent}٪)`, `exam:${exam.id}`);
   });
   const rank = get('SELECT COUNT(*)+1 r FROM exam_results WHERE exam_id=? AND percent>?', exam.id, g.percent).r;

@@ -290,6 +290,8 @@ async function examDetail(el, { id }) {
     `<a class="btn ghost sm" href="#/exams">→ آزمون‌ها</a> ${e.pdf_url ? `<a class="btn ghost sm" href="${esc(e.pdf_url)}" target="_blank">${icon('file-text', { size: 16 })} فایل PDF</a>` : ''} <button class="btn ghost sm" id="posterBtn">${icon('award', { size: 16 })} پوستر نفرات برتر</button> <button class="btn ghost sm" id="printSheet">${icon('printer', { size: 16 })} پاسخ‌برگ</button> <button class="btn sm green" id="scan">${icon('camera', { size: 16 })} اسکن پاسخ‌برگ</button> <button class="btn ghost sm" id="delExam" aria-label="حذف آزمون">${icon('trash', { size: 16 })}</button>`);
   const dist = [0, 0, 0, 0, 0];
   e.results.forEach((r) => { dist[Math.min(4, Math.floor(r.percent / 20))]++; });
+  const absentSet = new Set((e.absences || []).map((a) => a.student_id));
+  const notDone = e.students.filter((s) => !done.has(s.id));
   const qStatsHtml = (e.question_stats || []).length ? `<div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('chart', { size: 18 })}</span>تحلیل آماری سؤال‌به‌سؤال</div><div class="table-wrap"><table class="table"><thead><tr><th>سؤال</th><th>درصد پاسخ صحیح</th><th>صحیح / غلط / نزده</th><th>پرتکرارترین گزینه خطا</th></tr></thead><tbody>
     ${e.question_stats.map((qs) => {
       let trap = '—', trapCnt = 0;
@@ -301,7 +303,11 @@ async function examDetail(el, { id }) {
     <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('award', { size: 18 })}</span>رتبه‌بندی و نتایج</div><div class="table-wrap"><table class="table"><thead><tr><th>رتبه</th><th>دانش‌آموز</th><th>کلاس</th><th>درست/غلط/نزده</th><th>درصد</th><th>روش</th></tr></thead><tbody>
     ${e.results.map((r) => `<tr><td><b><span class="badge ${r.rank <= 3 ? 'yellow' : 'gray'}" style="min-width:28px;justify-content:center">${fa(r.rank)}</span></b></td><td>${esc(r.full_name)}</td><td>${esc(r.class_name || '')}</td><td><span class="pos">${fa(r.correct)}</span> / <span class="neg">${fa(r.wrong)}</span> / ${fa(r.blank)}</td><td><b>${pct(r.percent)}</b></td><td><span class="badge ${r.source === 'online' ? 'blue' : 'orange'}">${r.source === 'online' ? 'آنلاین' : 'اسکن'}</span></td></tr>`).join('') || `<tr><td colspan="6">${empty('clock', 'هنوز نتیجه‌ای ثبت نشده')}</td></tr>`}</tbody></table></div></div>
     ${qStatsHtml}
-    <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('clock', { size: 18 })}</span>بدون نتیجه (${fa(e.students.length - done.size)})</div><div class="chips">${e.students.filter((s) => !done.has(s.id)).map((s) => `<button class="chip" data-scan="${s.id}">${esc(s.full_name)}</button>`).join('') || '—'}</div></div>`;
+    <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('clock', { size: 18 })}</span>بدون نتیجه (${fa(e.students.length - done.size)})</div><div class="chips">${e.students.filter((s) => !done.has(s.id)).map((s) => `<button class="chip" data-scan="${s.id}">${esc(s.full_name)}</button>`).join('') || '—'}</div></div>
+    <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib coral">${icon('alert', { size: 18 })}</span>غیبت در آزمون (${fa(absentSet.size)})</div>
+      ${notDone.length ? `<div class="chips">${notDone.map((s) => `<button class="chip ${absentSet.has(s.id) ? 'on' : ''}" data-absent="${s.id}" aria-pressed="${absentSet.has(s.id)}">${esc(s.full_name)}${absentSet.has(s.id) ? ' · غایب' : ''}</button>`).join('')}</div>` : '<p class="small muted">همهٔ دانش‌آموزان نتیجه دارند؛ غیبتی برای ثبت نمانده.</p>'}
+      <p class="tiny muted" style="margin-top:8px">با انتخاب هر دانش‌آموز، غیبت او در این آزمون ثبت و امتیاز منفی اعمال می‌شود؛ انتخاب دوباره آن را برمی‌دارد.</p>
+    </div>`;
   const scanner = (pre) => openScanner({ exam: e, students: e.students.map((s) => ({ ...s, done: done.has(s.id) })), preselect: pre, onSave: (sid, answers) => post(`/api/teacher/exams/${id}/result`, { student_id: sid, answers }) }).then(() => examDetail(el, { id }));
   $('#scan').onclick = () => scanner();
   on(el, 'click', '[data-scan]', (ev, b) => scanner(Number(b.dataset.scan)));
@@ -332,6 +338,18 @@ async function examDetail(el, { id }) {
     toast('پوستر نفرات برتر آماده و دانلود شد', 'ok');
   };
   $('#delExam').onclick = async () => { if (await confirmBox('آزمون و همه نتایج آن حذف شود؟', 'حذف')) { await del(`/api/teacher/exams/${id}`); toast('حذف شد', 'ok'); location.hash = '#/exams'; } };
+  on(el, 'click', '[data-absent]', async (ev, b) => {
+    const sid = Number(b.dataset.absent);
+    b.disabled = true;
+    try {
+      await post(`/api/teacher/exams/${id}/absence`, { student_id: sid, absent: !absentSet.has(sid) });
+      toast(absentSet.has(sid) ? 'غیبت برداشته شد' : 'غیبت ثبت و امتیاز منفی اعمال شد', 'ok');
+      await examDetail(el, { id });
+    } catch (err) {
+      toast(err.message || 'ثبت نشد', 'err');
+      b.disabled = false;
+    }
+  });
 }
 
 function openClassScoreModal(sid, sname, onDone) {

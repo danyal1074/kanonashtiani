@@ -2025,3 +2025,135 @@ export async function mgrScores(el) {
   setHead('نمرات مستمر کلاسی', 'همه‌ی نمرات ثبت‌شده‌ی معلمان کانون');
   el.innerHTML = `<section class="card">${scoresTable(await api('/api/manager/manual-scores'), { student: true })}</section>`;
 }
+
+// ================= همایش‌های والدین و امتیاز حضور =================
+export async function mgrSeminars(el) {
+  setHead('همایش‌های والدین', 'ثبت همایش و امتیاز حضور والدین (هر حضور برای دانش‌آموز امتیاز مثبت دارد)');
+  let seminars = [];
+  let activeId = null;
+  let activeData = null;
+
+  const statusBtn = (sid, cur, val, label) => `<button class="btn sm ${cur === val ? '' : 'ghost'}" type="button" data-mark="${val}" data-sid="${sid}">${label}</button>`;
+
+  const studentRow = (s) => `
+    <tr data-student-row data-name="${esc(s.full_name)} ${esc(s.class_name || '')}">
+      <td>${esc(s.full_name)}</td>
+      <td class="small muted">${esc(s.class_name || '—')}${s.grade ? ` · پایه ${gradeName(s.grade)}` : ''}</td>
+      <td><div class="row" style="gap:6px;flex-wrap:wrap">
+        ${statusBtn(s.id, s.status, 'present', 'حاضر')}
+        ${statusBtn(s.id, s.status, 'absent', 'غایب')}
+        ${statusBtn(s.id, s.status, 'excused', 'موجه')}
+      </div></td>
+    </tr>`;
+
+  function paint() {
+    const list = seminars || [];
+    const cur = list.find((s) => s.id === activeId) || null;
+    const students = activeData?.students || [];
+    const visible = students.filter((s) => s.status);
+    const presentN = students.filter((s) => s.status === 'present').length;
+    const absentN = students.filter((s) => s.status === 'absent').length;
+    const excusedN = students.filter((s) => s.status === 'excused').length;
+
+    el.innerHTML = `
+      <section class="card">
+        <div class="card-title"><span class="ib">${icon('megaphone', { size: 18 })}</span>ثبت همایش جدید</div>
+        <div class="grid c3" style="gap:10px">
+          <div class="field"><label class="tiny muted">عنوان همایش</label><input class="input" id="semTitle" placeholder="مثلاً همایش نقش خانواده در موفقیت تحصیلی"></div>
+          <div class="field"><label class="tiny muted">تاریخ برگزاری</label><input class="input" id="semDate" type="date"></div>
+          <div class="field"><label class="tiny muted">مکان</label><input class="input" id="semPlace" placeholder="سالن کانون"></div>
+          <div class="field"><label class="tiny muted">امتیاز هر حضور</label><input class="input" id="semPoints" type="number" min="1" max="50" value="10"></div>
+        </div>
+        <div class="row" style="margin-top:10px"><button class="btn" id="addSeminar" type="button">${icon('plus', { size: 16 })} ثبت همایش</button></div>
+      </section>
+
+      <section class="card" style="margin-top:16px">
+        <div class="card-title"><span class="ib">${icon('clipboard', { size: 18 })}</span>همایش‌های ثبت‌شده (${num(list.length)})</div>
+        <div class="table-wrap"><table class="table"><thead><tr><th>عنوان</th><th>تاریخ</th><th>مکان</th><th>امتیاز</th><th>حاضر / غایب / موجه</th><th></th></tr></thead><tbody>
+          ${list.map((s) => `<tr>
+            <td><b>${esc(s.title)}</b></td>
+            <td class="small">${esc(s.held_at || '—')}</td>
+            <td class="small muted">${esc(s.location || '—')}</td>
+            <td><span class="badge yellow">${num(s.points)}</span></td>
+            <td class="small"><span class="pos">${num(s.present || 0)}</span> / <span class="neg">${num(s.absent || 0)}</span> / ${num(s.excused || 0)}</td>
+            <td><div class="row" style="gap:6px">
+              <button class="btn sm ${s.id === activeId ? '' : 'ghost'}" type="button" data-open="${s.id}">ثبت حضور</button>
+              <button class="btn ghost sm" type="button" data-del-sem="${s.id}" aria-label="حذف همایش">${icon('trash', { size: 14 })}</button>
+            </div></td>
+          </tr>`).join('') || `<tr><td colspan="6">${empty('megaphone', 'هنوز همایشی ثبت نشده است')}</td></tr>`}
+        </tbody></table></div>
+      </section>
+
+      ${cur ? `<section class="card" style="margin-top:16px">
+        <div class="card-title"><span class="ib green">${icon('user-check', { size: 18 })}</span>حضور والدین در «${esc(cur.title)}»</div>
+        <div class="row between wrap" style="gap:8px;margin-bottom:10px">
+          <div class="small muted">حاضر: <b class="pos">${num(presentN)}</b> · غایب: <b class="neg">${num(absentN)}</b> · موجه: <b>${num(excusedN)}</b> · ثبت‌شده: ${num(visible.length)} از ${num(students.length)}</div>
+          <input class="input" id="semSearch" placeholder="جستجوی نام یا کلاس..." style="max-width:260px">
+        </div>
+        <div class="table-wrap" style="max-height:520px;overflow:auto"><table class="table"><thead><tr><th>دانش‌آموز</th><th>کلاس</th><th>وضعیت حضور والدین</th></tr></thead><tbody>
+          ${students.map(studentRow).join('') || `<tr><td colspan="3">${empty('users', 'دانش‌آموزی ثبت نشده')}</td></tr>`}
+        </tbody></table></div>
+        <p class="tiny muted" style="margin-top:8px">هر تغییر بلافاصله ذخیره می‌شود؛ با انتخاب «حاضر» امتیاز این همایش برای دانش‌آموز ثبت می‌شود و با تغییر وضعیت، امتیاز قبلی برداشته می‌شود.</p>
+      </section>` : ''}
+    `;
+    bind();
+  }
+
+  function bind() {
+    $('#addSeminar', el).onclick = async () => {
+      const title = $('#semTitle', el).value.trim();
+      if (!title) return toast('عنوان همایش را وارد کنید', 'err');
+      const body = {
+        title,
+        held_at: $('#semDate', el).value || undefined,
+        location: $('#semPlace', el).value.trim(),
+        points: Number($('#semPoints', el).value) || 10,
+      };
+      const btn = $('#addSeminar', el);
+      await busy(btn, async () => {
+        const r = await post('/api/manager/seminars', body);
+        toast('همایش ثبت شد', 'ok');
+        await load(r.id);
+      });
+    };
+    $$('[data-open]', el).forEach((b) => { b.onclick = () => load(Number(b.dataset.open)); });
+    $$('[data-del-sem]', el).forEach((b) => {
+      b.onclick = async () => {
+        if (!(await confirmBox('همایش و امتیازهای ثبت‌شده برای آن حذف شود؟', 'حذف'))) return;
+        await del(`/api/manager/seminars/${b.dataset.delSem}`);
+        toast('همایش حذف شد', 'ok');
+        activeId = null;
+        await load(null);
+      };
+    });
+    const search = $('#semSearch', el);
+    if (search) search.oninput = () => {
+      const q = search.value.trim();
+      $$('[data-student-row]', el).forEach((r) => { r.style.display = !q || r.dataset.name.includes(q) ? '' : 'none'; });
+    };
+    on(el, 'click', '[data-mark]', async (ev, btn) => {
+      const sid = Number(btn.dataset.sid);
+      const status = btn.dataset.mark;
+      btn.disabled = true;
+      try {
+        await post(`/api/manager/seminars/${activeId}/attendance`, { student_id: sid, status });
+        const row = btn.closest('[data-student-row]');
+        row.querySelectorAll('[data-mark]').forEach((b2) => b2.classList.toggle('ghost', b2.dataset.mark !== status));
+        toast(status === 'present' ? 'حضور والدین ثبت شد و امتیاز اعمال شد' : 'وضعیت ثبت شد', 'ok');
+        activeData = await api(`/api/manager/seminars/${activeId}/attendance`);
+      } catch (e) {
+        toast(e.message || 'ثبت نشد', 'err');
+      }
+      btn.disabled = false;
+    });
+  }
+
+  async function load(selectId) {
+    seminars = await api('/api/manager/seminars');
+    activeId = selectId ?? activeId ?? seminars[0]?.id ?? null;
+    activeData = activeId ? await api(`/api/manager/seminars/${activeId}/attendance`) : null;
+    paint();
+  }
+
+  await load(null);
+}

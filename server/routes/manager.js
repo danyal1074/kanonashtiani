@@ -4,7 +4,7 @@ import path from 'node:path';
 import { parseBarpaPdfFile } from '../../scripts/barpa-parser.mjs';
 import { all, get, run, tx, ROOT, UPLOAD_DIR } from '../db.js';
 import { fail, ymd, addDays, clampStr, hashPassword, isValidNationalCode, normalizeNationalCode, normalizeIranianMobile, parseBirthDate, toEnDigits, j2g, jMonthOf, JMONTHS, saveUpload } from '../util.js';
-import { feeStatus, announcementAudience, saveExamResult, recalcInvoice, markFeePaid, unmarkFeePaid, backfillZeroPayments, periodLabel, jalaliMonthContext } from '../logic.js';
+import { feeStatus, announcementAudience, saveExamResult, recalcInvoice, markFeePaid, unmarkFeePaid, backfillZeroPayments, periodLabel, jalaliMonthContext, markSeminarAttendance } from '../logic.js';
 export { recalcInvoice };
 import { importStudents } from '../importer.js';
 import { syncStudentsLater, removeStudentsLater, classroomEnabled, pendingRemovals, fullSync, ClassroomError } from '../classroom.js';
@@ -1810,5 +1810,61 @@ export default function register(r) {
   r.del('/api/manager/meetings/:id', M, (ctx) => {
     if (!run('DELETE FROM meeting_resolutions WHERE id=? AND center_id=?', Number(ctx.params.id), ctx.user.center_id).changes) fail(404, 'مصوبه یافت نشد');
     return { ok: true };
+  });
+
+  // ---------- همایش‌های والدین و امتیاز حضور ----------
+  r.get('/api/manager/seminars', M, (ctx) => {
+    return all(`SELECT s.*,
+        (SELECT COUNT(*) FROM seminar_attendance a WHERE a.seminar_id=s.id AND a.status='present') present,
+        (SELECT COUNT(*) FROM seminar_attendance a WHERE a.seminar_id=s.id AND a.status='absent') absent,
+        (SELECT COUNT(*) FROM seminar_attendance a WHERE a.seminar_id=s.id AND a.status='excused') excused
+      FROM seminars s WHERE s.center_id=? ORDER BY s.held_at DESC, s.id DESC LIMIT 200`, ctx.user.center_id);
+  });
+  r.post('/api/manager/seminars', M, (ctx) => {
+    const b = ctx.body || {};
+    const title = clampStr(b.title, 150);
+    if (!title) fail(400, 'عنوان همایش را وارد کنید');
+    const heldAt = /^\d{4}-\d{2}-\d{2}$/.test(String(b.held_at || '')) ? String(b.held_at) : ymd();
+    const points = Math.max(0, Math.min(50, Number(b.points) || 10));
+    const info = run('INSERT INTO seminars (center_id, title, held_at, location, points, created_by) VALUES (?,?,?,?,?,?)',
+      ctx.user.center_id, title, heldAt, clampStr(b.location, 200) || null, points, ctx.user.id);
+    return { ok: true, id: Number(info.lastInsertRowid) };
+  });
+  r.del('/api/manager/seminars/:id', M, (ctx) => {
+    const row = get('SELECT * FROM seminars WHERE id=? AND center_id=?', Number(ctx.params.id), ctx.user.center_id);
+    if (!row) fail(404, 'همایش یافت نشد');
+    tx(() => {
+      run("DELETE FROM points WHERE ref=? AND category='همایش والدین'", `seminar:${row.id}`);
+      run('DELETE FROM seminars WHERE id=?', row.id);
+    });
+    return { ok: true };
+  });
+  r.get('/api/manager/seminars/:id/attendance', M, (ctx) => {
+    const row = get('SELECT * FROM seminars WHERE id=? AND center_id=?', Number(ctx.params.id), ctx.user.center_id);
+    if (!row) fail(404, 'همایش یافت نشد');
+    const students = all(`SELECT u.id, u.full_name, s.grade, c.name class_name,
+        a.status, a.created_at marked_at
+      FROM users u JOIN students s ON s.user_id=u.id
+      LEFT JOIN classes c ON c.id=s.class_id
+      LEFT JOIN seminar_attendance a ON a.seminar_id=? AND a.student_id=u.id
+      WHERE u.center_id=? AND u.active=1 AND u.role='student'
+      ORDER BY s.grade, c.name, u.full_name`, row.id, ctx.user.center_id);
+    return { seminar: row, students };
+  });
+  r.post('/api/manager/seminars/:id/attendance', M, (ctx) => {
+    const row = get('SELECT * FROM seminars WHERE id=? AND center_id=?', Number(ctx.params.id), ctx.user.center_id);
+    if (!row) fail(404, 'همایش یافت نشد');
+    const items = Array.isArray(ctx.body?.items) ? ctx.body.items : [{ student_id: ctx.body?.student_id, status: ctx.body?.status }];
+    let applied = 0;
+    for (const it of items) {
+      const sid = Number(it?.student_id);
+      if (!Number.isInteger(sid)) continue;
+      const st = ['present', 'absent', 'excused'].includes(it?.status) ? it.status : null;
+      const student = get("SELECT id FROM users WHERE id=? AND center_id=? AND role='student'", sid, ctx.user.center_id);
+      if (!student) continue;
+      markSeminarAttendance(row.id, sid, st, ctx.user.id);
+      applied++;
+    }
+    return { ok: true, applied };
   });
 }

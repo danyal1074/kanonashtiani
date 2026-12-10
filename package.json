@@ -23,6 +23,7 @@
     "loadtest": "node scripts/loadtest.mjs",
     "review": "node scripts/review.mjs",
     "test:counselor": "node scripts/test-counselor.mjs",
+    "test:points": "node scripts/test-points-basis.mjs",
     "test:classroom": "node scripts/test-classroom.mjs",
     "test:teacher-look": "node scripts/test-teacher-look.mjs",
     "test:messenger": "node scripts/test-messenger.mjs",
