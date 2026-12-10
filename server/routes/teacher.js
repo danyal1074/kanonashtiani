@@ -127,7 +127,7 @@ export function parseQuestions(raw, needText) {
 export function examWithResults(e) {
   const students = all(`SELECT u.id, u.full_name, s.avatar, c.name class_name, s.grade FROM students s JOIN users u ON u.id=s.user_id LEFT JOIN classes c ON c.id=s.class_id
     WHERE u.center_id=? AND u.active=1 AND s.grade=? ${e.class_id ? 'AND s.class_id=?' : ''} ORDER BY u.full_name`, ...[e.center_id, e.grade, ...(e.class_id ? [e.class_id] : [])]);
-  const results = all(`SELECT r.student_id, r.correct, r.wrong, r.blank, r.percent, r.answers, r.source, r.created_at, u.full_name, s.avatar, c.name class_name FROM exam_results r JOIN users u ON u.id=r.student_id
+  const results = all(`SELECT r.student_id, r.correct, r.wrong, r.blank, r.percent, r.points, r.answers, r.source, r.created_at, u.full_name, s.avatar, s.class_id, c.name class_name FROM exam_results r JOIN users u ON u.id=r.student_id
     JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id WHERE r.exam_id=? ORDER BY r.percent DESC, u.full_name`, e.id);
   let rank = 0, prev = null;
   results.forEach((r, i) => { if (r.percent !== prev) { rank = i + 1; prev = r.percent; } r.rank = rank; });
@@ -181,6 +181,49 @@ export function examWithResults(e) {
     r.by_subject = subs;
     r.strength = subs[0]?.name || null;
     r.weakness = subs.length > 1 ? subs[subs.length - 1].name : null;
+    // سه سؤال ضعیف برای تمرین هدفمند
+    r.weak_questions = statuses
+      .map((st, qi) => ({ qi, st }))
+      .filter((x) => x.st !== 'correct')
+      .slice(0, 3)
+      .map((x) => ({ index: x.qi, status: x.st, subject: questions[x.qi]?.subject || e.subject || 'عمومی', text: String(questions[x.qi]?.text || '').slice(0, 80) }));
+  }
+
+  // مقایسهٔ کلاسی: میانگین و رتبه در هر کلاس
+  const byClass = new Map();
+  for (const r of results) {
+    if (!byClass.has(r.class_id)) byClass.set(r.class_id, []);
+    byClass.get(r.class_id).push(r);
+  }
+  for (const [, list] of byClass) {
+    const pcts = list.map((x) => Number(x.percent) || 0);
+    const avg = pcts.length ? Math.round((pcts.reduce((a, b) => a + b, 0) / pcts.length) * 10) / 10 : null;
+    for (const r of list) {
+      r.class_avg = avg;
+      r.class_rank = list.filter((x) => (Number(x.percent) || 0) > (Number(r.percent) || 0)).length + 1;
+      r.class_of = list.length;
+    }
+  }
+
+  // روند: پنج آزمون اخیر هر دانش‌آموز
+  const ids = results.map((r) => r.student_id);
+  if (ids.length) {
+    const hist = all(`SELECT r.student_id, r.percent, x.subject, r.created_at FROM exam_results r JOIN exams x ON x.id=r.exam_id
+      WHERE r.student_id IN (${ids.map(() => '?').join(',')}) AND r.percent IS NOT NULL
+      ORDER BY r.created_at DESC, r.rowid DESC`, ...ids);
+    const map = new Map();
+    for (const h of hist) {
+      if (!map.has(h.student_id)) map.set(h.student_id, []);
+      const arr = map.get(h.student_id);
+      if (arr.length < 6) arr.push({ percent: Math.round(Number(h.percent) * 10) / 10, subject: h.subject || '', at: h.created_at });
+    }
+    for (const r of results) {
+      const arr = (map.get(r.student_id) || []).filter((x) => !(x.at === r.created_at && x.percent === Math.round((Number(r.percent) || 0) * 10) / 10));
+      r.trend = arr.slice(0, 5).reverse().map((x) => x.percent);
+      const last = arr.find((x) => (x.subject || '') === (e.subject || '') && x.at !== r.created_at);
+      r.prev_same_subject = last ? last.percent : null;
+      r.delta = last ? Math.round(((Number(r.percent) || 0) - last.percent) * 10) / 10 : null;
+    }
   }
   const pdf_url = e.pdf_path ? (String(e.pdf_path).startsWith('/') ? e.pdf_path : `/uploads/${e.pdf_path}`) : null;
   const absences = all('SELECT student_id, created_at FROM exam_absences WHERE exam_id=?', e.id);

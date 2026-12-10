@@ -408,12 +408,20 @@ async function examDetail(el, { id }) {
       <div><b>کلاس:</b> ${esc(r.class_name || '—')}</div>
       <div><b>روش:</b> ${r.source === 'online' ? 'آنلاین' : 'اسکن'}</div>
       <div><b>درصد:</b> ${pct(r.percent)}</div>
-      <div><b>رتبه:</b> ${fa(r.rank)} از ${fa(e.results.length)}</div>
+      <div><b>رتبه در آزمون:</b> ${fa(r.rank)} از ${fa(e.results.length)}</div>
+      <div><b>رتبه در کلاس:</b> ${r.class_rank ? `${fa(r.class_rank)} از ${fa(r.class_of)}` : '—'}</div>
       <div><b>میانگین آزمون:</b> ${e.avg == null ? '—' : pct(e.avg)}</div>
+      <div><b>میانگین کلاس:</b> ${r.class_avg == null ? '—' : pct(r.class_avg)}</div>
       <div><b>پاسخ درست:</b> ${fa(r.correct)}</div>
       <div><b>پاسخ غلط:</b> ${fa(r.wrong)}</div>
       <div><b>بی‌پاسخ:</b> ${fa(r.blank)}</div>
+      <div><b>امتیاز این آزمون:</b> ${r.points == null ? '—' : `${Number(r.points) > 0 ? '+' : ''}${fa(r.points)}`}</div>
     </div>
+    ${(r.trend || []).length ? `<div style="margin-top:10px;font-size:12px"><b>روند آزمون‌های اخیر:</b>
+      <span style="display:inline-flex;align-items:flex-end;gap:4px;height:34px;vertical-align:middle;margin-inline-start:6px">${r.trend.map((p) => `<span style="display:inline-block;width:16px;border-radius:3px 3px 0 0;background:#0b5f66;height:${Math.max(3, Math.round((Number(p) / 100) * 32))}px" title="${pct(p)}"></span>`).join('')}</span>
+      <span style="color:#475569">${r.trend.map((p) => fa(p) + '٪').join(' · ')}</span>
+      ${r.delta == null ? '' : ` · <b style="color:${r.delta >= 0 ? '#047857' : '#b91c1c'}">${r.delta >= 0 ? '▲' : '▼'} ${fa(Math.abs(r.delta))} واحد نسبت به آزمون قبل همین درس</b>`}
+    </div>` : ''}
     ${subs.length ? `<div style="margin-top:10px"><b style="font-size:12px">تحلیل درسی</b>
       <table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:4px">
         <thead><tr style="background:#f1f5f9"><th style="padding:4px;text-align:right">درس</th><th>درست</th><th>کل</th><th>درصد</th></tr></thead>
@@ -421,7 +429,9 @@ async function examDetail(el, { id }) {
       </table></div>` : ''}
     ${(r.statuses || []).length ? `<div style="margin-top:10px"><b style="font-size:12px">وضعیت سؤال‌ها</b><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${r.statuses.map((st, i) => `<span style="display:inline-flex;width:26px;height:26px;align-items:center;justify-content:center;border-radius:6px;font-size:11px;color:#fff;background:${stColor[st]}" title="سؤال ${fa(i + 1)}: ${stText[st]}">${fa(i + 1)}</span>`).join('')}</div>
       <div style="font-size:11px;color:#475569;margin-top:4px">راهنما: <span style="color:#047857">■ درست</span> · <span style="color:#b91c1c">■ غلط</span> · <span style="color:#94a3b8">■ بی‌پاسخ</span></div></div>` : ''}
-    ${(r.strength || r.weakness) ? `<div style="margin-top:8px;font-size:12px"><b>نقطهٔ قوت:</b> ${esc(r.strength || '—')}${r.weakness ? ` · <b>نیازمند تمرین:</b> ${esc(r.weakness)}` : ''}</div>` : ''}
+    ${(r.weak_questions || []).length ? `<div style="margin-top:10px;font-size:12px"><b>برای تمرین (سؤال‌های از دست رفته):</b>
+      <ul style="margin:4px 0 0;padding-inline-start:18px">${r.weak_questions.map((w) => `<li>سؤال ${fa(w.index + 1)} · ${esc(w.subject)} ${w.status === 'blank' ? '(بی‌پاسخ)' : '(غلط)'} — ${esc(w.text)}${w.text.length >= 80 ? '…' : ''}</li>`).join('')}</ul></div>` : ''}
+    ${(r.strength || r.weakness) ?`<div style="margin-top:8px;font-size:12px"><b>نقطهٔ قوت:</b> ${esc(r.strength || '—')}${r.weakness ? ` · <b>نیازمند تمرین:</b> ${esc(r.weakness)}` : ''}</div>` : ''}
     <div style="margin-top:8px;font-size:12px;background:#f8fafc;border-radius:8px;padding:8px"><b>تحلیل و توصیه:</b> ${esc(rec)}${e.center_avg != null ? ` (میانگین کانون: ${pct(e.center_avg)})` : ''}</div>
     <div style="margin-top:14px;font-size:11px;color:#64748b;display:flex;justify-content:space-between"><span>امضای معلم: ....................</span><span>امضای اولیا: ....................</span></div>
   </div>`;

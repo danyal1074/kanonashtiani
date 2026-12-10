@@ -326,9 +326,14 @@ export default function register(r) {
     const rank = get('SELECT COUNT(*)+1 r FROM exam_results WHERE exam_id=? AND percent>?', row.exam_id, row.percent).r;
     const of = get('SELECT COUNT(*) n FROM exam_results WHERE exam_id=?', row.exam_id).n;
     const avg = get('SELECT AVG(percent) a FROM exam_results WHERE exam_id=?', row.exam_id).a;
+    const myClass = get('SELECT class_id FROM students WHERE user_id=?', ctx.user.id)?.class_id;
+    const classRows = myClass ? all('SELECT r.percent FROM exam_results r JOIN students s ON s.user_id=r.student_id WHERE r.exam_id=? AND s.class_id=?', row.exam_id, myClass) : [];
+    const class_avg = classRows.length ? Math.round((classRows.reduce((a, x) => a + (Number(x.percent) || 0), 0) / classRows.length) * 10) / 10 : null;
+    const class_rank = classRows.length ? classRows.filter((x) => (Number(x.percent) || 0) > (Number(row.percent) || 0)).length + 1 : null;
+    const trend = all('SELECT percent FROM exam_results WHERE student_id=? AND percent IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 6', ctx.user.id).map((x) => Math.round(Number(x.percent) * 10) / 10).reverse();
     return { title: row.title, kind: row.kind, percent: row.percent, correct: row.correct, wrong: row.wrong, blank: row.blank, points: row.points, created_at: row.created_at,
       descriptive: Number(row.descriptive) === 1,
-      rank, of, avg: Math.round(avg * 10) / 10, bySubject: Number(row.descriptive) === 1 ? {} : gradeExam(qs, answers).bySubject, questions: releasedQuestions(row,qs), answers,
+      rank, of, avg: Math.round(avg * 10) / 10, class_avg, class_rank, class_of: classRows.length, trend, bySubject: Number(row.descriptive) === 1 ? {} : gradeExam(qs, answers).bySubject, questions: releasedQuestions(row,qs), answers,
       hide_detail: (() => {
         const mode = row.report_mode || 'full';
         if (row.percent == null) return true;
