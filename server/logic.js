@@ -256,20 +256,25 @@ export const examPoints = (percent) => Math.round(percent / 10) + (percent >= 10
 export function saveExamResult(exam, studentId, answers, source) {
   const questions = JSON.parse(exam.questions);
   const g = gradeExam(questions, answers);
-  const pts = examPoints(g.percent);
+  // نمرهٔ منفی: هر پاسخ غلط یک‌سوم نمرهٔ سؤال را کم می‌کند (مثل آزمون‌های تستی)
+  let percent = g.percent;
+  if (exam.negative_marking && questions.length) {
+    percent = Math.max(0, Math.round(((g.correct - g.wrong / 3) / questions.length) * 1000) / 10);
+  }
+  const pts = examPoints(percent);
   tx(() => {
     run(`INSERT INTO exam_results (exam_id, student_id, answers, correct, wrong, blank, percent, points, source) VALUES (?,?,?,?,?,?,?,?,?)
       ON CONFLICT(exam_id, student_id) DO UPDATE SET answers=excluded.answers, correct=excluded.correct, wrong=excluded.wrong, blank=excluded.blank, percent=excluded.percent, points=excluded.points, source=excluded.source, created_at=datetime('now')`,
-    exam.id, studentId, JSON.stringify(answers), g.correct, g.wrong, g.blank, g.percent, pts, source);
+    exam.id, studentId, JSON.stringify(answers), g.correct, g.wrong, g.blank, percent, pts, source);
     run('DELETE FROM points WHERE student_id=? AND ref=?', studentId, `exam:${exam.id}`);
     // اگر قبلاً غیبت ثبت شده بود، با شرکت در آزمون پاک می‌شود
     run('DELETE FROM exam_absences WHERE exam_id=? AND student_id=?', exam.id, studentId);
     run('DELETE FROM points WHERE student_id=? AND ref=?', studentId, `exam_absent:${exam.id}`);
     if (pts > 0) addPoints(studentId, pts, 'آزمون', `نتیجه آزمون «${exam.title}» (${g.percent}٪)`, `exam:${exam.id}`);
   });
-  const rank = get('SELECT COUNT(*)+1 r FROM exam_results WHERE exam_id=? AND percent>?', exam.id, g.percent).r;
+  const rank = get('SELECT COUNT(*)+1 r FROM exam_results WHERE exam_id=? AND percent>?', exam.id, percent).r;
   const of = get('SELECT COUNT(*) n FROM exam_results WHERE exam_id=?', exam.id).n;
-  return { ...g, points: pts, rank, of };
+  return { ...g, percent, points: pts, rank, of };
 }
 
 // نمره هر درس (از ۲۰) به تفکیک ماه برای کارنامه و نمودار پیشرفت

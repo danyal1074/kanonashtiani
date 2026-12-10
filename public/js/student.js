@@ -209,7 +209,19 @@ async function takeExam(el, { id }) {
   let advance;
   const persist = () => { try { localStorage.setItem(key, JSON.stringify({ started: true, answers, cur })); } catch { /* */ } };
   persist();
-  setHead(`${esc(ex.title)}`, `${fa(ex.questions.length)} سؤال چهارگزینه‌ای`);
+  setHead(`${esc(ex.title)}`, `${fa(ex.questions.length)} سؤال چهارگزینه‌ای${ex.negative_marking ? ' • نمرهٔ منفی دارد' : ''}`);
+
+  // نظارت سبک: ثبت خروج از تب/پنجره برای گزارش معلم
+  const reportEvent = (kind) => { if (submitted || !el.isConnected) return; post(`/api/student/exams/${id}/event`, { kind, detail: document.visibilityState }).catch(() => {}); };
+  let blurWarned = 0;
+  const onVis = () => {
+    if (submitted || !el.isConnected) return;
+    if (document.hidden) reportEvent('blur');
+    else if (blurWarned < 3) { blurWarned++; toast('توجه: خارج‌شدن از صفحهٔ آزمون ثبت شد', 'err'); }
+  };
+  const onPaste = () => reportEvent('paste');
+  document.addEventListener('visibilitychange', onVis);
+  document.addEventListener('paste', onPaste);
 
   el.innerHTML = `<div class="exam-head"><div class="timer-pill" id="timer" role="timer" aria-label="زمان باقی‌مانده">--:--</div><div class="grow"><div class="tiny muted" id="answered"></div>${progress(0)}</div><button class="btn green" id="finish">پایان و ارسال ${icon('check-circle', { size: 16 })}</button></div>
     ${ex.pdf_url ? `<div class="card" style="margin-bottom:14px"><div class="row between" style="margin-bottom:8px"><b>${icon('file-text', { size: 16 })} دفترچه سؤالات آزمون (PDF)</b><a class="btn ghost sm" href="${esc(ex.pdf_url)}" target="_blank">باز کردن در تب جدید</a></div><iframe src="${esc(ex.pdf_url)}" title="دفترچه سؤالات" style="width:100%;height:460px;border:1px solid var(--line);border-radius:10px;background:#fff"></iframe></div>` : ''}

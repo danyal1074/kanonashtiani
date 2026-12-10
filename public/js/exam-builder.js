@@ -1,6 +1,6 @@
 // سازندهٔ حرفه‌ای آزمون برای پنل معلم: چهار مرحله، خلاصهٔ زنده، پیش‌نویس خودکار
 // فقط رابط کاربری است؛ قرارداد API همان /api/teacher/exams قبلی است.
-import { api, post, esc, fa, num, $, $$, on, toast, busy, setHead, icon, dateField, readDate, gradeName, formData, en, fileToData, tehranIso, empty } from './core.js';
+import { api, post, esc, fa, num, $, $$, on, toast, busy, modal, setHead, icon, dateField, readDate, gradeName, formData, en, fileToData, tehranIso, empty } from './core.js';
 
 const DRAFT_KEY = 'roshd.examBuilder.draft.v2';
 const MAX_Q = 60;
@@ -37,6 +37,10 @@ export async function examBuilderView(el) {
     pdfName: '',
     duration: 20,
     shuffle: true,
+    negativeMarking: false,
+    singleAttempt: false,
+    resumeAllowed: true,
+    lateEntryMin: 0,
     stDate: null, stTime: '08:00',
     dlDate: null, dlTime: '23:59',
     _pdfFile: null,
@@ -207,7 +211,7 @@ export async function examBuilderView(el) {
     if (st.kind === 'online') {
       return `<div class="row between wrap" style="gap:8px;margin-bottom:10px">
           <div class="card-title" style="margin:0">${icon('clipboard', { size: 18 })} سؤال‌های تستی (${num(st.questions.length)} از ${num(MAX_Q)})</div>
-          <div class="row" style="gap:6px"><button type="button" class="btn sm soft" id="ebAddQ">${icon('plus', { size: 15 })} افزودن سؤال</button></div>
+          <div class="row" style="gap:6px"><button type="button" class="btn sm soft" id="ebFromBank">${icon('database', { size: 15 })} افزودن از بانک سؤال</button><button type="button" class="btn sm soft" id="ebAddQ">${icon('plus', { size: 15 })} سؤال خالی</button></div>
         </div>
         ${st.questions.map(questionCard).join('')}
         <div class="row" style="margin-top:6px"><button type="button" class="btn soft" id="ebAddQ2">${icon('plus', { size: 15 })} افزودن سؤال</button></div>`;
@@ -239,6 +243,10 @@ export async function examBuilderView(el) {
     </div>
     <div class="stack" style="gap:8px;margin-top:10px">
       ${st.kind === 'online' ? `<label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" id="ebShuffle" ${st.shuffle ? 'checked' : ''}> <span class="small">تصادفی‌سازی ترتیب سؤال‌ها برای هر دانش‌آموز (ضدتقلب)</span></label>` : ''}
+      ${st.kind === 'online' ? `<label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" id="ebNeg" ${st.negativeMarking ? 'checked' : ''}> <span class="small">نمرهٔ منفی: هر پاسخ غلط یک‌سوم نمرهٔ سؤال را کم می‌کند</span></label>
+      <label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" id="ebSingle" ${st.singleAttempt ? 'checked' : ''}> <span class="small">فقط یک‌بار شرکت (پس از ارسال، آزمون دوباره باز نمی‌شود)</span></label>
+      <label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" id="ebResume" ${st.resumeAllowed ? 'checked' : ''}> <span class="small">امکان ادامهٔ آزمون قطع‌شده (بستن مرورگر یا رفتن به صفحهٔ دیگر)</span></label>` : ''}
+      <div class="field" style="max-width:280px"><label>مهلت ورود پس از شروع (دقیقه، صفر = بدون محدودیت)</label><input class="input" type="number" id="ebLate" min="0" max="180" value="${st.lateEntryMin}"></div>
       <div class="tiny muted">اگر زمان شروع خالی بماند، آزمون از لحظهٔ ساخت در دسترس است. مهلت خالی یعنی بدون محدودیت زمانی پایان.</div>
     </div>`;
 
@@ -257,6 +265,7 @@ export async function examBuilderView(el) {
         ${st.kind === 'online' ? `<div class="row between"><span class="small muted">تصادفی‌سازی</span><b class="small">${st.shuffle ? 'فعال' : 'خاموش'}</b></div>` : ''}
         ${st.kind !== 'online' ? `<div class="row between"><span class="small muted">کلید</span><b class="small">${num(keyFilled())} از ${num(st.keyCount)}</b></div>` : ''}
       </div>
+      <div class="row wrap" style="gap:8px;margin-top:12px"><button type="button" class="btn sm ghost" id="ebPreview">${icon('eye', { size: 15 })} پیش‌نمایش دانش‌آموز</button></div>
       ${pr.length ? `<div class="card flat" style="margin-top:12px;padding:10px;border:1px solid #fca5a5;background:#fef2f2"><b class="small" style="color:#b91c1c">قبل از انتشار این‌ها را کامل کنید:</b><ul class="tiny" style="margin:6px 0 0;padding-inline-start:18px;color:#b91c1c">${pr.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></div>` : `<div class="card flat" style="margin-top:12px;padding:10px;border:1px solid #a7f3d0;background:#ecfdf5"><b class="small" style="color:#047857">آمادهٔ انتشار است ✓</b></div>`}`;
   };
 
@@ -308,6 +317,8 @@ export async function examBuilderView(el) {
     });
 
     // مرحله ۲
+    const fb = $('#ebFromBank', el); if (fb) fb.onclick = bankModal;
+    const pv = $('#ebPreview', el); if (pv) pv.onclick = previewModal;
     on(el, 'input', '[data-qt]', (e, ta) => { st.questions[Number(ta.dataset.qt)].text = ta.value; saveDraft(); });
     on(el, 'input', '[data-qo]', (e, inp) => { const [i, j] = inp.dataset.qo.split(',').map(Number); st.questions[i].options[j] = inp.value; saveDraft(); });
     on(el, 'change', '[data-qa]', (e, r) => { st.questions[Number(r.dataset.qa)].answer = Number(r.value); saveDraft(); renderStep(); renderAside(); });
@@ -336,8 +347,78 @@ export async function examBuilderView(el) {
     const stT = $('#ebStTime', el); if (stT) stT.onchange = () => { st.stTime = stT.value; saveDraft(); renderAside(); };
     const dlT = $('#ebDlTime', el); if (dlT) dlT.onchange = () => { st.dlTime = dlT.value; saveDraft(); renderAside(); };
     const sh = $('#ebShuffle', el); if (sh) sh.onchange = () => { st.shuffle = sh.checked; saveDraft(); renderAside(); };
+    const neg = $('#ebNeg', el); if (neg) neg.onchange = () => { st.negativeMarking = neg.checked; saveDraft(); renderAside(); };
+    const one = $('#ebSingle', el); if (one) one.onchange = () => { st.singleAttempt = one.checked; saveDraft(); renderAside(); };
+    const resm = $('#ebResume', el); if (resm) resm.onchange = () => { st.resumeAllowed = resm.checked; saveDraft(); renderAside(); };
+    const late = $('#ebLate', el); if (late) late.onchange = () => { st.lateEntryMin = Math.max(0, Math.min(180, Number(en(late.value)) || 0)); late.value = st.lateEntryMin; saveDraft(); renderAside(); };
     const bd = $('[data-date="ebSt"]', el); if (bd) bd.onchange = () => { st.stDate = readDate(el, 'ebSt'); saveDraft(); renderAside(); };
     const dl = $('[data-date="ebDl"]', el); if (dl) dl.onchange = () => { st.dlDate = readDate(el, 'ebDl'); saveDraft(); renderAside(); };
+  };
+
+  // ---------- بانک سؤال ----------
+  const bankModal = () => {
+    const m = modal({
+      title: 'افزودن سؤال از بانک سؤال', wide: true,
+      body: `<div class="row wrap" style="gap:8px;margin-bottom:10px">
+          <input class="input" id="bkQ" placeholder="جست‌وجوی متن یا مبحث…" style="max-width:240px">
+          <select class="input" id="bkD" style="max-width:150px"><option value="">همهٔ سطح‌ها</option>${[1, 2, 3, 4, 5].map((d) => `<option value="${d}">سطح ${fa(d)}</option>`).join('')}</select>
+          <button type="button" class="btn sm" id="bkGo">جست‌وجو</button>
+          <span class="grow"></span>
+          <button type="button" class="btn sm green" id="bkAdd" disabled>افزودن انتخاب‌شده‌ها</button>
+        </div>
+        <div id="bkList" class="stack" style="gap:8px;max-height:56vh;overflow:auto"></div>`,
+      actions: [{ label: 'بستن', cls: 'ghost', value: true }],
+    });
+    let picked = new Set();
+    let items = [];
+    const draw = () => {
+      $('#bkList', m).innerHTML = items.length ? items.map((q, i) => `<label class="card flat" style="padding:10px;display:flex;gap:8px;align-items:flex-start;cursor:pointer">
+          <input type="checkbox" data-pick="${i}" ${picked.has(i) ? 'checked' : ''}>
+          <span class="grow"><b class="small">${esc(q.text).slice(0, 160)}</b>
+            <span class="tiny muted" style="display:block;margin-top:4px">${esc(q.book || '')} · سطح ${fa(q.difficulty)}${q.topic ? ' · ' + esc(q.topic) : ''} · کلید: گزینه ${fa(q.answer + 1)}</span>
+            <span class="tiny" style="display:block;margin-top:4px">${q.options.map((o, j) => `${fa(j + 1)}) ${esc(o)}`).join(' • ')}</span>
+          </span>
+        </label>`).join('') : empty('database', 'سؤالی با این فیلترها پیدا نشد');
+      const btn = $('#bkAdd', m); if (btn) btn.disabled = !picked.size;
+    };
+    const load = async () => {
+      const q = $('#bkQ', m).value.trim();
+      const d = $('#bkD', m).value;
+      try {
+        items = await api(`/api/teacher/exam-bank/questions?limit=30${d ? `&difficulty=${d}` : ''}${q ? `&q=${encodeURIComponent(q)}` : ''}`);
+      } catch { items = []; }
+      picked = new Set();
+      draw();
+    };
+    on(m, 'change', '[data-pick]', (e, c) => { const i = Number(c.dataset.pick); if (c.checked) picked.add(i); else picked.delete(i); $('#bkAdd', m).disabled = !picked.size; });
+    $('#bkGo', m).onclick = () => load();
+    $('#bkQ', m).onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); load(); } };
+    $('#bkAdd', m).onclick = () => {
+      const chosen = [...picked].map((i) => items[i]).filter(Boolean);
+      const room = MAX_Q - st.questions.length;
+      const take = chosen.slice(0, Math.max(0, room));
+      take.forEach((q) => st.questions.push({ text: q.text, options: q.options, answer: q.answer }));
+      if (chosen.length > take.length) toast(`فقط ${fa(take.length)} سؤال جا شد (سقف ۶۰)`, 'err');
+      saveDraft(); renderStep(); renderAside();
+      toast(`${fa(take.length)} سؤال از بانک اضافه شد`, 'ok');
+      load();
+    };
+    load();
+  };
+
+  // ---------- پیش‌نمایش دانش‌آموز ----------
+  const previewModal = () => {
+    const qs = st.kind === 'online' ? st.questions.filter((q) => q.text.trim()) : [];
+    modal({
+      title: 'پیش‌نمایش دانش‌آموز', wide: true,
+      body: `<div class="card flat" style="padding:14px">
+        <div class="row between wrap"><b>${esc(st.title || 'آزمون بدون عنوان')}</b><span class="badge">${fa(qs.length || st.keyCount)} سؤال · ${fa(st.duration)} دقیقه</span></div>
+        ${st.negativeMarking ? '<div class="tiny" style="color:#b91c1c;margin-top:6px">این آزمون نمرهٔ منفی دارد</div>' : ''}
+        ${st.singleAttempt ? '<div class="tiny muted" style="margin-top:4px">فقط یک‌بار شرکت مجاز است</div>' : ''}
+        <div class="stack" style="gap:12px;margin-top:12px">${(qs.length ? qs : st.questions).map((q, i) => `<div class="card" style="padding:10px"><b class="small">سؤال ${fa(i + 1)}</b><div style="margin:6px 0">${esc(q.text || '—')}</div><div class="stack" style="gap:4px">${(q.options || []).map((o, j) => `<div class="small">${fa(j + 1)}) ${esc(o)}</div>`).join('')}</div></div>`).join('')}</div>
+      </div>`,
+      actions: [{ label: 'بستن', cls: 'ghost', value: true }],
+    });
   };
 
   const publish = (btn) => busy(btn, async () => {
@@ -354,6 +435,8 @@ export async function examBuilderView(el) {
       title: st.title.trim(), subject: st.subject, grade: gradeOf(), kind: st.kind,
       class_ids: st.classIds, class_id: st.classIds.length ? st.classIds[0] : null,
       duration_min: st.duration, starts_at, deadline, shuffle_questions: st.shuffle ? 1 : 0,
+      negative_marking: st.negativeMarking ? 1 : 0, single_attempt: st.singleAttempt ? 1 : 0,
+      resume_allowed: st.resumeAllowed ? 1 : 0, late_entry_min: st.lateEntryMin,
       pdf_file, questions: qs,
     };
     const r = await post('/api/teacher/exams', body);

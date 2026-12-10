@@ -159,7 +159,13 @@ export function examWithResults(e) {
   });
   const pdf_url = e.pdf_path ? (String(e.pdf_path).startsWith('/') ? e.pdf_path : `/uploads/${e.pdf_path}`) : null;
   const absences = all('SELECT student_id, created_at FROM exam_absences WHERE exam_id=?', e.id);
-  return { ...e, questions, question_stats, pdf_url, students, absences,
+  // مقایسه با میانگین کانون (همان پایه، آزمون‌های آنلاین دیگر)
+  const centerAvgRow = get(`SELECT AVG(r.percent) a FROM exam_results r JOIN exams x ON x.id=r.exam_id
+    WHERE x.center_id=? AND x.grade=? AND x.kind='online' AND x.id<>?`, e.center_id, e.grade, e.id);
+  const center_avg = centerAvgRow?.a == null ? null : Math.round(centerAvgRow.a);
+  // رویدادهای نظارتی (خروج از تب و…)
+  const events = all('SELECT student_id, kind, COUNT(*) n FROM exam_events WHERE exam_id=? GROUP BY student_id, kind', e.id);
+  return { ...e, questions, question_stats, pdf_url, students, absences, center_avg, events,
     results: results.map(({ answers, ...rest }) => rest),
     avg: results.length ? Math.round(results.reduce((a, r) => a + r.percent, 0) / results.length) : null };
 }
@@ -345,6 +351,10 @@ export default function register(r) {
     const deadline = b.deadline ? String(b.deadline).trim().slice(0, 32) : null;
     const subject = clampStr(b.subject, 40);
     const shuffleQ = !isPdfMode && b.shuffle_questions ? 1 : 0;
+    const negMark = b.negative_marking ? 1 : 0;
+    const singleAttempt = b.single_attempt ? 1 : 0;
+    const resumeAllowed = b.resume_allowed === false || Number(b.resume_allowed) === 0 ? 0 : 1;
+    const lateEntryMin = Math.max(0, Math.min(180, Number(b.late_entry_min) || 0));
     let pdfPath = null;
     if (b.pdf_file) {
       pdfPath = saveUpload(b.pdf_file, 50);
@@ -357,8 +367,8 @@ export default function register(r) {
       tx(() => {
         for (const cid of rawClassIds) {
           const targetClass = ownClass(ctx.user.id, cid);
-          const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, shuffle_questions, questions, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-            ctx.user.center_id, title, kind, subject, targetClass.grade, targetClass.id, durationMin, startsAt, deadline, pdfPath, shuffleQ, JSON.stringify(qs), ctx.user.id);
+          const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            ctx.user.center_id, title, kind, subject, targetClass.grade, targetClass.id, durationMin, startsAt, deadline, pdfPath, shuffleQ, JSON.stringify(qs), ctx.user.id, negMark, singleAttempt, resumeAllowed, lateEntryMin);
           ids.push(Number(res.lastInsertRowid));
         }
       });
@@ -372,10 +382,33 @@ export default function register(r) {
     } else if (!cls.some((c) => c.grade === grade)) {
       fail(403, 'این پایه را تدریس نمی‌کنید');
     }
-    const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, shuffle_questions, questions, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      ctx.user.center_id, title, kind, subject, grade, classId, durationMin, startsAt, deadline, pdfPath, shuffleQ, JSON.stringify(qs), ctx.user.id);
+    const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      ctx.user.center_id, title, kind, subject, grade, classId, durationMin, startsAt, deadline, pdfPath, shuffleQ, JSON.stringify(qs), ctx.user.id, negMark, singleAttempt, resumeAllowed, lateEntryMin);
     return { ok: true, id: Number(res.lastInsertRowid) };
   });
+  // انتخاب سؤال از بانک سؤال (برای سازندهٔ آزمون)
+  r.get('/api/teacher/exam-bank/questions', T, (ctx) => {
+    const diff = Number(ctx.query.difficulty);
+    const term = clampStr(ctx.query.q, 60);
+    const limit = Math.min(50, Math.max(1, Number(ctx.query.limit) || 20));
+    const hasDiff = Number.isInteger(diff) && diff >= 1 && diff <= 5;
+    const rows = all(`SELECT q.id, q.stem, q.options_json, q.answer_json, q.difficulty, q.topic, b.title book_title
+      FROM questions q JOIN textbooks b ON b.id=q.book_id
+      WHERE q.type='single_choice' AND (q.center_id IS NULL OR q.center_id=?)
+      ${hasDiff ? 'AND q.difficulty=?' : ''}
+      ${term ? 'AND (q.stem LIKE ? OR q.topic LIKE ?)' : ''}
+      ORDER BY q.id DESC LIMIT ${limit}`,
+      ...[ctx.user.center_id, ...(hasDiff ? [diff] : []), ...(term ? [`%${term}%`, `%${term}%`] : [])]);
+    return rows.map((r) => {
+      let opts = [];
+      try { opts = JSON.parse(r.options_json || '[]'); } catch { opts = []; }
+      const texts = Array.isArray(opts) ? opts.map((o) => (typeof o === 'string' ? o : (o && o.text) || '')).filter(Boolean) : [];
+      let answer = null;
+      try { const a = JSON.parse(r.answer_json); answer = Number(Array.isArray(a) ? a[0] : a); } catch { answer = null; }
+      return { id: r.id, text: r.stem, options: texts.slice(0, 4), answer: Number.isInteger(answer) && answer >= 0 && answer <= 3 ? answer : null, difficulty: r.difficulty, topic: r.topic || '', book: r.book_title };
+    }).filter((x) => x.text && x.options.length === 4 && x.answer !== null);
+  });
+
   r.post('/api/teacher/exams/ai-generate', T, async (ctx) => {
     const b = ctx.body;
     const subject = clampStr(b.subject, 40) || 'ریاضی';

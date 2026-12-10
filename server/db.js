@@ -1200,6 +1200,25 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
       );
     `);
   },
+  // نسخه ۳۹: قواعد آزمون (نمرهٔ منفی، یک‌بار شرکت، ادامه، ورود با تأخیر) و رویدادهای نظارتی
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(exams)').all().map((c) => c.name);
+    if (!cols.includes('negative_marking')) database.exec('ALTER TABLE exams ADD COLUMN negative_marking INTEGER DEFAULT 0');
+    if (!cols.includes('single_attempt')) database.exec('ALTER TABLE exams ADD COLUMN single_attempt INTEGER DEFAULT 0');
+    if (!cols.includes('resume_allowed')) database.exec('ALTER TABLE exams ADD COLUMN resume_allowed INTEGER DEFAULT 1');
+    if (!cols.includes('late_entry_min')) database.exec('ALTER TABLE exams ADD COLUMN late_entry_min INTEGER DEFAULT 0');
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS exam_events (
+        id INTEGER PRIMARY KEY,
+        exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        detail TEXT,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS ix_exam_events ON exam_events(exam_id, student_id);
+    `);
+  },
 ];
 
 export function migrate(database = db) {

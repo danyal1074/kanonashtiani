@@ -246,6 +246,11 @@ export default function register(r) {
     if (get('SELECT 1 FROM exam_results WHERE exam_id=? AND student_id=?', e.id, ctx.user.id)) fail(400, 'این آزمون را قبلاً داده‌ای');
     if (e.starts_at && Date.now() < new Date(e.starts_at).getTime()) fail(400, 'زمان شروع این آزمون هنوز نرسیده است');
     if (e.deadline && Date.now() > new Date(e.deadline).getTime()) fail(400, 'مهلت شرکت در این آزمون به پایان رسیده است');
+    const priorAttempt = get('SELECT started_at FROM exam_attempts WHERE exam_id=? AND student_id=?', e.id, ctx.user.id);
+    if (priorAttempt && Number(e.resume_allowed) === 0) fail(400, 'این آزمون یک‌بار آغاز شده و ادامهٔ آن مجاز نیست');
+    if (e.starts_at && Number(e.late_entry_min) > 0 && Date.now() > new Date(e.starts_at).getTime() + Number(e.late_entry_min) * 60000) {
+      fail(400, 'مهلت ورود به این آزمون گذشته است');
+    }
     run('INSERT OR IGNORE INTO exam_attempts (exam_id, student_id, started_at) VALUES (?,?,?)', e.id, ctx.user.id, nowIso());
     const at = get('SELECT started_at FROM exam_attempts WHERE exam_id=? AND student_id=?', e.id, ctx.user.id);
     const rawQs = JSON.parse(e.questions).map((q, idx) => ({ idx, text: q.text, options: q.options, subject: q.subject, ...(q.image ? { image: q.image } : {}) }));
@@ -260,7 +265,7 @@ export default function register(r) {
     }
     const qs = order.map((idx) => { const { idx: _, ...safe } = rawQs[idx]; return safe; });
     const pdf_url = e.pdf_path ? (String(e.pdf_path).startsWith('/') ? e.pdf_path : `/uploads/${e.pdf_path}`) : null;
-    return { id: e.id, title: e.title, duration_min: e.duration_min, started_at: at.started_at, server_now: nowIso(), pdf_url, order, questions: qs };
+    return { id: e.id, title: e.title, duration_min: e.duration_min, started_at: at.started_at, server_now: nowIso(), pdf_url, order, questions: qs, negative_marking: !!e.negative_marking, single_attempt: !!e.single_attempt, resume_allowed: Number(e.resume_allowed) !== 0, late_entry_min: Number(e.late_entry_min) || 0 };
   });
   r.post('/api/student/exams/:id/submit', S, (ctx) => {
     const e = examFor(ctx);
@@ -285,6 +290,16 @@ export default function register(r) {
     const res = saveExamResult(e, ctx.user.id, answers, 'online');
     return { ...res, expired: false, title: e.title, questions: releasedQuestions(e,qs), answers };
   });
+  // ثبت رویداد نظارتی (خروج از تب، چسباندن، …) برای گزارش معلم
+  r.post('/api/student/exams/:id/event', S, (ctx) => {
+    const e = examFor(ctx);
+    const kind = ['blur', 'focus', 'paste', 'copy', 'fullscreen_exit'].includes(ctx.body?.kind) ? ctx.body.kind : null;
+    if (!kind) fail(400, 'نوع رویداد نامعتبر است');
+    const n = get('SELECT COUNT(*) n FROM exam_events WHERE exam_id=? AND student_id=?', e.id, ctx.user.id).n;
+    if (n < 100) run('INSERT INTO exam_events (exam_id, student_id, kind, detail) VALUES (?,?,?,?)', e.id, ctx.user.id, kind, clampStr(ctx.body?.detail, 200) || null);
+    return { ok: true, total: Math.min(100, n + 1) };
+  });
+
   r.get('/api/student/results', S, (ctx) => studentResults(ctx.user.id));
   r.get('/api/student/results/:id', S, (ctx) => {
     const row = get('SELECT r.*, e.title, e.kind, e.questions, e.subject,e.deadline FROM exam_results r JOIN exams e ON e.id=r.exam_id WHERE r.exam_id=? AND r.student_id=?', Number(ctx.params.id), ctx.user.id);
