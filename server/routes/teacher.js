@@ -7,6 +7,7 @@ import { fail, ymd, addDays, weekStart, faWeekday, clampStr, saveUpload, hashPas
 import { addPoints, totalPoints, levelOf, gradeRanking, saveExamResult, ensureLearningPath, generateLearningPath, subjectScores, markExamAbsence, examPoints } from '../logic.js';
 import { studentResults, studyWeek } from './student.js';
 import { syncStudentsLater } from '../classroom.js';
+import { sendSms, smsProvider } from '../sms.js';
 import { generateExamQuestions, extractTextExamFromBookPages } from '../exam-ai.js';
 
 const T = { roles: ['teacher'] };
@@ -530,6 +531,33 @@ export default function register(r) {
       if (pts > 0) addPoints(sid, pts, 'آزمون', `نتیجه آزمون تشریحی «${e.title}» (${percent}٪)`, `exam:${e.id}`);
     });
     return { ok: true, percent };
+  });
+
+  // یادآوری پیامکی آزمون به دانش‌آموزان
+  r.post('/api/teacher/exams/:id/remind', T, async (ctx) => {
+    const e = ownExam(ctx);
+    const center = get('SELECT name FROM centers WHERE id=?', ctx.user.center_id);
+    const rows = all(`SELECT u.id, u.full_name, u.mobile, s.parent_phone FROM students s JOIN users u ON u.id=s.user_id
+      WHERE u.active=1 AND u.center_id=? AND s.grade=? ${e.class_id ? 'AND s.class_id=?' : ''}`,
+      ...[ctx.user.center_id, e.grade, ...(e.class_id ? [e.class_id] : [])]);
+    const provider = smsProvider();
+    if (provider !== 'simulated' && ctx.body?.confirm_send !== true) {
+      return { ok: false, needs_confirm: true, provider, total: rows.length };
+    }
+    const list = rows.map((r) => ({ ...r, phone: String(r.mobile || r.parent_phone || '').trim() })).filter((r) => r.phone);
+    if (!list.length) fail(400, 'برای دانش‌آموزان این آزمون شماره‌ای ثبت نشده است');
+    const when = e.starts_at
+      ? new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' }).format(new Date(e.starts_at))
+      : 'به‌زودی';
+    const text = `${center?.name || 'کانون'}: یادآوری آزمون «${e.title}» — ${when}، ${e.duration_min} دقیقه. ورود از پنل رشد نخبه`;
+    const result = { ok: true, total: rows.length, sent: 0, failed: 0, skipped: rows.length - list.length, simulated: smsProvider() === 'simulated', errors: [] };
+    for (let i = 0; i < list.length; i += 5) {
+      await Promise.all(list.slice(i, i + 5).map(async (r) => {
+        const res = await sendSms(r.phone, text, { center_id: ctx.user.center_id, student_id: r.id, message_type: 'exam' });
+        if (res.ok) result.sent++; else { result.failed++; if (result.errors.length < 3) result.errors.push(res.error); }
+      }));
+    }
+    return result;
   });
 
   // ---------- دانش‌آموزان و مسیر یادگیری ----------

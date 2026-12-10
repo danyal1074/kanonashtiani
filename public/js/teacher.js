@@ -5,7 +5,7 @@ import { exerciseView, attemptView, quizView, papersView, paperView } from './te
 import * as L from './legacy.js';
 import { examBuilderView } from './exam-builder.js';
 import { api, post, put, del, esc, fa, num, pct, $, $$, on, toast, busy, modal, confirmBox, setHead, avatar, progress, ring, empty, cdHtml, jdate, jtime, jshort,
-  timeAgo, subjIcon, gradeName, dateField, readDate, tehranIso, fileToData, barChart, lineChart, WEEKDAYS, addDays, formData, state, en, icon, kpiCard, nameAvatar, JMONTHS, jparts } from './core.js';
+  timeAgo, subjIcon, gradeName, dateField, readDate, tehranIso, fileToData, barChart, lineChart, WEEKDAYS, addDays, formData, state, en, icon, kpiCard, nameAvatar, JMONTHS, jparts, printOverlay } from './core.js';
 import { messagesView, announcementsView, accountView } from './common.js';
 import { openScanner, printSheet, MAX_Q } from './omr.js';
 import * as UI from './teacher-ui.js';
@@ -288,7 +288,7 @@ async function examDetail(el, { id }) {
   if (e.descriptive) return descriptiveDetail(el, e, id);
   const done = new Set(e.results.map((r) => r.student_id));
   setHead(`${esc(e.title)}`, `${e.pdf_url ? 'آزمون PDF آنلاین' : (e.kind === 'online' ? 'آزمون آنلاین' : 'آزمون کاغذی')} • پایه ${gradeName(e.grade)} • ${fa(e.questions.length)} سؤال`,
-    `<a class="btn ghost sm" href="#/exams">→ آزمون‌ها</a> ${e.pdf_url ? `<a class="btn ghost sm" href="${esc(e.pdf_url)}" target="_blank">${icon('file-text', { size: 16 })} فایل PDF</a>` : ''} <button class="btn ghost sm" id="posterBtn">${icon('award', { size: 16 })} پوستر نفرات برتر</button> <button class="btn ghost sm" id="printSheet">${icon('printer', { size: 16 })} پاسخ‌برگ</button> <button class="btn sm green" id="scan">${icon('camera', { size: 16 })} اسکن پاسخ‌برگ</button> <button class="btn ghost sm" id="shareBtn">${icon('send', { size: 16 })} لینک و پوستر</button> <button class="btn ghost sm" id="delExam" aria-label="حذف آزمون">${icon('trash', { size: 16 })}</button>`);
+    `<a class="btn ghost sm" href="#/exams">→ آزمون‌ها</a> ${e.pdf_url ? `<a class="btn ghost sm" href="${esc(e.pdf_url)}" target="_blank">${icon('file-text', { size: 16 })} فایل PDF</a>` : ''} <button class="btn ghost sm" id="posterBtn">${icon('award', { size: 16 })} پوستر نفرات برتر</button> <button class="btn ghost sm" id="printSheet">${icon('printer', { size: 16 })} پاسخ‌برگ</button> <button class="btn sm green" id="scan">${icon('camera', { size: 16 })} اسکن پاسخ‌برگ</button> <button class="btn ghost sm" id="shareBtn">${icon('send', { size: 16 })} لینک و پوستر</button> <button class="btn ghost sm" id="remindBtn">${icon('message', { size: 16 })} یادآوری پیامکی</button> <button class="btn ghost sm" id="printReports">${icon('printer', { size: 16 })} کارنامه‌های چاپی</button> <button class="btn ghost sm" id="delExam" aria-label="حذف آزمون">${icon('trash', { size: 16 })}</button>`);
   const dist = [0, 0, 0, 0, 0];
   e.results.forEach((r) => { dist[Math.min(4, Math.floor(r.percent / 20))]++; });
   const absentSet = new Set((e.absences || []).map((a) => a.student_id));
@@ -303,8 +303,8 @@ async function examDetail(el, { id }) {
     }).join('')}</tbody></table></div></div>` : '';
   el.innerHTML = `<div class="grid c3"><div class="card center tint-violet">${ring(e.avg || 0, { size: 140, label: e.avg == null ? '—' : pct(e.avg), sub: 'میانگین' })}<div class="small" style="margin-top:8px">${fa(e.results.length)} از ${fa(e.students.length)} نفر شرکت کرده‌اند</div>${e.center_avg != null ? `<div class="tiny muted" style="margin-top:4px">میانگین کانون: ${pct(e.center_avg)}</div>` : ''}${e.negative_marking ? '<div class="tiny" style="color:#b91c1c;margin-top:4px">نمرهٔ منفی فعال است</div>' : ''}</div>
     <div class="card span2"><div class="card-title"><span class="ib">${icon('chart', { size: 18 })}</span>توزیع درصدها</div>${barChart(['۰-۲۰', '۲۰-۴۰', '۴۰-۶۰', '۶۰-۸۰', '۸۰-۱۰۰'].map((l, i) => ({ label: l, values: [dist[i]] })), [{ name: 'تعداد دانش‌آموز', color: '#0B5F66' }], { height: 180, fmt: (v) => fa(Math.round(v)) })}</div></div>
-    <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('award', { size: 18 })}</span>رتبه‌بندی و نتایج</div><div class="table-wrap"><table class="table"><thead><tr><th>رتبه</th><th>دانش‌آموز</th><th>کلاس</th><th>درست/غلط/نزده</th><th>درصد</th><th>روش</th><th>نظارت</th></tr></thead><tbody>
-    ${e.results.map((r) => `<tr><td><b><span class="badge ${r.rank <= 3 ? 'yellow' : 'gray'}" style="min-width:28px;justify-content:center">${fa(r.rank)}</span></b></td><td>${esc(r.full_name)}</td><td>${esc(r.class_name || '')}</td><td><span class="pos">${fa(r.correct)}</span> / <span class="neg">${fa(r.wrong)}</span> / ${fa(r.blank)}</td><td><b>${pct(r.percent)}</b></td><td><span class="badge ${r.source === 'online' ? 'blue' : 'orange'}">${r.source === 'online' ? 'آنلاین' : 'اسکن'}</span></td><td>${evMap.get(r.student_id) ? `<span class="badge red">${fa(evMap.get(r.student_id))} خروج</span>` : '—'}</td></tr>`).join('') || `<tr><td colspan="6">${empty('clock', 'هنوز نتیجه‌ای ثبت نشده')}</td></tr>`}</tbody></table></div></div>
+    <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('award', { size: 18 })}</span>رتبه‌بندی و نتایج</div><div class="table-wrap"><table class="table"><thead><tr><th>رتبه</th><th>دانش‌آموز</th><th>کلاس</th><th>درست/غلط/نزده</th><th>درصد</th><th>روش</th><th>نظارت</th><th></th></tr></thead><tbody>
+    ${e.results.map((r) => `<tr><td><b><span class="badge ${r.rank <= 3 ? 'yellow' : 'gray'}" style="min-width:28px;justify-content:center">${fa(r.rank)}</span></b></td><td>${esc(r.full_name)}</td><td>${esc(r.class_name || '')}</td><td><span class="pos">${fa(r.correct)}</span> / <span class="neg">${fa(r.wrong)}</span> / ${fa(r.blank)}</td><td><b>${pct(r.percent)}</b></td><td><span class="badge ${r.source === 'online' ? 'blue' : 'orange'}">${r.source === 'online' ? 'آنلاین' : 'اسکن'}</span></td><td>${evMap.get(r.student_id) ? `<span class="badge red">${fa(evMap.get(r.student_id))} خروج</span>` : '—'}</td><td><button class="btn sm ghost" type="button" data-report="${r.student_id}">کارنامه</button></td></tr>`).join('') || `<tr><td colspan="6">${empty('clock', 'هنوز نتیجه‌ای ثبت نشده')}</td></tr>`}</tbody></table></div></div>
     ${qStatsHtml}
     <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('clock', { size: 18 })}</span>بدون نتیجه (${fa(e.students.length - done.size)})</div><div class="chips">${e.students.filter((s) => !done.has(s.id)).map((s) => `<button class="chip" data-scan="${s.id}">${esc(s.full_name)}</button>`).join('') || '—'}</div></div>
     <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib coral">${icon('alert', { size: 18 })}</span>غیبت در آزمون (${fa(absentSet.size)})</div>
@@ -389,6 +389,38 @@ async function examDetail(el, { id }) {
           try { await navigator.clipboard.writeText(url); toast('لینک کپی شد', 'ok'); } catch { toast('کپی نشد؛ متن را دستی بردارید', 'err'); }
         };
       },
+    });
+  };
+  const reportCard = (r) => `<div style="border:1px solid #cbd5e1;border-radius:12px;padding:18px;margin-bottom:14px;break-inside:avoid">
+    <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0b5f66;padding-bottom:8px;margin-bottom:10px">
+      <b style="font-size:16px">کارنامهٔ آزمون ${esc(e.title)}</b><span style="font-size:12px;color:#475569">${jdate(new Date().toISOString())}</span>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;font-size:13px">
+      <div><b>دانش‌آموز:</b> ${esc(r.full_name)}</div>
+      <div><b>کلاس:</b> ${esc(r.class_name || '—')}</div>
+      <div><b>روش:</b> ${r.source === 'online' ? 'آنلاین' : 'اسکن'}</div>
+      <div><b>درصد:</b> ${pct(r.percent)}</div>
+      <div><b>رتبه:</b> ${fa(r.rank)} از ${fa(e.results.length)}</div>
+      <div><b>میانگین آزمون:</b> ${e.avg == null ? '—' : pct(e.avg)}</div>
+      <div><b>پاسخ درست:</b> ${fa(r.correct)}</div>
+      <div><b>پاسخ غلط:</b> ${fa(r.wrong)}</div>
+      <div><b>بی‌پاسخ:</b> ${fa(r.blank)}</div>
+    </div>
+    <div style="margin-top:16px;font-size:11px;color:#64748b;display:flex;justify-content:space-between"><span>امضای معلم: ....................</span><span>امضای اولیا: ....................</span></div>
+  </div>`;
+  $('#printReports').onclick = () => {
+    if (!e.results.length) return toast('هنوز نتیجه‌ای برای چاپ نیست', 'err');
+    printOverlay(e.results.map(reportCard).join(''), `کارنامه‌های ${e.title}`);
+  };
+  on(el, 'click', '[data-report]', (ev, b) => {
+    const r = e.results.find((x) => String(x.student_id) === b.dataset.report);
+    if (r) printOverlay(reportCard(r), `کارنامه ${r.full_name}`);
+  });
+  $('#remindBtn').onclick = async (ev) => {
+    if (!(await confirmBox('یادآوری آزمون برای دانش‌آموزان این آزمون پیامک شود؟', 'ارسال پیامک'))) return;
+    busy(ev.currentTarget, async () => {
+      const r = await post(`/api/teacher/exams/${id}/remind`, { confirm_send: true });
+      toast(r.simulated ? `شبیه‌سازی: ${fa(r.sent)} پیامک در صندوق ثبت شد (بدون ارسال واقعی)` : `${fa(r.sent)} پیامک ارسال شد${r.failed ? `، ${fa(r.failed)} ناموفق` : ''}`, 'ok');
     });
   };
   $('#delExam').onclick = async () => { if (await confirmBox('آزمون و همه نتایج آن حذف شود؟', 'حذف')) { await del(`/api/teacher/exams/${id}`); toast('حذف شد', 'ok'); location.hash = '#/exams'; } };
