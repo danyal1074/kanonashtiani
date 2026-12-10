@@ -285,6 +285,7 @@ function examEditor(classes) {
 
 async function examDetail(el, { id }) {
   const e = await api(`/api/teacher/exams/${id}`);
+  if (e.descriptive) return descriptiveDetail(el, e, id);
   const done = new Set(e.results.map((r) => r.student_id));
   setHead(`${esc(e.title)}`, `${e.pdf_url ? 'آزمون PDF آنلاین' : (e.kind === 'online' ? 'آزمون آنلاین' : 'آزمون کاغذی')} • پایه ${gradeName(e.grade)} • ${fa(e.questions.length)} سؤال`,
     `<a class="btn ghost sm" href="#/exams">→ آزمون‌ها</a> ${e.pdf_url ? `<a class="btn ghost sm" href="${esc(e.pdf_url)}" target="_blank">${icon('file-text', { size: 16 })} فایل PDF</a>` : ''} <button class="btn ghost sm" id="posterBtn">${icon('award', { size: 16 })} پوستر نفرات برتر</button> <button class="btn ghost sm" id="printSheet">${icon('printer', { size: 16 })} پاسخ‌برگ</button> <button class="btn sm green" id="scan">${icon('camera', { size: 16 })} اسکن پاسخ‌برگ</button> <button class="btn ghost sm" id="shareBtn">${icon('send', { size: 16 })} لینک و پوستر</button> <button class="btn ghost sm" id="delExam" aria-label="حذف آزمون">${icon('trash', { size: 16 })}</button>`);
@@ -403,6 +404,35 @@ async function examDetail(el, { id }) {
       b.disabled = false;
     }
   });
+}
+
+async function descriptiveDetail(el, e, id) {
+  const done = new Map((e.text_answers || []).map((t) => [t.student_id, t]));
+  setHead(esc(e.title), `آزمون تشریحی • ${fa((e.questions || []).length)} سؤال • ${fa(done.size)} پاسخ ثبت‌شده`, `<a class="btn ghost sm" href="#/exams">→ آزمون‌ها</a> <button class="btn ghost sm" id="shareBtn">${icon('send', { size: 16 })} لینک و پوستر</button>`);
+  const rows = (e.text_answers || []).map((t) => {
+    const texts = (() => { try { return JSON.parse(t.answers_json); } catch { return []; } })();
+    return `<tr data-row="${t.student_id}">
+      <td><b>${esc(t.full_name)}</b></td>
+      <td>${e.questions.map((q, i) => `<div class="small" style="margin-bottom:6px"><b>${fa(i + 1)}.</b> ${esc(q.text)}
+<div class="muted">${esc(texts[i] || '—')}</div></div>`).join('')}</td>
+      <td><input class="input ltr" type="number" min="0" max="20" step="0.25" value="${t.score == null ? '' : t.score}" data-score="${t.student_id}" style="width:90px"></td>
+      <td><input class="input" data-fb="${t.student_id}" value="${esc(t.feedback || '')}" placeholder="بازخورد (اختیاری)" style="min-width:160px"></td>
+      <td><button class="btn sm green" data-grade="${t.student_id}">ثبت نمره</button></td>
+    </tr>`;
+  }).join('');
+  const notAnswered = (e.students || []).filter((s) => !done.has(s.id));
+  el.innerHTML = `<div class="card"><div class="card-title">${icon('file-text', { size: 18 })} پاسخ‌های تشریحی</div>
+    ${rows ? `<div class="table-wrap"><table class="table"><thead><tr><th>دانش‌آموز</th><th>پاسخ‌ها</th><th>نمره (از ۲۰)</th><th>بازخورد</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : empty('clock', 'هنوز پاسخی ثبت نشده است')}
+    ${notAnswered.length ? `<p class="tiny muted" style="margin-top:10px">پاسخ نداده‌اند: ${notAnswered.map((s) => esc(s.full_name)).join('، ')}</p>` : ''}</div>`;
+  $('#shareBtn').onclick = () => { location.hash = '#/exams'; };
+  on(el, 'click', '[data-grade]', (ev, b) => busy(b, async () => {
+    const sid = Number(b.dataset.grade);
+    const score = Number($(`[data-score="${sid}"]`, el).value);
+    const feedback = $(`[data-fb="${sid}"]`, el)?.value || '';
+    await post(`/api/teacher/exams/${id}/grade`, { student_id: sid, score, feedback });
+    toast('نمره ثبت شد و کارنامهٔ دانش‌آموز به‌روز شد', 'ok');
+    examDetail(el, { id });
+  }));
 }
 
 function openClassScoreModal(sid, sname, onDone) {

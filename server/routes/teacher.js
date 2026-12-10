@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { all, get, run, tx, UPLOAD_DIR } from '../db.js';
 import { fail, ymd, addDays, weekStart, faWeekday, clampStr, saveUpload, hashPassword, isValidNationalCode, normalizeNationalCode, normalizeIranianMobile, parseBirthDate } from '../util.js';
-import { addPoints, totalPoints, levelOf, gradeRanking, saveExamResult, ensureLearningPath, generateLearningPath, subjectScores, markExamAbsence } from '../logic.js';
+import { addPoints, totalPoints, levelOf, gradeRanking, saveExamResult, ensureLearningPath, generateLearningPath, subjectScores, markExamAbsence, examPoints } from '../logic.js';
 import { studentResults, studyWeek } from './student.js';
 import { syncStudentsLater } from '../classroom.js';
 import { generateExamQuestions, extractTextExamFromBookPages } from '../exam-ai.js';
@@ -165,7 +165,10 @@ export function examWithResults(e) {
   const center_avg = centerAvgRow?.a == null ? null : Math.round(centerAvgRow.a);
   // رویدادهای نظارتی (خروج از تب و…)
   const events = all('SELECT student_id, kind, COUNT(*) n FROM exam_events WHERE exam_id=? GROUP BY student_id, kind', e.id);
-  return { ...e, questions, question_stats, pdf_url, students, absences, center_avg, events,
+  const text_answers = e.descriptive
+    ? all('SELECT t.student_id, t.answers_json, t.score, t.feedback, t.graded_at, u.full_name FROM exam_text_answers t JOIN users u ON u.id=t.student_id WHERE t.exam_id=? ORDER BY u.full_name', e.id)
+    : [];
+  return { ...e, questions, question_stats, pdf_url, students, absences, center_avg, events, text_answers,
     results: results.map(({ answers, ...rest }) => rest),
     avg: results.length ? Math.round(results.reduce((a, r) => a + r.percent, 0) / results.length) : null };
 }
@@ -345,16 +348,41 @@ export default function register(r) {
     const title = clampStr(b.title, 150);
     if (!title) fail(400, 'عنوان آزمون را وارد کنید');
     const cls = teacherClasses(ctx.user.id);
-    const qs = parseQuestions(b.questions, kind === 'online' && !isPdfMode);
+    const qs = b.descriptive ? [] : parseQuestions(b.questions, kind === 'online' && !isPdfMode);
     const durationMin = Math.max(1, Math.min(180, Number(b.duration_min) || 15));
     const startsAt = b.starts_at ? String(b.starts_at).trim().slice(0, 32) : null;
     const deadline = b.deadline ? String(b.deadline).trim().slice(0, 32) : null;
     const subject = clampStr(b.subject, 40);
     const shuffleQ = !isPdfMode && b.shuffle_questions ? 1 : 0;
-    const negMark = b.negative_marking ? 1 : 0;
     const singleAttempt = b.single_attempt ? 1 : 0;
     const resumeAllowed = b.resume_allowed === false || Number(b.resume_allowed) === 0 ? 0 : 1;
     const lateEntryMin = Math.max(0, Math.min(180, Number(b.late_entry_min) || 0));
+    const descriptive = b.descriptive ? 1 : 0;
+    const reportMode = ['full', 'score', 'after_deadline'].includes(b.report_mode) ? b.report_mode : 'full';
+    if (descriptive) {
+      const rawQs = Array.isArray(b.questions) ? b.questions : [];
+      if (!rawQs.length || rawQs.length > 30) fail(400, 'آزمون تشریحی بین ۱ تا ۳۰ سؤال دارد');
+      const list = rawQs.map((q, i) => {
+        const text = clampStr(q.text, 1000);
+        if (!text) fail(400, `متن سؤال تشریحی ${i + 1} خالی است`);
+        return { text };
+      });
+      const cls2 = teacherClasses(ctx.user.id);
+      const classIds2 = Array.isArray(b.class_ids) ? b.class_ids.map(Number).filter(Boolean) : [];
+      const rows = classIds2.length
+        ? classIds2.map((cid) => ownClass(ctx.user.id, cid))
+        : [{ id: b.class_id ? ownClass(ctx.user.id, b.class_id).id : null, grade: (() => { const g = Number(b.grade); if (!b.class_id && !cls2.some((c) => c.grade === g)) fail(403, 'این پایه را تدریس نمی‌کنید'); return g; })() }];
+      const ids = [];
+      tx(() => {
+        for (const row of rows) {
+          const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            ctx.user.center_id, title, 'online', subject, row.grade, row.id, durationMin, startsAt, deadline, null, 0, JSON.stringify(list), ctx.user.id, 0, singleAttempt, resumeAllowed, lateEntryMin, 1, reportMode);
+          ids.push(Number(res.lastInsertRowid));
+        }
+      });
+      return { ok: true, id: ids[0], ids };
+    }
+    const negMark = b.negative_marking ? 1 : 0;
     let pdfPath = null;
     if (b.pdf_file) {
       pdfPath = saveUpload(b.pdf_file, 50);
@@ -367,8 +395,8 @@ export default function register(r) {
       tx(() => {
         for (const cid of rawClassIds) {
           const targetClass = ownClass(ctx.user.id, cid);
-          const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-            ctx.user.center_id, title, kind, subject, targetClass.grade, targetClass.id, durationMin, startsAt, deadline, pdfPath, shuffleQ, JSON.stringify(qs), ctx.user.id, negMark, singleAttempt, resumeAllowed, lateEntryMin);
+          const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            ctx.user.center_id, title, kind, subject, targetClass.grade, targetClass.id, durationMin, startsAt, deadline, pdfPath, shuffleQ, JSON.stringify(qs), ctx.user.id, negMark, singleAttempt, resumeAllowed, lateEntryMin, 0, reportMode);
           ids.push(Number(res.lastInsertRowid));
         }
       });
@@ -382,8 +410,8 @@ export default function register(r) {
     } else if (!cls.some((c) => c.grade === grade)) {
       fail(403, 'این پایه را تدریس نمی‌کنید');
     }
-    const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      ctx.user.center_id, title, kind, subject, grade, classId, durationMin, startsAt, deadline, pdfPath, shuffleQ, JSON.stringify(qs), ctx.user.id, negMark, singleAttempt, resumeAllowed, lateEntryMin);
+    const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      ctx.user.center_id, title, kind, subject, grade, classId, durationMin, startsAt, deadline, pdfPath, shuffleQ, JSON.stringify(qs), ctx.user.id, negMark, singleAttempt, resumeAllowed, lateEntryMin, 0, reportMode);
     return { ok: true, id: Number(res.lastInsertRowid) };
   });
   // انتخاب سؤال از بانک سؤال (برای سازندهٔ آزمون)
@@ -476,6 +504,32 @@ export default function register(r) {
     const n = JSON.parse(e.questions).length;
     const answers = Array.from({ length: n }, (_, i) => { const v = ctx.body.answers?.[i]; return Number.isInteger(v) && v >= 0 && v <= 3 ? v : null; });
     return saveExamResult(e, st.id, answers, 'scan');
+  });
+
+  // نمره‌دهی دستی آزمون تشریحی
+  r.post('/api/teacher/exams/:id/grade', T, (ctx) => {
+    const e = ownExam(ctx);
+    if (!e.descriptive) fail(400, 'این آزمون تشریحی نیست');
+    const sid = Number(ctx.body?.student_id);
+    const row = get('SELECT * FROM exam_text_answers WHERE exam_id=? AND student_id=?', e.id, sid);
+    if (!row) fail(404, 'پاسخ این دانش‌آموز ثبت نشده است');
+    const score = Number(ctx.body?.score);
+    if (!Number.isFinite(score) || score < 0 || score > 20) fail(400, 'نمره باید بین ۰ تا ۲۰ باشد');
+    const percent = Math.round(score * 50) / 10;
+    const feedback = clampStr(ctx.body?.feedback, 1000) || null;
+    const already = get('SELECT 1 FROM exam_results WHERE exam_id=? AND student_id=?', e.id, sid);
+    tx(() => {
+      run("UPDATE exam_text_answers SET score=?, feedback=?, graded_by=?, graded_at=datetime('now') WHERE exam_id=? AND student_id=?", score, feedback, ctx.user.id, e.id, sid);
+      const pts = examPoints(percent);
+      if (already) {
+        run("UPDATE exam_results SET percent=?, correct=?, wrong=?, blank=?, points=?, created_at=datetime('now') WHERE exam_id=? AND student_id=?", percent, 0, 0, 0, pts, e.id, sid);
+      } else {
+        run('INSERT INTO exam_results (exam_id, student_id, answers, correct, wrong, blank, percent, points, source) VALUES (?,?,?,?,?,?,?,?,?)', e.id, sid, row.answers_json, 0, 0, 0, percent, pts, 'descriptive');
+      }
+      run('DELETE FROM points WHERE student_id=? AND ref=?', sid, `exam:${e.id}`);
+      if (pts > 0) addPoints(sid, pts, 'آزمون', `نتیجه آزمون تشریحی «${e.title}» (${percent}٪)`, `exam:${e.id}`);
+    });
+    return { ok: true, percent };
   });
 
   // ---------- دانش‌آموزان و مسیر یادگیری ----------

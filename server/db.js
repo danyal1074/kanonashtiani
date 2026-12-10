@@ -1225,6 +1225,26 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
     if (!cols.includes('share_token')) database.exec('ALTER TABLE exams ADD COLUMN share_token TEXT');
     database.exec('CREATE UNIQUE INDEX IF NOT EXISTS ux_exams_share ON exams(share_token) WHERE share_token IS NOT NULL');
   },
+  // نسخه ۴۱: آزمون تشریحی + نحوهٔ نمایش کارنامه
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(exams)').all().map((c) => c.name);
+    if (!cols.includes('descriptive')) database.exec('ALTER TABLE exams ADD COLUMN descriptive INTEGER DEFAULT 0');
+    if (!cols.includes('report_mode')) database.exec("ALTER TABLE exams ADD COLUMN report_mode TEXT DEFAULT 'full'");
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS exam_text_answers (
+        exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        answers_json TEXT NOT NULL DEFAULT '[]',
+        score REAL,
+        feedback TEXT,
+        graded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        graded_at TEXT,
+        created_at TEXT DEFAULT (datetime('now')),
+        PRIMARY KEY (exam_id, student_id)
+      );
+      CREATE INDEX IF NOT EXISTS ix_exam_text_review ON exam_text_answers(exam_id, graded_at);
+    `);
+  },
 ];
 
 export function migrate(database = db) {

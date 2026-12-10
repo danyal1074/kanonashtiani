@@ -27,6 +27,7 @@
     "test:fees": "node scripts/test-fees-board.mjs",
     "test:notif": "node scripts/test-notifications.mjs",
     "test:exam-rules": "node scripts/test-exam-rules.mjs",
+    "test:exam-descriptive": "node scripts/test-exam-descriptive.mjs",
     "test:classroom": "node scripts/test-classroom.mjs",
     "test:teacher-look": "node scripts/test-teacher-look.mjs",
     "test:messenger": "node scripts/test-messenger.mjs",

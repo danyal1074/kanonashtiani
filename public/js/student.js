@@ -202,6 +202,28 @@ async function takeExam(el, { id }) {
   }
   const ex = await post(`/api/student/exams/${id}/start`);
   if (!el.isConnected) return;
+
+  // آزمون تشریحی: پاسخ متنی و تصحیح دستی معلم
+  if (ex.descriptive) {
+    setHead(`${esc(ex.title)}`, `${fa((ex.questions || []).length)} سؤال تشریحی`);
+    if (ex.already) {
+      el.innerHTML = `<div class="card">${empty('check-circle', 'پاسخ شما ثبت شده و در انتظار تصحیح معلم است.')}</div>`;
+      return;
+    }
+    const texts = (ex.questions || []).map(() => '');
+    el.innerHTML = `<div class="card"><div class="card-title">${icon('file-text', { size: 18 })} پاسخ تشریحی</div>
+      <p class="small muted" style="margin-top:0">پاسخ هر سؤال را بنویسید؛ نمره‌دهی توسط معلم انجام می‌شود.</p>
+      ${(ex.questions || []).map((q, i) => `<div class="field" style="margin-top:14px"><label class="bold">${fa(i + 1)}. ${esc(q.text)}</label>
+        <textarea class="input" data-ti="${i}" style="min-height:90px" placeholder="پاسخ خود را بنویسید…"></textarea></div>`).join('')}
+      <div class="row" style="margin-top:16px"><button class="btn green" id="finishText">${icon('check-circle', { size: 16 })} ارسال پاسخ‌ها</button></div></div>`;
+    on(el, 'input', '[data-ti]', (e, t) => { texts[Number(t.dataset.ti)] = t.value; });
+    $('#finishText', el).onclick = (e) => busy(e.currentTarget, async () => {
+      await post(`/api/student/exams/${id}/text-submit`, { texts });
+      toast('پاسخ‌ها ثبت شد؛ بعد از تصحیح معلم نتیجه اعلام می‌شود', 'ok');
+      location.hash = '#/results';
+    });
+    return;
+  }
   const skew = Date.now() - new Date(ex.server_now).getTime();
   const endAt = new Date(ex.started_at).getTime() + ex.duration_min * 60e3 + skew;
   const answers = saved.answers || ex.questions.map(() => null);
@@ -317,6 +339,11 @@ async function results(el) {
 
 async function resultDetail(el, { id }) {
   const r = await api(`/api/student/results/${id}`);
+  if (r.percent == null) {
+    setHead(`کارنامه «${esc(r.title)}»`, 'در انتظار تصحیح معلم');
+    el.innerHTML = `<div class="card">${empty('clock', 'پاسخ شما ثبت شده است؛ بعد از تصحیح معلم، نمره و کارنامه نمایش داده می‌شود.')}</div>`;
+    return;
+  }
   setHead(`کارنامه «${esc(r.title)}»`, jdatetime_(r.created_at), '<a class="btn ghost sm" href="#/results">→ همه نتایج</a> <button class="btn soft sm" onclick="print()"> چاپ</button>');
   const mood = r.percent >= 85 ? ['trophy', 'sun', 'فوق‌العاده بود'] : r.percent >= 65 ? ['star', '', 'خیلی خوب بود'] : r.percent >= 45 ? ['zap', '', 'خوب بود؛ با تمرین بهتر هم می‌شود'] : ['sprout', 'green', 'نگران نباش؛ مسیر یادگیری‌ات را دنبال کن'];
   el.innerHTML = `<div class="grid c3"><div class="card tint-violet center"><span class="ib lg ${mood[1]}" style="margin:0 auto var(--s-3)">${icon(mood[0], { size: 24 })}</span><h3 style="margin-bottom:var(--s-3)">${mood[2]}</h3>${ring(r.percent, { size: 150, label: pct(r.percent), sub: 'درصد' })}</div>
@@ -325,7 +352,7 @@ async function resultDetail(el, { id }) {
       <div class="list-item">${icon('info', { size: 16 })} بدون پاسخ<b style="margin-inline-start:auto">${fa(r.blank)}</b></div><div class="list-item">${icon('award', { size: 16 })} رتبه<b style="margin-inline-start:auto">${fa(r.rank)} از ${fa(r.of)}</b></div>
       <div class="list-item">${icon('users', { size: 16 })} میانگین شرکت‌کنندگان<b style="margin-inline-start:auto">${pct(r.avg)}</b></div><div class="list-item">${icon('star', { size: 16 })} امتیاز دریافتی<b class="pos" style="margin-inline-start:auto">${sgn(r.points)}</b></div></div></div>
     <div class="card"><div class="card-title"><span class="ib">${icon('book', { size: 18 })}</span>به تفکیک درس</div>${Object.entries(r.bySubject).map(([s, v]) => `<div style="margin-bottom:12px"><div class="row between small"><b>${subjIcon(s)} ${esc(s)}</b><span>${fa(v.correct)} از ${fa(v.total)}</span></div>${progress((v.correct / v.total) * 100)}</div>`).join('')}</div></div>
-    ${r.questions[0]?.text ? `<div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('search', { size: 18 })}</span>مرور پاسخ‌ها</div><div class="stack">${r.questions.map((q, i) => `<div class="card flat"><div class="bold">${fa(i + 1)}. ${esc(q.text)}</div><div class="options" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">${q.options.map((o, j) => `<div class="option ${j === q.answer ? 'right' : r.answers[i] === j ? 'wrong' : ''}" style="cursor:default"><span class="k">${fa(j + 1)}</span>${esc(o)}${j === q.answer ? ' ' : r.answers[i] === j ? ' ' : ''}</div>`).join('')}</div></div>`).join('')}</div></div>` : ''}`;
+    ${r.hide_detail ? `<div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('clock', { size: 18 })}</span>مرور پاسخ‌ها</div><p class="small muted" style="margin:0">مرور پاسخ‌ها بر اساس تنظیم معلم، بعد از پایان مهلت آزمون نمایش داده می‌شود.</p></div>` : r.questions[0]?.text ? `<div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('search', { size: 18 })}</span>مرور پاسخ‌ها</div><div class="stack">${r.questions.map((q, i) => `<div class="card flat"><div class="bold">${fa(i + 1)}. ${esc(q.text)}</div><div class="options" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">${q.options.map((o, j) => `<div class="option ${j === q.answer ? 'right' : r.answers[i] === j ? 'wrong' : ''}" style="cursor:default"><span class="k">${fa(j + 1)}</span>${esc(o)}${j === q.answer ? ' ' : r.answers[i] === j ? ' ' : ''}</div>`).join('')}</div></div>`).join('')}</div></div>` : ''}`;
 }
 const jdatetime_ = (s) => `${jdate(s)} - ساعت ${jtime(s)}`;
 

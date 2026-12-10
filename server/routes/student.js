@@ -244,6 +244,9 @@ export default function register(r) {
   r.post('/api/student/exams/:id/start', S, (ctx) => {
     const e = examFor(ctx);
     if (get('SELECT 1 FROM exam_results WHERE exam_id=? AND student_id=?', e.id, ctx.user.id)) fail(400, 'این آزمون را قبلاً داده‌ای');
+    if (Number(e.descriptive) === 1 && get('SELECT 1 FROM exam_text_answers WHERE exam_id=? AND student_id=?', e.id, ctx.user.id)) {
+      return { id: e.id, title: e.title, descriptive: true, already: true, questions: JSON.parse(e.questions) };
+    }
     if (e.starts_at && Date.now() < new Date(e.starts_at).getTime()) fail(400, 'زمان شروع این آزمون هنوز نرسیده است');
     if (e.deadline && Date.now() > new Date(e.deadline).getTime()) fail(400, 'مهلت شرکت در این آزمون به پایان رسیده است');
     const priorAttempt = get('SELECT started_at FROM exam_attempts WHERE exam_id=? AND student_id=?', e.id, ctx.user.id);
@@ -265,8 +268,22 @@ export default function register(r) {
     }
     const qs = order.map((idx) => { const { idx: _, ...safe } = rawQs[idx]; return safe; });
     const pdf_url = e.pdf_path ? (String(e.pdf_path).startsWith('/') ? e.pdf_path : `/uploads/${e.pdf_path}`) : null;
-    return { id: e.id, title: e.title, duration_min: e.duration_min, started_at: at.started_at, server_now: nowIso(), pdf_url, order, questions: qs, negative_marking: !!e.negative_marking, single_attempt: !!e.single_attempt, resume_allowed: Number(e.resume_allowed) !== 0, late_entry_min: Number(e.late_entry_min) || 0 };
+    return { id: e.id, title: e.title, duration_min: e.duration_min, started_at: at.started_at, server_now: nowIso(), pdf_url, order, questions: qs, negative_marking: !!e.negative_marking, single_attempt: !!e.single_attempt, resume_allowed: Number(e.resume_allowed) !== 0, late_entry_min: Number(e.late_entry_min) || 0, descriptive: Number(e.descriptive) === 1 };
   });
+  // ثبت پاسخ آزمون تشریحی (تصحیح دستی توسط معلم)
+  r.post('/api/student/exams/:id/text-submit', S, (ctx) => {
+    const e = examFor(ctx);
+    if (!e.descriptive) fail(400, 'این آزمون تشریحی نیست');
+    if (get('SELECT 1 FROM exam_text_answers WHERE exam_id=? AND student_id=?', e.id, ctx.user.id)) fail(400, 'پاسخ این آزمون قبلاً ثبت شده است');
+    const qs = JSON.parse(e.questions);
+    const texts = qs.map((_, i) => clampStr(ctx.body?.texts?.[i], 4000) || '');
+    if (texts.every((t) => !t)) fail(400, 'پاسخ‌ها خالی هستند');
+    run('INSERT INTO exam_text_answers (exam_id, student_id, answers_json) VALUES (?,?,?)', e.id, ctx.user.id, JSON.stringify(texts));
+    run('INSERT OR IGNORE INTO exam_attempts (exam_id, student_id, started_at) VALUES (?,?,?)', e.id, ctx.user.id, nowIso());
+    run('DELETE FROM exam_absences WHERE exam_id=? AND student_id=?', e.id, ctx.user.id);
+    return { ok: true, pending: true, title: e.title, questions: qs.length };
+  });
+
   r.post('/api/student/exams/:id/submit', S, (ctx) => {
     const e = examFor(ctx);
     const at = get('SELECT started_at FROM exam_attempts WHERE exam_id=? AND student_id=?', e.id, ctx.user.id);
@@ -302,7 +319,7 @@ export default function register(r) {
 
   r.get('/api/student/results', S, (ctx) => studentResults(ctx.user.id));
   r.get('/api/student/results/:id', S, (ctx) => {
-    const row = get('SELECT r.*, e.title, e.kind, e.questions, e.subject,e.deadline FROM exam_results r JOIN exams e ON e.id=r.exam_id WHERE r.exam_id=? AND r.student_id=?', Number(ctx.params.id), ctx.user.id);
+    const row = get('SELECT r.*, e.title, e.kind, e.questions, e.subject, e.deadline, e.report_mode FROM exam_results r JOIN exams e ON e.id=r.exam_id WHERE r.exam_id=? AND r.student_id=?', Number(ctx.params.id), ctx.user.id);
     if (!row) fail(404, 'کارنامه یافت نشد');
     const qs = JSON.parse(row.questions).map((q) => ({ ...q, subject: q.subject || row.subject || 'عمومی' }));
     const answers = JSON.parse(row.answers);
@@ -310,7 +327,14 @@ export default function register(r) {
     const of = get('SELECT COUNT(*) n FROM exam_results WHERE exam_id=?', row.exam_id).n;
     const avg = get('SELECT AVG(percent) a FROM exam_results WHERE exam_id=?', row.exam_id).a;
     return { title: row.title, kind: row.kind, percent: row.percent, correct: row.correct, wrong: row.wrong, blank: row.blank, points: row.points, created_at: row.created_at,
-      rank, of, avg: Math.round(avg * 10) / 10, bySubject: gradeExam(qs, answers).bySubject, questions: releasedQuestions(row,qs), answers };
+      rank, of, avg: Math.round(avg * 10) / 10, bySubject: gradeExam(qs, answers).bySubject, questions: releasedQuestions(row,qs), answers,
+      hide_detail: (() => {
+        const mode = row.report_mode || 'full';
+        if (row.percent == null) return true;
+        if (mode === 'score') return true;
+        if (mode === 'after_deadline') return !!row.deadline && Date.now() < new Date(row.deadline).getTime();
+        return false;
+      })() };
   });
 
   // ---------- مطالعه و پومودورو ----------
