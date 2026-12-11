@@ -1,5 +1,6 @@
 // پنل مدیر کانون
 import * as L from './legacy.js';
+import { classSplitView } from './class-split.js';
 import { api, post, put, del, esc, fa, num, money, pct, $, $$, on, toast, busy, modal, confirmBox, setHead, avatar, nameAvatar, progress, empty, jdate, jtime, jshort,
   subjIcon, gradeName, dateField, readDate, fileToData, barChart, lineChart, donut, WEEKDAYS, addDays, formData, state, en, logoHtml, timeAgo, printOverlay, icon, hasIcon, JMONTHS } from './core.js';
 import { messagesView, accountView } from './common.js';
@@ -11,6 +12,7 @@ import { questionBankView, qbBookDetailView } from './qb-teacher.js';
 export const nav = (me) => [
   { path: '/home', icon: 'chart', label: 'داشبورد' },
   { path: '/students', icon: 'users', label: 'مدیریت دانش‌آموزان' },
+  { path: '/class-split', icon: 'users', label: 'تقسیم دانش‌آموزان' },
   { path: '/database', icon: 'database', label: 'بانک اطلاعاتی کانون' },
   { path: '/staff', icon: 'board', label: 'معلمان، کلاس‌ها و برنامه' },
   { path: '/counselors', icon: 'users', label: 'مدیریت مشاوران' },
@@ -1962,6 +1964,7 @@ export const routes = [
   { path: '/database', view: centerDatabase },
   { path: '/staff', view: staff },
   { path: '/timetable', view: managerTimetable },
+  { path: '/class-split', view: classSplitView },
   { path: '/fees', view: (el, p, me) => (isNewLook() ? fees : feesClassic)(el, p, me) },
   { path: '/announcements', view: announcements },
   { path: '/accounting', view: (el, p, me) => (isNewLook() ? accounting : accountingClassic)(el, p, me) },

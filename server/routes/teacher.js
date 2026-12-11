@@ -11,6 +11,7 @@ import { sendSms, smsProvider } from '../sms.js';
 import { generateExamQuestions, extractTextExamFromBookPages } from '../exam-ai.js';
 
 const T = { roles: ['teacher'] };
+const STAFF = { roles: ['teacher', 'manager', 'admin'] };
 
 export const teacherClasses = (tid) => {
   const tcRows = all(`SELECT c.id, c.grade, c.name, tc.subject
@@ -272,19 +273,31 @@ export default function register(r) {
       FROM schedule sc JOIN classes c ON c.id=sc.class_id WHERE sc.teacher_id=? ORDER BY sc.weekday, sc.start`, ctx.user.id),
   }));
 
-  // ---------- تقسیم دانش‌آموزان بین دو کلاس هم‌پایه ----------
-  r.get('/api/teacher/classes/:id/students', T, (ctx) => {
-    const c = ownClass(ctx.user.id, Number(ctx.params.id));
+  // ---------- تقسیم دانش‌آموزان بین دو کلاس هم‌پایه (همهٔ کارکنان کانون) ----------
+  // این امکان برای همهٔ نقش‌های کادر (معلم، مدیر، ادمین) در محدودهٔ کانون باز است.
+  r.get('/api/classes', STAFF, (ctx) => {
+    const cid = ctx.user.center_id || 1;
+    const classes = all(`SELECT c.id, c.name, c.grade,
+      (SELECT COUNT(*) FROM students s JOIN users u ON u.id=s.user_id WHERE s.class_id=c.id AND u.active=1) students
+      FROM classes c WHERE c.center_id=? ORDER BY c.grade, c.name`, cid);
+    return { classes };
+  });
+
+  r.get('/api/teacher/classes/:id/students', STAFF, (ctx) => {
+    const cid = ctx.user.center_id || 1;
+    const c = get('SELECT * FROM classes WHERE id=? AND center_id=?', Number(ctx.params.id), cid);
+    if (!c) fail(404, 'کلاس پیدا نشد');
     const students = all(`SELECT u.id, u.full_name, s.avatar FROM students s JOIN users u ON u.id=s.user_id
       WHERE s.class_id=? AND u.active=1 ORDER BY u.full_name`, c.id);
     return { class_id: c.id, name: c.name, grade: c.grade, students };
   });
 
-  r.post('/api/teacher/classes/:id/move-students', T, (ctx) => {
-    const from = ownClass(ctx.user.id, Number(ctx.params.id));
-    const toId = Number(ctx.body?.to_class_id);
-    if (!toId) fail(400, 'کلاس مقصد را انتخاب کنید');
-    const to = ownClass(ctx.user.id, toId);
+  r.post('/api/teacher/classes/:id/move-students', STAFF, (ctx) => {
+    const cid = ctx.user.center_id || 1;
+    const from = get('SELECT * FROM classes WHERE id=? AND center_id=?', Number(ctx.params.id), cid);
+    if (!from) fail(404, 'کلاس مبدأ پیدا نشد');
+    const to = get('SELECT * FROM classes WHERE id=? AND center_id=?', Number(ctx.body?.to_class_id), cid);
+    if (!to) fail(400, 'کلاس مقصد را انتخاب کنید');
     if (to.id === from.id) fail(400, 'کلاس مبدأ و مقصد یکی است');
     if (Number(to.grade) !== Number(from.grade)) fail(400, 'فقط بین کلاس‌های هم‌پایه می‌توان جابه‌جا کرد');
     const ids = (Array.isArray(ctx.body?.student_ids) ? ctx.body.student_ids : []).map(Number).filter(Boolean);
