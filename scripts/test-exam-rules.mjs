@@ -132,6 +132,22 @@ if (Array.isArray(bank.data) && bank.data.length) {
   check('سؤال بانک چهار گزینه و کلید دارد', bank.data.every((q) => Array.isArray(q.options) && q.options.length === 4 && q.answer >= 0 && q.answer <= 3), JSON.stringify(bank.data[0]));
 }
 
+// ── مدیر: انتشار و مدیریت آزمون از استودیوی هوش ──
+const M = await login('manager', 'manager');
+check('ورود مدیر', M.status === 200);
+const mClasses = await call(M.ck, 'GET', '/api/classes');
+const mCls = (mClasses.data?.classes || [])[0];
+check('مدیر فهرست کلاس‌ها را دارد', !!mCls, JSON.stringify(mClasses.data).slice(0, 80));
+const mExam = await call(M.ck, 'POST', '/api/teacher/exams', {
+  title: 'آزمون مدیر از استودیو', kind: 'online', subject: 'هوش و استعداد', class_id: mCls?.id, duration_min: 10,
+  questions: [{ text: '۱+۱؟', options: ['۱', '۲', '۳', '۴'], answer: 2 }, { text: '۲+۲؟', options: ['۲', '۳', '۴', '۵'], answer: 3 }],
+});
+check('مدیر می‌تواند آزمون منتشر کند', mExam.status === 200 && mExam.data?.id, JSON.stringify(mExam.data).slice(0, 90));
+const mDet = await call(M.ck, 'GET', `/api/teacher/exams/${mExam.data?.id}`);
+check('پاسخ‌های انتخابی مدیر ذخیره شده‌اند', JSON.stringify((mDet.data?.questions || []).map((q) => q.answer)) === JSON.stringify([2, 3]), JSON.stringify((mDet.data?.questions || []).map((q) => q.answer)));
+const mDel = await call(M.ck, 'DELETE', `/api/teacher/exams/${mExam.data?.id}`);
+check('مدیر می‌تواند آزمون را حذف کند', mDel.status === 200, JSON.stringify(mDel.data));
+
 console.log(`\nنتیجه تست قواعد آزمون: ${pass} موفق، ${fail} ناموفق`);
 app.kill();
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* قفل ویندوز */ }

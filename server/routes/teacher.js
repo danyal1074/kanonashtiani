@@ -444,16 +444,25 @@ export default function register(r) {
   });
 
   // ---------- آزمون ----------
-  r.get('/api/teacher/exams', T, (ctx) => all(`SELECT e.id, e.title, e.kind, e.subject, e.grade, e.duration_min, e.deadline, e.created_at, c.name class_name,
-    json_array_length(e.questions) qcount, (SELECT COUNT(*) FROM exam_results r WHERE r.exam_id=e.id) results, (SELECT AVG(percent) FROM exam_results r WHERE r.exam_id=e.id) avg
-    FROM exams e LEFT JOIN classes c ON c.id=e.class_id WHERE e.created_by=? ORDER BY e.id DESC`, ctx.user.id));
-  r.post('/api/teacher/exams', T, (ctx) => {
+  r.get('/api/teacher/exams', STAFF, (ctx) => {
+    const staff = ['manager', 'admin'].includes(ctx.user.role);
+    const sql = `SELECT e.id, e.title, e.kind, e.subject, e.grade, e.duration_min, e.deadline, e.created_at, c.name class_name,
+      json_array_length(e.questions) qcount, (SELECT COUNT(*) FROM exam_results r WHERE r.exam_id=e.id) results, (SELECT AVG(percent) FROM exam_results r WHERE r.exam_id=e.id) avg
+      FROM exams e LEFT JOIN classes c ON c.id=e.class_id WHERE `;
+    return staff
+      ? all(sql + 'e.center_id=? ORDER BY e.id DESC', ctx.user.center_id || 1)
+      : all(sql + 'e.created_by=? ORDER BY e.id DESC', ctx.user.id);
+  });
+  r.post('/api/teacher/exams', STAFF, (ctx) => {
     const b = ctx.body;
     const isPdfMode = b.kind === 'pdf' || !!b.pdf_file;
     const kind = b.kind === 'paper' ? 'paper' : 'online';
     const title = clampStr(b.title, 150);
     if (!title) fail(400, 'عنوان آزمون را وارد کنید');
-    const cls = teacherClasses(ctx.user.id);
+    const myClasses = ['manager', 'admin'].includes(ctx.user.role)
+      ? all('SELECT id, grade FROM classes WHERE center_id=?', ctx.user.center_id || 1)
+      : teacherClasses(ctx.user.id);
+    const cls = myClasses;
     const qs = b.descriptive ? [] : parseQuestions(b.questions, kind === 'online' && !isPdfMode);
     const durationMin = Math.max(1, Math.min(180, Number(b.duration_min) || 15));
     const startsAt = b.starts_at ? String(b.starts_at).trim().slice(0, 32) : null;
@@ -473,11 +482,11 @@ export default function register(r) {
         if (!text) fail(400, `متن سؤال تشریحی ${i + 1} خالی است`);
         return { text };
       });
-      const cls2 = teacherClasses(ctx.user.id);
+      const cls2 = myClasses;
       const classIds2 = Array.isArray(b.class_ids) ? b.class_ids.map(Number).filter(Boolean) : [];
       const rows = classIds2.length
-        ? classIds2.map((cid) => ownClass(ctx.user.id, cid))
-        : [{ id: b.class_id ? ownClass(ctx.user.id, b.class_id).id : null, grade: (() => { const g = Number(b.grade); if (!b.class_id && !cls2.some((c) => c.grade === g)) fail(403, 'این پایه را تدریس نمی‌کنید'); return g; })() }];
+        ? classIds2.map((cid) => classForStaff(ctx.user, cid))
+        : [{ id: b.class_id ? classForStaff(ctx.user, b.class_id).id : null, grade: (() => { const g = Number(b.grade); if (!b.class_id && !cls2.some((c) => c.grade === g)) fail(403, 'این پایه را تدریس نمی‌کنید'); return g; })() }];
       const ids = [];
       tx(() => {
         for (const row of rows) {
@@ -500,7 +509,7 @@ export default function register(r) {
       const ids = [];
       tx(() => {
         for (const cid of rawClassIds) {
-          const targetClass = ownClass(ctx.user.id, cid);
+          const targetClass = classForStaff(ctx.user, cid);
           const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
             ctx.user.center_id, title, kind, subject, targetClass.grade, targetClass.id, durationMin, startsAt, deadline, pdfPath, shuffleQ, JSON.stringify(qs), ctx.user.id, negMark, singleAttempt, resumeAllowed, lateEntryMin, 0, reportMode);
           ids.push(Number(res.lastInsertRowid));
@@ -510,10 +519,10 @@ export default function register(r) {
     }
 
     let grade = Number(b.grade);
-    const classId = b.class_id ? ownClass(ctx.user.id, b.class_id).id : null;
+    const classId = b.class_id ? classForStaff(ctx.user, b.class_id).id : null;
     if (classId) {
-      grade = ownClass(ctx.user.id, classId).grade;
-    } else if (!cls.some((c) => c.grade === grade)) {
+      grade = classForStaff(ctx.user, classId).grade;
+    } else if (!cls.some((c) => Number(c.grade) === Number(grade))) {
       fail(403, 'این پایه را تدریس نمی‌کنید');
     }
     const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
@@ -543,7 +552,7 @@ export default function register(r) {
     }).filter((x) => x.text && x.options.length === 4 && x.answer !== null);
   });
 
-  r.post('/api/teacher/exams/ai-generate', T, async (ctx) => {
+  r.post('/api/teacher/exams/ai-generate', STAFF, async (ctx) => {
     const b = ctx.body;
     const subject = clampStr(b.subject, 40) || 'ریاضی';
     const grade = Number(b.grade) || 6;
@@ -557,7 +566,7 @@ export default function register(r) {
       fail(400, e.message);
     }
   });
-  r.post('/api/teacher/exams/extract-hoosh', T, async (ctx) => {
+  r.post('/api/teacher/exams/extract-hoosh', STAFF, async (ctx) => {
     const b = ctx.body;
     const bookId = String(b.book_id || '').trim();
     const pages = Array.isArray(b.pages) ? b.pages : [];
@@ -570,14 +579,22 @@ export default function register(r) {
       fail(400, e.message);
     }
   });
+  const classForStaff = (u, id) => (['manager', 'admin'].includes(u.role)
+    ? (get('SELECT * FROM classes WHERE id=? AND center_id=?', Number(id), u.center_id || 1) || fail(403, 'این کلاس در کانون شما نیست'))
+    : ownClass(u.id, id));
+
   const ownExam = (ctx) => {
-    const e = get('SELECT * FROM exams WHERE id=? AND created_by=?', Number(ctx.params.id), ctx.user.id);
+    const staff = ['manager', 'admin'].includes(ctx.user.role);
+    const e = staff
+      ? get('SELECT * FROM exams WHERE id=?', Number(ctx.params.id))
+      : get('SELECT * FROM exams WHERE id=? AND created_by=?', Number(ctx.params.id), ctx.user.id);
     if (!e) fail(404, 'آزمون یافت نشد');
+    if (staff && ctx.user.role !== 'admin' && Number(e.center_id) !== Number(ctx.user.center_id || 1)) fail(404, 'آزمون یافت نشد');
     return e;
   };
-  r.get('/api/teacher/exams/:id', T, (ctx) => examWithResults(ownExam(ctx)));
+  r.get('/api/teacher/exams/:id', STAFF, (ctx) => examWithResults(ownExam(ctx)));
   // لینک اختصاصی آزمون (برای پوستر اطلاع‌رسانی)
-  r.post('/api/teacher/exams/:id/share', T, (ctx) => {
+  r.post('/api/teacher/exams/:id/share', STAFF, (ctx) => {
     const e = ownExam(ctx);
     let token = e.share_token;
     if (!token) {
@@ -587,7 +604,7 @@ export default function register(r) {
     return { ok: true, token };
   });
 
-  r.del('/api/teacher/exams/:id', T, (ctx) => {
+  r.del('/api/teacher/exams/:id', STAFF, (ctx) => {
     const e = ownExam(ctx);
     tx(() => {
       run('DELETE FROM points WHERE ref=?', `exam:${e.id}`);
@@ -597,13 +614,13 @@ export default function register(r) {
     return { ok: true };
   });
   // ثبت غیبت دانش‌آموز در آزمون (امتیاز منفی)
-  r.post('/api/teacher/exams/:id/absence', T, (ctx) => {
+  r.post('/api/teacher/exams/:id/absence', STAFF, (ctx) => {
     const e = ownExam(ctx);
     const st = ownStudent(ctx.user.id, ctx.body.student_id);
     if (st.grade !== e.grade || (e.class_id && st.class_id !== e.class_id)) fail(400, 'این دانش‌آموز در جامعه این آزمون نیست');
     return markExamAbsence(e.id, st.id, Boolean(ctx.body.absent), ctx.user.id);
   });
-  r.post('/api/teacher/exams/:id/result', T, (ctx) => {
+  r.post('/api/teacher/exams/:id/result', STAFF, (ctx) => {
     const e = ownExam(ctx);
     const st = ownStudent(ctx.user.id, ctx.body.student_id);
     if (st.grade !== e.grade || (e.class_id && st.class_id !== e.class_id)) fail(400, 'این دانش‌آموز در جامعه این آزمون نیست');
@@ -613,7 +630,7 @@ export default function register(r) {
   });
 
   // نمره‌دهی دستی آزمون تشریحی
-  r.post('/api/teacher/exams/:id/grade', T, (ctx) => {
+  r.post('/api/teacher/exams/:id/grade', STAFF, (ctx) => {
     const e = ownExam(ctx);
     if (!e.descriptive) fail(400, 'این آزمون تشریحی نیست');
     const sid = Number(ctx.body?.student_id);
@@ -639,7 +656,7 @@ export default function register(r) {
   });
 
   // یادآوری پیامکی آزمون به دانش‌آموزان
-  r.post('/api/teacher/exams/:id/remind', T, async (ctx) => {
+  r.post('/api/teacher/exams/:id/remind', STAFF, async (ctx) => {
     const e = ownExam(ctx);
     const center = get('SELECT name FROM centers WHERE id=?', ctx.user.center_id);
     const rows = all(`SELECT u.id, u.full_name, u.mobile, s.parent_phone FROM students s JOIN users u ON u.id=s.user_id
