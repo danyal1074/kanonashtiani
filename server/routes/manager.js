@@ -575,12 +575,21 @@ export default function register(r) {
   r.del('/api/manager/students/:id', M, (ctx) => {
     const s = ownStudent(ctx, ctx.params.id);
     tx(() => {
-      run('DELETE FROM users WHERE id=?', s.id);
-      // حذف والد بدون فرزند
-      run(`DELETE FROM users WHERE role='parent' AND center_id=? AND NOT EXISTS (SELECT 1 FROM parent_children pc WHERE pc.parent_id=users.id)`, ctx.user.center_id);
+      run("UPDATE users SET active=0, archived_at=datetime('now'), archived_by=? WHERE id=?", ctx.user.id, s.id);
+      run('UPDATE students SET class_id=NULL WHERE user_id=?', s.id);
     });
     removeStudentsLater([s.id]);
-    return { ok: true };
+    return { ok: true, archived: true };
+  });
+
+  // بایگانی: دانش‌آموزان حذف‌شده
+  r.get('/api/manager/archive/students', M, (ctx) => all(`SELECT u.id, u.full_name, u.archived_at, s.grade, s.school, s.avatar, u2.full_name archived_by_name
+    FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN users u2 ON u2.id=u.archived_by
+    WHERE u.center_id=? AND u.role='student' AND u.archived_at IS NOT NULL ORDER BY u.archived_at DESC`, ctx.user.center_id));
+  r.post('/api/manager/students/:id/restore', M, (ctx) => {
+    const s = ownStudent(ctx, ctx.params.id, true);
+    run('UPDATE users SET active=1, archived_at=NULL, archived_by=NULL WHERE id=?', s.id);
+    return { ok: true, student: s.full_name };
   });
   // ---------- عملیات گروهی روی دانش‌آموزان ----------
   // هدف: فهرست شناسه‌ها (ids) یا همهٔ نتایج یک فیلتر (filter: {q, grade, class_id, school}) یا همه (all: true)
@@ -651,11 +660,13 @@ export default function register(r) {
     const ids = pickStudents(ctx);
     if (!ids.length) fail(400, 'دانش‌آموزی برای حذف نیست');
     tx(() => {
-      for (const id of ids) run('DELETE FROM users WHERE id=?', id);
-      run(`DELETE FROM users WHERE role='parent' AND center_id=? AND NOT EXISTS (SELECT 1 FROM parent_children pc WHERE pc.parent_id=users.id)`, ctx.user.center_id);
+      for (const id of ids) {
+        run("UPDATE users SET active=0, archived_at=datetime('now'), archived_by=? WHERE id=?", ctx.user.id, id);
+        run('UPDATE students SET class_id=NULL WHERE user_id=?', id);
+      }
     });
     removeStudentsLater(ids);
-    return { ok: true, deleted: ids.length };
+    return { ok: true, archived: ids.length };
   });
   // تقسیم دانش‌آموزان یک پایه بین چند کلاس (به‌ترتیب حروف الفبا، یکی در میان؛ دختر/پسر جداگانه متعادل می‌شوند)
   r.post('/api/manager/classes/distribute', M, (ctx) => {

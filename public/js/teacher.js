@@ -87,7 +87,8 @@ async function assignments(el) {
     const a = await api(`/api/teacher/assignments/${b.dataset.view}`);
     modal({
       title: `${icon('inbox', { size: 16 })} ${esc(a.title)}`, wide: true,
-      body: `<div class="small muted" style="margin-bottom:10px">کلاس ${gradeName(a.grade)} ${esc(a.class_name)} • مهلت ${jdate(a.deadline)} ${jtime(a.deadline)}</div><div class="table-wrap"><table class="table"><thead><tr><th>دانش‌آموز</th><th>وضعیت ارسال</th><th>فایل و یادداشت</th><th>بررسی و تأیید معلم</th></tr></thead><tbody>
+      body: `<div class="small muted" style="margin-bottom:10px">کلاس ${gradeName(a.grade)} ${esc(a.class_name)} • مهلت ${jdate(a.deadline)} ${jtime(a.deadline)}</div>
+      ${a.attachment_url ? `<div class="card flat" style="margin-bottom:10px;padding:10px"><div class="row between wrap" style="gap:8px"><b class="small">پیوست تکلیف:</b><a class="btn sm soft" href="${esc(a.attachment_url)}" target="_blank" rel="noopener">${icon('file-text', { size: 15 })} ${esc(a.attachment_name || 'دانلود پیوست')}</a></div></div>` : ''}<div class="table-wrap"><table class="table"><thead><tr><th>دانش‌آموز</th><th>وضعیت ارسال</th><th>فایل و یادداشت</th><th>بررسی و تأیید معلم</th></tr></thead><tbody>
       ${a.students.map((s) => `<tr data-sub-row="${s.sub_id || ''}"><td><b>${esc(s.full_name)}</b><div class="tiny muted">${s.submitted_at ? `${jshort(s.submitted_at)} ${jtime(s.submitted_at)}` : '—'}</div></td><td>${s.submitted_at ? (s.late ? '<span class="badge orange">با تأخیر</span>' : '<span class="badge green">به‌موقع</span>') : '<span class="badge red">ارسال نشده</span>'}<div style="margin-top:4px" data-sub-badge>${s.sub_id ? tReviewBadge(s.review_status) : ''}</div></td>
       <td class="small">${s.note ? `<div>«${esc(s.note)}»</div>` : ''}${s.file_path ? `<div style="margin-top:4px"><a href="/uploads/${esc(s.file_path)}" target="_blank">${icon('file-text', { size: 15 })} ${esc(s.file_name || 'فایل')}</a></div>${isImgFile(s.file_path) ? `<a href="/uploads/${esc(s.file_path)}" target="_blank"><img src="/uploads/${esc(s.file_path)}" alt="${esc(s.file_name || 'تکلیف')}" style="max-height:80px;border-radius:8px;margin-top:4px;border:1px solid var(--line)"></a>` : ''}` : (!s.note ? '—' : '')}</td>
       <td>${s.sub_id ? `<div class="stack" style="gap:6px;min-width:190px"><input class="input" style="padding:6px 8px;font-size:12px" data-sub-comment="${s.sub_id}" placeholder="نظر معلم..." value="${esc(s.teacher_comment || '')}"><div class="row" style="gap:6px"><button class="btn sm" data-sub-review="${s.sub_id}" data-st="approved">تأیید</button><button class="btn soft sm" data-sub-review="${s.sub_id}" data-st="needs_revision">اصلاح</button></div></div>` : '—'}</td></tr>`).join('')}</tbody></table></div>`,
@@ -108,6 +109,7 @@ async function assignments(el) {
   });
   on(el, 'click', '[data-del]', async (e, b) => { if (await confirmBox('این تکلیف و امتیازهای مرتبط حذف شود؟', 'حذف')) busy(b, async () => { await del(`/api/teacher/assignments/${b.dataset.del}`); toast('حذف شد', 'ok'); draw(); }); });
   $('#newAsg').onclick = () => {
+    let attachment = null;
     const grades = [...new Set(classes.map((c) => c.grade))];
     const subjects = [...new Set(classes.flatMap((c) => c.subjects.split('، ')))];
     modal({
@@ -118,12 +120,21 @@ async function assignments(el) {
         <div class="field"><label>کلاس‌ها</label><div class="chips" id="aClasses"></div></div>
         <div class="field"><label>عنوان تکلیف</label><input class="input" name="title" required placeholder="مثلاً: حل تمرین‌های صفحه ۳۲"></div>
         <div class="field"><label>توضیحات</label><textarea class="input" name="description"></textarea></div>
+        <div class="field"><label>پیوست فایل (اختیاری — PDF، Word، تصویر یا ZIP تا ۲۰ مگابایت)</label><input class="input" type="file" id="aFile" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.zip,.txt"><div class="tiny muted" id="aFileName"></div></div>
         <div class="form-grid"><div class="field"><label>تاریخ مهلت</label>${dateField('deadline', addDays(state.me.today, 3), { minYear: 1404, maxYear: 1406 })}</div><div class="field"><label>ساعت مهلت</label><input class="input ltr" type="time" name="time" value="22:00"></div></div></form>`,
       onOpen: (m) => {
         const drawCls = () => { const g = Number($('#aGrade', m).value); $('#aClasses', m).innerHTML = classes.filter((c) => c.grade === g).map((c, i) => `<label class="chip ${i ? '' : 'on'}"><input type="checkbox" value="${c.id}" ${i ? '' : 'checked'} hidden> کلاس ${esc(c.name)}</label>`).join(''); };
         drawCls();
         $('#aGrade', m).onchange = drawCls;
         on(m, 'change', '#aClasses input', (e, inp) => inp.parentElement.classList.toggle('on', inp.checked));
+        on(m, 'change', '#aFile', async (e, inp) => {
+          const file = inp.files?.[0];
+          if (!file) { attachment = null; $('#aFileName', m).textContent = ''; return; }
+          try {
+            attachment = await fileToData(file, 20);
+            $('#aFileName', m).textContent = `انتخاب شد: ${attachment.name}`;
+          } catch (err) { attachment = null; inp.value = ''; $('#aFileName', m).textContent = ''; toast(err.message, 'err'); }
+        });
       },
       actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
         label: ' انتشار تکلیف', onClick: async (m) => {
@@ -131,7 +142,7 @@ async function assignments(el) {
           const day = readDate(m, 'deadline');
           if (!day) throw new Error('تاریخ مهلت را کامل کنید');
           const class_ids = $$('#aClasses input:checked', m).map((i) => Number(i.value));
-          const r = await post('/api/teacher/assignments', { ...f, class_ids, deadline: tehranIso(day, f.time) });
+          const r = await post('/api/teacher/assignments', { ...f, class_ids, deadline: tehranIso(day, f.time), file: attachment?.data, file_name: attachment?.name });
           toast(`تکلیف برای ${fa(r.count)} کلاس منتشر شد`, 'ok'); draw();
         },
       }],

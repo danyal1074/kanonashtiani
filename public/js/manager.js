@@ -12,6 +12,7 @@ import { questionBankView, qbBookDetailView } from './qb-teacher.js';
 export const nav = (me) => [
   { path: '/home', icon: 'chart', label: 'داشبورد' },
   { path: '/students', icon: 'users', label: 'مدیریت دانش‌آموزان' },
+  { path: '/archive', icon: 'inbox', label: 'بایگانی دانش‌آموزان' },
   { path: '/class-split', icon: 'users', label: 'تقسیم دانش‌آموزان' },
   { path: '/database', icon: 'database', label: 'بانک اطلاعاتی کانون' },
   { path: '/staff', icon: 'board', label: 'معلمان، کلاس‌ها و برنامه' },
@@ -1984,6 +1985,27 @@ async function centerDatabase(el) {
   await drawShell();
 }
 
+
+// بایگانی دانش‌آموزان حذف‌شده با امکان بازگردانی
+async function archiveStudents(el) {
+  setHead('بایگانی دانش‌آموزان', 'دانش‌آموزان حذف‌شده — پرونده‌ها حفظ شده و قابل بازگردانی هستند', '<a class="btn ghost sm" href="#/students">→ مدیریت دانش‌آموزان</a>');
+  const draw = async () => {
+    const list = await api('/api/manager/archive/students');
+    el.innerHTML = list.length ? `<div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>دانش‌آموز</th><th>پایه</th><th>مدرسه</th><th>تاریخ بایگانی</th><th>بایگانی‌کننده</th><th>عملیات</th></tr></thead><tbody>
+      ${list.map((s) => `<tr><td><b>${esc(s.full_name)}</b></td><td>${gradeName(s.grade)}</td><td>${esc(s.school || '—')}</td><td>${s.archived_at ? jdate(s.archived_at) : '—'}</td><td>${esc(s.archived_by_name || '—')}</td><td><button class="btn sm green" data-restore="${s.id}">${icon('refresh', { size: 14 })} بازگردانی</button></td></tr>`).join('')}
+    </tbody></table></div></div>` : `<div class="card">${empty('inbox', 'بایگانی خالی است؛ دانش‌آموز حذف‌شده‌ای وجود ندارد.')}</div>`;
+  };
+  await draw();
+  on(el, 'click', '[data-restore]', async (e, b) => {
+    if (!(await confirmBox('این دانش‌آموز به فهرست فعال بازگردانده شود؟', 'بازگردانی', 'green'))) return;
+    busy(b, async () => {
+      const r = await post(`/api/manager/students/${b.dataset.restore}/restore`);
+      toast(`«${r.student}» بازگردانده شد؛ اکنون می‌توانید کلاس او را تعیین کنید`, 'ok');
+      draw();
+    });
+  });
+}
+
 export const routes = [
   { path: '/home', view: home },
   { path: '/counselors', view: counselors },
@@ -1993,6 +2015,7 @@ export const routes = [
   { path: '/database', view: centerDatabase },
   { path: '/staff', view: staff },
   { path: '/timetable', view: managerTimetable },
+  { path: '/archive', view: archiveStudents },
   { path: '/class-split', view: classSplitView },
   { path: '/fees', view: (el, p, me) => (isNewLook() ? fees : feesClassic)(el, p, me) },
   { path: '/announcements', view: announcements },

@@ -45,6 +45,7 @@ export async function examBuilderView(el) {
     stDate: null, stTime: '08:00',
     dlDate: null, dlTime: '23:59',
     _pdfFile: null,
+    _pdfFiles: [],
   };
   let savedAt = null;
 
@@ -55,7 +56,7 @@ export async function examBuilderView(el) {
       if (!raw) return false;
       const d = JSON.parse(raw);
       if (!d || typeof d !== 'object') return false;
-      Object.assign(st, d, { step: 1, _pdfFile: null });
+      Object.assign(st, d, { step: 1, _pdfFile: null, _pdfFiles: [] });
       if (!Array.isArray(st.questions) || !st.questions.length) st.questions = [blankQuestion()];
       savedAt = d._savedAt || null;
       return true;
@@ -66,7 +67,7 @@ export async function examBuilderView(el) {
     const write = () => {
       try {
         savedAt = new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
-        const { _pdfFile, ...rest } = st;
+        const { _pdfFile, _pdfFiles, ...rest } = st;
         localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...rest, _savedAt: savedAt }));
       } catch { /* حافظه در دسترس نیست */ }
     };
@@ -97,7 +98,7 @@ export async function examBuilderView(el) {
       if (bad >= 0) list.push(`سؤال ${fa(bad + 1)} گزینه/کلید ناقص دارد`);
       }
     } else {
-      if (st.kind === 'pdf' && !st._pdfFile && !st.pdfName) list.push('فایل PDF انتخاب نشده');
+      if (st.kind === 'pdf' && !st._pdfFiles.length && !st._pdfFile && !st.pdfName) list.push('حداقل یک دفترچهٔ PDF انتخاب نشده');
       if (keyFilled() < st.keyCount) list.push(`کلید ${fa(st.keyCount - keyFilled())} سؤال خالی است`);
     }
     if (!(st.duration >= 1 && st.duration <= 180)) list.push('مدت آزمون باید ۱ تا ۱۸۰ دقیقه باشد');
@@ -236,8 +237,8 @@ export async function examBuilderView(el) {
     return `<div class="card-title" style="margin-bottom:10px">${icon(st.kind === 'pdf' ? 'file-text' : 'printer', { size: 18 })} ${st.kind === 'pdf' ? 'فایل PDF و کلید پاسخ' : 'کلید پاسخ آزمون کاغذی'}</div>
       ${st.kind === 'pdf' ? `<div class="card flat" style="padding:12px;border:1px dashed var(--brand,#0b5f66);margin-bottom:12px">
         <label class="small bold">فایل PDF سؤالات (حداکثر ۵۰ مگابایت)</label>
-        <input class="input" type="file" id="ebPdf" accept=".pdf,application/pdf" style="margin-top:6px">
-        <div class="tiny muted" style="margin-top:6px">${st.pdfName ? `فایل انتخابی: ${esc(st.pdfName)}` : 'دانش‌آموز PDF را در صفحهٔ آزمون می‌بیند و پاسخ را روی پاسخ‌برگ ثبت می‌کند.'}</div>
+        <input class="input" type="file" id="ebPdf" accept=".pdf,application/pdf" multiple style="margin-top:6px">
+        <div class="tiny muted" style="margin-top:6px">${st._pdfFiles.length ? `دفترچه‌های انتخابی: ${st._pdfFiles.map((f) => esc(f.name)).join(' + ')}` : st.pdfName ? `فایل انتخابی: ${esc(st.pdfName)}` : 'دانش‌آموز PDF را در صفحهٔ آزمون می‌بیند و پاسخ را روی پاسخ‌برگ ثبت می‌کند.'}</div>
       </div>` : ''}
       <div class="row wrap" style="gap:10px;margin-bottom:10px">
         <label class="small bold">تعداد سؤال</label>
@@ -317,7 +318,7 @@ export async function examBuilderView(el) {
       if (st.kind === 'online' && !answeredOnline()) return toast('حداقل یک سؤال کامل (متن، چهار گزینه و کلید) لازم است', 'err'), false;
       if (st.kind === 'descriptive' && !st.questions.some((q) => q.text.trim())) return toast('حداقل یک سؤال تشریحی لازم است', 'err'), false;
     } else {
-      if (st.kind === 'pdf' && !st._pdfFile && !st.pdfName) return toast('فایل PDF را انتخاب کنید', 'err'), false;
+      if (st.kind === 'pdf' && !st._pdfFiles.length && !st._pdfFile && !st.pdfName) return toast('حداقل یک دفترچهٔ PDF انتخاب کنید', 'err'), false;
       if (keyFilled() < st.keyCount) return toast('کلید همهٔ سؤال‌ها را مشخص کنید', 'err'), false;
     }
     return true;
@@ -362,7 +363,7 @@ export async function examBuilderView(el) {
       saveDraft(); renderStep(); renderAside();
     };
     const pdf = $('#ebPdf', el);
-    if (pdf) pdf.onchange = () => { const f = pdf.files?.[0]; st._pdfFile = f || null; st.pdfName = f ? f.name : ''; saveDraft(); renderAside(); renderStep(); };
+    if (pdf) pdf.onchange = () => { const files = [...(pdf.files || [])].slice(0, 8); st._pdfFiles = files; st._pdfFile = files[0] || null; st.pdfName = files.map((f) => f.name).join(' + '); saveDraft(); renderAside(); renderStep(); };
 
     // مرحله ۳
     const dur = $('#ebDuration', el);
@@ -453,7 +454,12 @@ export async function examBuilderView(el) {
     const starts_at = st.stDate ? tehranIso(st.stDate, st.stTime || '08:00') : null;
     const deadline = st.dlDate ? tehranIso(st.dlDate, st.dlTime || '23:59') : null;
     let pdf_file = null;
-    if (st.kind === 'pdf') pdf_file = await fileToData(st._pdfFile);
+    let pdf_files = [];
+    if (st.kind === 'pdf') {
+      const src = st._pdfFiles?.length ? st._pdfFiles : (st._pdfFile ? [st._pdfFile] : []);
+      for (const f of src) { const d = await fileToData(f, 50); if (d) pdf_files.push({ data: d.data, name: d.name }); }
+      if (pdf_files.length) pdf_file = pdf_files[0].data;
+    }
     const qs = st.kind === 'online'
       ? st.questions.filter((q) => q.text.trim()).map((q) => ({ text: q.text.trim(), options: q.options.map((o) => o.trim()), answer: q.answer, subject: st.subject }))
       : st.key.slice(0, st.keyCount).map((a, i) => ({ text: `سؤال ${fa(i + 1)}`, options: ['گزینه ۱', 'گزینه ۲', 'گزینه ۳', 'گزینه ۴'], answer: a, subject: st.subject }));
@@ -464,7 +470,7 @@ export async function examBuilderView(el) {
       descriptive: st.kind === 'descriptive' ? 1 : 0, report_mode: st.reportMode || 'full',
       negative_marking: st.negativeMarking ? 1 : 0, single_attempt: st.singleAttempt ? 1 : 0,
       resume_allowed: st.resumeAllowed ? 1 : 0, late_entry_min: st.lateEntryMin,
-      pdf_file, questions: qs,
+      pdf_file, pdf_files, questions: qs,
     };
     const r = await post('/api/teacher/exams', body);
     clearDraft();

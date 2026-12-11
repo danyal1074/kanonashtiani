@@ -398,8 +398,9 @@ export default function register(r) {
     if (deadline < new Date()) fail(400, 'مهلت باید در آینده باشد');
     const reward = Math.max(0, Math.min(50, Number(b.reward_points) || 0));
     let attachmentPath = null, attachmentName = null;
-    if (b.file?.data) {
-      attachmentPath = saveUpload(b.file, 20);
+    const fileData = typeof b.file === 'string' ? b.file : b.file?.data;
+    if (fileData) {
+      attachmentPath = saveUpload({ data: fileData }, 20);
       attachmentName = clampStr(b.file_name, 120) || 'پیوست تکلیف';
     }
     tx(() => {

@@ -203,12 +203,12 @@ export async function attendance(el, params) {
   setHead('حضور و غیاب', 'با هر لمس وضعیت عوض می‌شود: حاضر ← غایب ← غایب با اطلاع', `<button type="button" class="tp-round tp-head-act tp-cal-btn" id="pickDate" aria-label="انتخاب تاریخ">${li('calendar', 24)}</button>`);
   if (!list.length) { el.innerHTML = `<div class="tp-card">${empty('calendar', 'کلاسی به شما اختصاص داده نشده است')}</div>`; return; }
   const count = (st) => rows.filter((r) => r.status === st).length;
-  const openPoints = (r) => {
-    let sign = 1;
+  const openPoints = (r, initialSign = 1) => {
+    let sign = initialSign;
     modal({
       title: `ثبت امتیاز برای ${r.full_name}`,
       body: `<div class="stack" style="gap:10px">
-        <div class="seg" id="ptSign"><button type="button" data-sign="1" class="on">امتیاز مثبت (+)</button><button type="button" data-sign="-1">امتیاز منفی (−)</button></div>
+        <div class="seg" id="ptSign"><button type="button" data-sign="1" class="${initialSign > 0 ? 'on' : ''}">امتیاز مثبت (+)</button><button type="button" data-sign="-1" class="${initialSign < 0 ? 'on' : ''}">امتیاز منفی (−)</button></div>
         <div class="field"><label>مقدار امتیاز</label>
           <div class="row wrap" style="gap:6px">
             ${[1, 2, 3, 5, 10, 20].map((n) => `<button type="button" class="btn sm ghost" data-n="${n}">${fa(n)}</button>`).join('')}
@@ -240,7 +240,7 @@ export async function attendance(el, params) {
   const drawStats = () => { $('#attStats', el).innerHTML = [['excused', 'clock', 'violet'], ['absent', 'x', 'orange'], ['present', 'tick', 'green']].map(([k, ic, c]) => `<div class="tp-att-stat ${c}"><div><span class="tp-mark ${k}">${li(ic, 16)}</span>${LBL[k]}</div><b>${fa(count(k))} نفر</b></div>`).join(''); };
   const drawRows = () => {
     const shown = rows.filter((r) => r.full_name.includes(term));
-    $('#attList', el).innerHTML = shown.map((r) => `<div class="tp-att-row" data-sid="${r.id}" role="button" tabindex="0" aria-label="${esc(r.full_name)}: ${LBL[r.status]}">${avatar(r.avatar, 'sm')}<b class="grow">${esc(r.full_name)}<span class="tp-pts" title="امتیاز فعلی">${fa(r.points || 0)}</span></b><span class="tp-mark ${r.status}">${li(MARK[r.status], 18)}</span><button type="button" class="tp-pts-btn" data-pts="${r.id}" aria-label="ثبت امتیاز برای ${esc(r.full_name)}">${li('star', 16)} امتیاز</button></div>`).join('') || '<p class="tp-none">دانش‌آموزی پیدا نشد</p>';
+    $('#attList', el).innerHTML = shown.map((r) => `<div class="tp-att-row" data-sid="${r.id}" role="button" tabindex="0" aria-label="${esc(r.full_name)}: ${LBL[r.status]}">${avatar(r.avatar, 'sm')}<b class="grow">${esc(r.full_name)}<span class="tp-pts" title="امتیاز فعلی">${fa(r.points || 0)}</span></b><span class="tp-mark ${r.status}">${li(MARK[r.status], 18)}</span><button type="button" class="tp-pts-btn" data-pts-quick="1" data-ptsid="${r.id}" title="امتیاز مثبت با علت" aria-label="امتیاز مثبت برای ${esc(r.full_name)}">＋</button><button type="button" class="tp-pts-btn tp-neg" data-pts-quick="-1" data-ptsid="${r.id}" title="امتیاز منفی با علت" aria-label="امتیاز منفی برای ${esc(r.full_name)}">−</button><button type="button" class="tp-pts-btn" data-pts="${r.id}" aria-label="ثبت امتیاز برای ${esc(r.full_name)}">${li('star', 16)} امتیاز</button></div>`).join('') || '<p class="tp-none">دانش‌آموزی پیدا نشد</p>';
   };
   const draw = () => {
     $('#attDay', el).textContent = jdate(date, { weekday: true });
@@ -270,6 +270,7 @@ export async function attendance(el, params) {
   $('#pickDate').onclick = () => modal({ title: 'انتخاب تاریخ', body: dateField('attDate', date, { minYear: 1404, maxYear: 1406 }), actions: [{ label: 'انصراف', cls: 'ghost', value: false }, { label: 'نمایش', onClick: async (m) => { const d = readDate(m, 'attDate'); if (!d) throw new Error('تاریخ را کامل کنید'); if (d > state.me.today) throw new Error('ثبت حضور برای روزهای آینده ممکن نیست'); date = d; await load(); } }] });
   on(el, 'click', '.tp-att-row', (e, b) => { if (e.target.closest('[data-pts]')) return; const r = rows.find((x) => x.id === Number(b.dataset.sid)); if (!r) return; r.status = NEXT[r.status]; drawStats(); drawRows(); });
   on(el, 'click', '[data-pts]', (e, b) => { e.stopPropagation(); const r = rows.find((x) => x.id === Number(b.dataset.pts)); if (r) openPoints(r); });
+  on(el, 'click', '[data-pts-quick]', (e, b) => { e.stopPropagation(); const r = rows.find((x) => x.id === Number(b.dataset.ptsid)); if (r) openPoints(r, Number(b.dataset.ptsQuick)); });
   $('#allPresent', el).onclick = () => { rows.forEach((r) => { r.status = 'present'; }); drawStats(); drawRows(); };
   $('#saveAtt', el).onclick = (e) => busy(e.currentTarget, async () => {
     const r = await post('/api/teacher/attendance', { class_id: classId, date, records: rows.map((x) => ({ student_id: x.id, status: x.status })) });

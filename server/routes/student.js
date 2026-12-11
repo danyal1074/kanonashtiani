@@ -50,7 +50,7 @@ function weeklyTopByGrade(centerId, today) {
 }
 
 export function classAssignments(classId, sid) {
-  return all(`SELECT a.id, a.title, a.description, a.subject, a.deadline, a.reward_points, a.created_at, u.full_name teacher,
+  return all(`SELECT a.id, a.title, a.description, a.subject, a.deadline, a.reward_points, a.created_at, a.attachment_path, a.attachment_name, a.class_id, u.full_name teacher,
     sb.id sub_id, sb.submitted_at, sb.late, sb.note, sb.file_path, sb.file_name,
     sb.review_status, sb.teacher_comment, sb.reviewed_at
     FROM assignments a LEFT JOIN users u ON u.id=a.teacher_id LEFT JOIN submissions sb ON sb.assignment_id=a.id AND sb.student_id=?
@@ -167,7 +167,13 @@ export default function register(r) {
   });
 
   // ---------- تکالیف ----------
-  r.get('/api/student/assignments', S, (ctx) => classAssignments(studentInfo(ctx.user.id).class_id, ctx.user.id));
+  r.get('/api/student/assignments', S, (ctx) => {
+    const list = classAssignments(studentInfo(ctx.user.id).class_id, ctx.user.id);
+    return list.map((a) => ({
+      ...a,
+      attachment_url: a.attachment_path ? (String(a.attachment_path).startsWith('/') ? a.attachment_path : `/uploads/${a.attachment_path}`) : null,
+    }));
+  });
   r.post('/api/student/assignments/:id/submit', S, (ctx) => {
     const s = studentInfo(ctx.user.id);
     const a = get('SELECT * FROM assignments WHERE id=? AND class_id=?', Number(ctx.params.id), s.class_id);
@@ -268,7 +274,14 @@ export default function register(r) {
     }
     const qs = order.map((idx) => { const { idx: _, ...safe } = rawQs[idx]; return safe; });
     const pdf_url = e.pdf_path ? (String(e.pdf_path).startsWith('/') ? e.pdf_path : `/uploads/${e.pdf_path}`) : null;
-    return { id: e.id, title: e.title, duration_min: e.duration_min, started_at: at.started_at, server_now: nowIso(), pdf_url, order, questions: qs, negative_marking: !!e.negative_marking, single_attempt: !!e.single_attempt, resume_allowed: Number(e.resume_allowed) !== 0, late_entry_min: Number(e.late_entry_min) || 0, descriptive: Number(e.descriptive) === 1 };
+    const pdf_urls = (() => {
+      try {
+        const list = JSON.parse(e.pdf_paths || '[]');
+        if (Array.isArray(list) && list.length) return list.map((p) => ({ name: p.name || 'دفترچه', url: String(p.path).startsWith('/') ? p.path : `/uploads/${p.path}` }));
+      } catch { /* */ }
+      return pdf_url ? [{ name: 'دفترچهٔ آزمون', url: pdf_url }] : [];
+    })();
+    return { id: e.id, title: e.title, duration_min: e.duration_min, started_at: at.started_at, server_now: nowIso(), pdf_url, pdf_urls, order, questions: qs, negative_marking: !!e.negative_marking, single_attempt: !!e.single_attempt, resume_allowed: Number(e.resume_allowed) !== 0, late_entry_min: Number(e.late_entry_min) || 0, descriptive: Number(e.descriptive) === 1 };
   });
   // ثبت پاسخ آزمون تشریحی (تصحیح دستی توسط معلم)
   r.post('/api/student/exams/:id/text-submit', S, (ctx) => {
