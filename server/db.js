@@ -1371,6 +1371,18 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
       );
     `);
   },
+  // نسخه ۵۲: فیلدهای کامل جلسهٔ مشاوره
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(counselor_sessions)').all().map((c) => c.name);
+    const add = (name, def) => { if (!cols.includes(name)) database.exec(`ALTER TABLE counselor_sessions ADD COLUMN ${name} ${def}`); };
+    add('kind', "TEXT DEFAULT 'in_person'");
+    add('duration_min', 'INTEGER DEFAULT 30');
+    add('attendee', "TEXT DEFAULT 'student'");
+    add('outcome', 'TEXT');
+    add('next_action', 'TEXT');
+    add('next_action_at', 'TEXT');
+    add('reminded_at', 'TEXT');
+  },
 ];
 
 export function migrate(database = db) {

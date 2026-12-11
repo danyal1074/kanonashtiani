@@ -26,7 +26,7 @@ const LINES = {
 };
 export const coIcon = (name, size = 22) => `<svg class="co-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LINES[name] || LINES.chart}</svg>`;
 const NAV = [
- ['/home','home','داشبورد'], ['/students','users','دانش‌آموزان'], ['/submissions','book','گزارش‌های معلم و مشاور'], ['/study','timer','پومودورو و مطالعه'], ['/exams','exam','آزمون‌ها'], ['/progress','chart','وضعیت تحصیلی'], ['/plans','calendar','برنامه‌ریزی و پیگیری'], ['/reports','chart','گزارش‌های تحلیلی'], ['/sessions','message','جلسات مشاوره'], ['/messages','mail','پیام‌ها'], ['/account','settings','تنظیمات'],
+ ['/home','home','داشبورد'], ['/students','users','دانش‌آموزان'], ['/submissions','book','گزارش‌های معلم و مشاور'], ['/study','timer','پومودورو و مطالعه'], ['/exams','exam','آزمون‌ها'], ['/progress','chart','وضعیت تحصیلی'], ['/plans','calendar','برنامه‌ریزی و پیگیری'], ['/reports','chart','گزارش‌های تحلیلی'], ['/sessions','message','جلسات مشاوره'], ['/search','search','جست‌وجو'], ['/announcements','bell','پیام گروهی'], ['/messages','mail','پیام‌ها'], ['/account','settings','تنظیمات'],
 ];
 const sectionLabel = (me) => me?.counselor_section === 'elementary' ? 'پنل اختصاصی مسئول مقطع ابتدایی (پایه‌های ۴ تا ۶)' : me?.counselor_section === 'middle' ? 'پنل اختصاصی مسئول مقطع متوسطه اول (پایه‌های ۷ تا ۹)' : 'پنل مشاور';
 export const nav = me => NAV.map(([path, icon, label]) => ({path, icon, label, ...(path === '/messages' ? {badge:me.unread} : {})}));
@@ -105,8 +105,10 @@ async function dashboard(el,_p,me) {
  let days=7, data;
  const draw = async () => {
   data=await api(`${END}/dashboard?days=${days}`);
+  const wl=await api(`${END}/workload`).catch(()=>null);
+  const wlHtml=wl?`<div class="co-grid" style="margin-bottom:12px">${kpi('جلسات امروز',fa(wl.sessions_today),'message')}${kpi('این هفته',fa(wl.sessions_week),'calendar')}${kpi('درخواست جلسه',fa(wl.requested),'bell',wl.requested?'orange':'')}${kpi('پیگیری عقب‌افتاده',fa(wl.overdue_followups),'target',wl.overdue_followups?'red':'')}${kpi('بدون برنامهٔ این هفته',fa(wl.students_without_plan),'users',wl.students_without_plan?'orange':'')}</div>`:'';
   const s=data.stats, students=data.students||[];
-  el.innerHTML=`<div class="co-dashboard"><div class="co-dashboard-top"><section class="co-welcome"><div><h2>👋 سلام ${esc(me.user.full_name)}</h2><p>به <b>${sectionLabel(me)}</b> (${esc(me.center?.name||'کانون آشتیانی')}) خوش آمدید.</p><span>همراه هر دانش‌آموز، در مسیر رشد</span></div><div class="co-welcome-art" aria-hidden="true"><span class="co-art-cap">🎓</span><span class="co-art-plant">🌱</span><i class="co-art-book b1"></i><i class="co-art-book b2"></i><i class="co-art-book b3"></i></div></section><div class="co-dashboard-kpis">${kpi('تعداد دانش‌آموزان',num(s.students),'users','blue',`در ${num(new Set(students.map(x=>x.class_id).filter(Boolean)).size)} کلاس`)}${kpi('کل پومودورو',num(s.pomodoros),'tomato','pink',days===1?'امروز':`${fa(days)} روز اخیر`)}${kpi('میانگین نمرات آزمون‌ها',percent(s.exam_average),'exam','lavender')}${kpi('میانگین پیشرفت',percent(s.progress),'trophy','lavender')}</div></div><nav class="co-shortcuts" aria-label="دسترسی سریع">${[['/submissions','book','گزارش‌های معلم و مشاور'],['/exams','exam','تحلیل آزمون‌ها'],['/study','timer','پومودورو و مطالعه'],['/plans','target','برنامه مطالعاتی'],['/sessions','calendar','جلسات مشاوره']].map(([href,ic,label])=>`<a href="#${href}">${coIcon(ic,28)}<b>${label}</b></a>`).join('')}</nav><div class="co-mobile-period">${periodControls(days)}</div><div class="co-dashboard-middle">${card('نتایج آزمون‌های اخیر',data.recent_exams?.length?subjectBars(data.recent_exams.slice(0,3).map(x=>({subject:x.title,average:x.average}))):noData('هنوز آزمونی ثبت نشده است'),'exam','co-recent')}${card(`روند مطالعه (پومودورو) ${days===1?'امروز':fa(days)+' روز اخیر'}`,chart(trendRows(data.trend||[])),'timer','co-trend')}${card('وضعیت کلی دانش‌آموزان',statusDonut(students),'users','co-status')}</div><div class="co-dashboard-bottom">${card('عملکرد دانش‌آموزان',`<div class="co-table-tabs">${tabs([['all','عملکرد دانش‌آموزان'],['study','پومودورو'],['exams','آزمون‌ها'],['progress','وضعیت تحصیلی']],'all','co-performance-tabs')}<a class="co-detail" href="#/students">${coIcon('filter',15)} فیلتر</a></div>${studentTable(students,{compact:true})}<a class="co-see-all" href="#/students">مشاهده همه دانش‌آموزان ${coIcon('back',15)}</a>`,'chart','co-performance')}${card(`دانش‌آموزان نیازمند توجه <small>(${num(data.attention?.length||0)} نفر)</small>`,data.attention?.length?`<div class="co-attention-list">${data.attention.slice(0,3).map(s=>`<a href="#/students/${s.id}">${identity(s)}${badge(s.status)}${coIcon('back',16)}</a>`).join('')}</div><a class="co-see-all" href="#/students?status=attention">مشاهده همه ${coIcon('back',15)}</a>`:noData('موردی برای پیگیری ثبت نشده است'),'target','co-attention')}</div></div>`;
+  el.innerHTML=`<div class="co-dashboard">${wlHtml}<div class="co-dashboard-top"><section class="co-welcome"><div><h2>👋 سلام ${esc(me.user.full_name)}</h2><p>به <b>${sectionLabel(me)}</b> (${esc(me.center?.name||'کانون آشتیانی')}) خوش آمدید.</p><span>همراه هر دانش‌آموز، در مسیر رشد</span></div><div class="co-welcome-art" aria-hidden="true"><span class="co-art-cap">🎓</span><span class="co-art-plant">🌱</span><i class="co-art-book b1"></i><i class="co-art-book b2"></i><i class="co-art-book b3"></i></div></section><div class="co-dashboard-kpis">${kpi('تعداد دانش‌آموزان',num(s.students),'users','blue',`در ${num(new Set(students.map(x=>x.class_id).filter(Boolean)).size)} کلاس`)}${kpi('کل پومودورو',num(s.pomodoros),'tomato','pink',days===1?'امروز':`${fa(days)} روز اخیر`)}${kpi('میانگین نمرات آزمون‌ها',percent(s.exam_average),'exam','lavender')}${kpi('میانگین پیشرفت',percent(s.progress),'trophy','lavender')}</div></div><nav class="co-shortcuts" aria-label="دسترسی سریع">${[['/submissions','book','گزارش‌های معلم و مشاور'],['/exams','exam','تحلیل آزمون‌ها'],['/study','timer','پومودورو و مطالعه'],['/plans','target','برنامه مطالعاتی'],['/sessions','calendar','جلسات مشاوره']].map(([href,ic,label])=>`<a href="#${href}">${coIcon(ic,28)}<b>${label}</b></a>`).join('')}</nav><div class="co-mobile-period">${periodControls(days)}</div><div class="co-dashboard-middle">${card('نتایج آزمون‌های اخیر',data.recent_exams?.length?subjectBars(data.recent_exams.slice(0,3).map(x=>({subject:x.title,average:x.average}))):noData('هنوز آزمونی ثبت نشده است'),'exam','co-recent')}${card(`روند مطالعه (پومودورو) ${days===1?'امروز':fa(days)+' روز اخیر'}`,chart(trendRows(data.trend||[])),'timer','co-trend')}${card('وضعیت کلی دانش‌آموزان',statusDonut(students),'users','co-status')}</div><div class="co-dashboard-bottom">${card('عملکرد دانش‌آموزان',`<div class="co-table-tabs">${tabs([['all','عملکرد دانش‌آموزان'],['study','پومودورو'],['exams','آزمون‌ها'],['progress','وضعیت تحصیلی']],'all','co-performance-tabs')}<a class="co-detail" href="#/students">${coIcon('filter',15)} فیلتر</a></div>${studentTable(students,{compact:true})}<a class="co-see-all" href="#/students">مشاهده همه دانش‌آموزان ${coIcon('back',15)}</a>`,'chart','co-performance')}${card(`دانش‌آموزان نیازمند توجه <small>(${num(data.attention?.length||0)} نفر)</small>`,data.attention?.length?`<div class="co-attention-list">${data.attention.slice(0,3).map(s=>`<a href="#/students/${s.id}">${identity(s)}${badge(s.status)}${coIcon('back',16)}</a>`).join('')}</div><a class="co-see-all" href="#/students?status=attention">مشاهده همه ${coIcon('back',15)}</a>`:noData('موردی برای پیگیری ثبت نشده است'),'target','co-attention')}</div></div>`;
   bindPeriod(el,async n=>{days=n;await draw();});
   on(el,'click','.co-performance-tabs [data-tab]',(_e,b)=>{location.hash='#/'+({all:'students',study:'study',exams:'exams',progress:'progress'}[b.dataset.tab]);});
  };
@@ -199,17 +201,107 @@ async function editPlan(student,week,tasks,refresh){
 }
 
 async function sessionsView(el){
- setHead('جلسات مشاوره','مدیریت قرارها و پیگیری گفت‌وگوهای مشاوره');
- const students=await api(`${END}/students`);let tab='mine';
- const draw=async()=>{const sessions=await api(`${END}/sessions`),upcoming=sessions.filter(s=>s.status==='scheduled'&&new Date(s.starts_at).getTime()>=Date.now()),past=sessions.filter(s=>['completed','cancelled'].includes(s.status)||(s.status==='scheduled'&&new Date(s.starts_at).getTime()<Date.now())),requests=sessions.filter(s=>s.status==='requested');const rows=list=>list.length?`<div class="co-session-list">${list.map(s=>`<button class="co-session" data-session="${s.id}"><span class="co-subject-icon ${s.status==='completed'?'c0':'c2'}">${coIcon(s.status==='completed'?'check':'calendar',25)}</span><span><strong>${esc(s.full_name)}</strong><small>${jdatetime(s.starts_at)} • ${esc(s.title)}</small>${s.status==='cancelled'?'<em>لغو شده</em>':''}</span>${coIcon('back',18)}</button>`).join('')}</div>`:noData('جلسه‌ای در این بخش ثبت نشده است');el.innerHTML=`<div class="co-sessions-page">${tabs([['mine','جلسات من'],['all',`درخواست‌ها (${fa(requests.length)})`]],tab,'co-session-tabs')}<button class="co-session-banner" id="coNewSession"><span class="co-calendar-art" aria-hidden="true">🗓️</span><span><b>ثبت جلسه جدید</b><small>برای دانش‌آموز</small></span>${coIcon('plus',24)}</button>${tab==='mine'?`${card('جلسات آینده',rows(upcoming),'chart')}${card('جلسات گذشته و نیازمند پیگیری',rows(past),'calendar')}`:card('درخواست‌های دانش‌آموزان',rows(requests),'calendar')}</div>`;on(el,'click','.co-session-tabs [data-tab]',async(_e,b)=>{tab=b.dataset.tab;await draw();});$('#coNewSession',el).onclick=()=>sessionEditor(students,null,draw);on(el,'click','[data-session]',(_e,b)=>sessionEditor(students,sessions.find(s=>s.id===Number(b.dataset.session)),draw));};await draw();
+ setHead('جلسات مشاوره','مدیریت قرارها، نتیجهٔ جلسه، اقدام بعدی و یادآوری', '<button class="btn sm ghost" id="coScsv">خروجی CSV</button> <button class="btn sm" id="coSnew">جلسه جدید</button>');
+ const students=await api(`${END}/students`);let tab='upcoming',lastRows=[];
+ const KIND={in_person:'حضوری',phone:'تلفنی',online:'آنلاین'},ATT={student:'دانش‌آموز',parent:'ولی',both:'دانش‌آموز و ولی'};
+ const ST={requested:['درخواست','orange'],scheduled:['زمان‌بندی‌شده','blue'],completed:['برگزارشده','green'],cancelled:['لغوشده','red']};
+ const draw=async()=>{
+  const sessions=await api(`${END}/sessions`);
+  const now=Date.now();
+  const upcoming=sessions.filter(s=>s.status==='scheduled'&&new Date(s.starts_at).getTime()>=now);
+  const past=sessions.filter(s=>['completed','cancelled'].includes(s.status)||(s.status==='scheduled'&&new Date(s.starts_at).getTime()<now));
+  const list=tab==='upcoming'?upcoming:past;lastRows=list;
+  el.innerHTML=`<div class="co-page">${tabs([['upcoming',`پیش‌رو (${upcoming.length})`],['past',`گذشته (${past.length})`]],tab)}
+   ${list.length?`<div class="co-grid">${list.map(s=>`<section class="co-card"><div class="co-card-head"><div><b>${esc(s.title)}</b><div class="co-muted">${identity(s)}</div></div><span class="co-badge ${ST[s.status]?.[1]||'gray'}">${ST[s.status]?.[0]||s.status}</span></div>
+    <div class="co-meta"><span>${jdate(s.starts_at)}</span><span>${jtime(s.starts_at)}</span><span>${KIND[s.kind]||'حضوری'} · ${fa(s.duration_min||30)} دقیقه</span><span>حاضر: ${ATT[s.attendee]||'دانش‌آموز'}</span></div>
+    ${s.notes?`<p class="co-note">${esc(s.notes)}</p>`:''}
+    ${s.outcome?`<p class="co-note"><b>نتیجه:</b> ${esc(s.outcome)}</p>`:''}
+    ${s.next_action?`<p class="co-note"><b>اقدام بعدی:</b> ${esc(s.next_action)}${s.next_action_at?` — ${jdate(s.next_action_at)}`:''}</p>`:''}
+    <div class="co-row-actions"><button class="btn sm ghost" data-edit="${s.id}">${coIcon('edit',16)} ویرایش</button>
+     ${s.status!=='completed'?`<button class="btn sm soft" data-done="${s.id}">ثبت نتیجه</button>`:''}
+     <button class="btn sm ghost" data-remind="${s.id}">${coIcon('bell',16)} یادآوری</button>
+     <button class="btn sm ghost" data-del="${s.id}">حذف</button></div></section>`).join('')}</div>`:noData('جلسه‌ای در این بخش نیست')}</div>`;
+  on(el,'click','[data-edit]',async(_e,b)=>{const s=sessions.find(x=>x.id===Number(b.dataset.edit));await sessionEditor(students,s,draw);});
+  on(el,'click','[data-done]',async(_e,b)=>{const s=sessions.find(x=>x.id===Number(b.dataset.done));await sessionEditor(students,{...s,status:'completed'},draw);});
+  on(el,'click','[data-del]',async(_e,b)=>{if(!confirm('این جلسه حذف شود؟'))return;await fetch(`${END}/sessions/${b.dataset.del}`,{method:'DELETE',headers:{'Content-Type':'application/json'}}).then(r=>r.json());toast('جلسه حذف شد','ok');draw();});
+  on(el,'click','[data-remind]',async(_e,b)=>{busy(b,async()=>{const pre=await post(`${END}/sessions/${b.dataset.remind}/remind`,{});if(!pre.audience){toast('شماره‌ای ثبت نشده است','err');return;}const ok=await confirmBox(`برای ${fa(pre.audience)} شماره پیامک یادآوری ارسال شود؟${pre.simulated?' (شبیه‌سازی)':''}`,'ارسال پیامک');if(!ok)return;const r=await post(`${END}/sessions/${b.dataset.remind}/remind`,{confirm_send:true});toast(`پیامک: ${fa(r.sent)} ارسال${r.failed?`، ${fa(r.failed)} ناموفق`:''}`,'ok');});});
+  on(el,'click','.co-tabs [data-tab]',(_e,b)=>{tab=b.dataset.tab;draw();});
+ };
+ await draw();
+ $('#coSnew').onclick=()=>sessionEditor(students,null,draw);
+ $('#coScsv')?.addEventListener('click',()=>{
+  const cell=v=>`"${String(v??'').replace(/^[=+\-@\t\r]/,"'").replace(/"/g,'""')}"`;
+  const rows=[['عنوان','دانش‌آموز','تاریخ','نوع','مدت','حاضر','وضعیت','نتیجه','اقدام بعدی','تاریخ اقدام']];
+  for(const s of lastRows) rows.push([s.title,s.full_name,jdate(s.starts_at),KIND[s.kind]||'حضوری',s.duration_min||30,ATT[s.attendee]||'دانش‌آموز',ST[s.status]?.[0]||s.status,s.outcome||'',s.next_action||'',s.next_action_at?jdate(s.next_action_at):'']);
+  const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+  const a=document.createElement('a');a.href=url;a.download=`counseling-sessions-${today()}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ });
 }
+
 async function sessionEditor(students,session,refresh){
  if(!students.length){toast('ابتدا دانش‌آموزی در کانون ثبت کنید');return;}
  const ymd=session?.starts_at?ymdOf(new Date(session.starts_at)):today();
  const time=session?.starts_at?new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit'}).format(new Date(session.starts_at)):'16:00';
- await modal({title:session?'جزئیات جلسه مشاوره':'ثبت جلسه جدید',body:`<form id="coSessionForm" class="stack"><div class="field"><label>دانش‌آموز</label><select class="input" name="student_id" ${session?'disabled':''}>${options(students,session?.student_id)}</select></div><div class="field"><label>موضوع جلسه</label><input class="input" name="title" maxlength="150" value="${esc(session?.title||'')}" required placeholder="بررسی برنامه مطالعاتی"></div><div class="field"><label>تاریخ جلسه (شمسی)</label>${dateField('coSessionDate',ymd,{minYear:1400,maxYear:1420})}</div><div class="field"><label>ساعت جلسه</label><input class="input" type="time" name="time" value="${time}" required></div>${session?`<div class="field"><label>وضعیت جلسه</label><select class="input" name="status">${[['requested','درخواست جدید'],['scheduled','تأیید و برنامه‌ریزی شده'],['completed','برگزار شده'],['cancelled','لغو شده']].map(([v,t])=>opt(v,session.status,t)).join('')}</select></div>`:''}<div class="field"><label>یادداشت جلسه</label><textarea class="input" name="notes" maxlength="3000" rows="4" placeholder="هدف جلسه و نتیجه پیگیری…">${esc(session?.notes||'')}</textarea></div></form>`,actions:[{label:'انصراف',cls:'ghost',value:false},{label:'ذخیره جلسه',onClick:async m=>{const f=$('#coSessionForm',m);if(!f.reportValidity())return false;const date=readDate(m,'coSessionDate');if(!date)throw Error('تاریخ جلسه را انتخاب کنید');const body={student_id:Number(f.elements.student_id.value),title:f.elements.title.value.trim(),starts_at:tehranIso(date,f.elements.time.value),notes:f.elements.notes.value.trim(),...(session?{status:f.elements.status.value}:{})};if(session)await put(`${END}/sessions/${session.id}`,body);else await post(`${END}/sessions`,body);await refresh();toast('جلسه ذخیره شد','ok');}}]});
+ await modal({title:session?'جزئیات جلسه مشاوره':'ثبت جلسه جدید',body:`<form id="coSessionForm" class="stack">
+  <div class="field"><label>دانش‌آموز</label><select class="input" name="student_id" ${session?'disabled':''}>${options(students,session?.student_id)}</select></div>
+  <div class="field"><label>عنوان</label><input class="input" name="title" value="${esc(session?.title||'')}" required></div>
+  <div class="form-grid"><div class="field"><label>نوع</label><select class="input" name="kind">${['in_person','phone','online'].map(v=>opt(v,session?.kind||'in_person',{in_person:'حضوری',phone:'تلفنی',online:'آنلاین'}[v])).join('')}</select></div>
+  <div class="field"><label>حاضر</label><select class="input" name="attendee">${['student','parent','both'].map(v=>opt(v,session?.attendee||'student',{student:'دانش‌آموز',parent:'ولی',both:'دانش‌آموز و ولی'}[v])).join('')}</select></div>
+  <div class="field"><label>مدت (دقیقه)</label><input class="input ltr" type="number" min="10" max="180" name="duration_min" value="${session?.duration_min||30}"></div></div>
+  <div class="form-grid"><div class="field"><label>تاریخ</label>${dateField('coDay',ymd,{minYear:1404,maxYear:1406})}</div><div class="field"><label>ساعت</label><input class="input ltr" type="time" name="time" value="${time}"></div>
+  <div class="field"><label>وضعیت</label><select class="input" name="status">${['scheduled','requested','completed','cancelled'].map(v=>opt(v,session?.status||'scheduled',{scheduled:'زمان‌بندی‌شده',requested:'درخواست',completed:'برگزارشده',cancelled:'لغوشده'}[v])).join('')}</select></div></div>
+  <div class="field"><label>یادداشت جلسه</label><textarea class="input" name="notes" rows="3">${esc(session?.notes||'')}</textarea></div>
+  <div class="field"><label>نتیجهٔ جلسه</label><textarea class="input" name="outcome" rows="2" placeholder="چه تصمیمی گرفته شد؟">${esc(session?.outcome||'')}</textarea></div>
+  <div class="form-grid"><div class="field"><label>اقدام بعدی</label><input class="input" name="next_action" value="${esc(session?.next_action||'')}" placeholder="مثلاً تماس با ولی"></div>
+  <div class="field"><label>تاریخ اقدام بعدی</label>${dateField('coNext',session?.next_action_at?ymdOf(new Date(session.next_action_at)):'',{minYear:1404,maxYear:1406})}</div></div>
+ </form>`,actions:[{label:'انصراف',cls:'ghost',value:false},{label:'ذخیره',primary:true,onClick:async m=>{
+  const f=formData($('#coSessionForm',m));const day=readDate(m,'coDay');if(!day){toast('تاریخ را انتخاب کنید','err');return false;}
+  const nextDay=readDate(m,'coNext');
+  const payload={title:f.title,kind:f.kind,attendee:f.attendee,duration_min:Number(f.duration_min),status:f.status,notes:f.notes,outcome:f.outcome,next_action:f.next_action,starts_at:`${day}T${f.time||'16:00'}:00+03:30`,next_action_at:nextDay?`${nextDay}T09:00:00+03:30`:null};
+  if(session){await put(`${END}/sessions/${session.id}`,payload);}
+  else{payload.student_id=Number(f.student_id);await post(`${END}/sessions`,payload);}
+  toast(session?'جلسه به‌روزرسانی شد':'جلسه ثبت شد','ok');refresh();return true;}}]});
 }
 
+async function counselorSearch(el){
+ const q=new URLSearchParams(location.hash.split('?')[1]||'').get('q')||'';
+ setHead('جست‌وجو','دانش‌آموز یا جلسهٔ مشاوره');
+ const input=`<div class="co-card" style="margin-bottom:12px"><form id="coSearchForm" class="co-row" style="gap:8px;display:flex"><input class="input grow" id="coSearch" placeholder="نام دانش‌آموز، کلاس، عنوان جلسه…" value="${esc(q)}"><button class="btn sm" type="submit">جست‌وجو</button></form></div>`;
+ if(q.trim().length<2){el.innerHTML=input+noData('حداقل دو حرف بنویسید.');}
+ else{
+  const d=await api(`${END}/search?q=${encodeURIComponent(q)}`);
+  el.innerHTML=input+`${d.students.length?card('دانش‌آموزان',`<div class="co-student-list">${d.students.map(s=>`<a class="co-student-row" href="#/students/${s.id}">${identity(s)}<span class="co-muted">${esc(s.school||'')}</span></a>`).join('')}</div>`,'users'):''}
+  ${d.sessions.length?card('جلسات',`<div class="co-student-list">${d.sessions.map(s=>`<div class="co-student-row"><span><b>${esc(s.title)}</b><small class="co-muted">${esc(s.full_name)} — ${jdate(s.starts_at)}</small></span></div>`).join('')}</div>`,'message'):''}
+  ${(!d.students.length&&!d.sessions.length)?noData('چیزی پیدا نشد'):''}`;
+ }
+ const f=$('#coSearchForm',el);if(f)f.onsubmit=e=>{e.preventDefault();const v=$('#coSearch',el).value.trim();location.hash=v?`#/search?q=${encodeURIComponent(v)}`:'#/search';};
+}
+
+async function counselorAnnounce(el){
+ setHead('پیام گروهی و اطلاعیه','ارسال به کلاس‌ها یا پایه‌های تحت پوشش شما');
+ const [list,students]=await Promise.all([api(`${END}/announcements`).catch(()=>[]),api(`${END}/students`).catch(()=>[])]);
+ const classes=[...new Map(students.map(s=>[s.class_id,{id:s.class_id,name:s.class_name,grade:s.grade}])).values()].filter(c=>c.id);
+ el.innerHTML=`<div class="co-card" style="margin-bottom:12px"><h2 class="co-card-title">${coIcon('message')}اطلاعیهٔ جدید</h2>
+  <form id="coAnnForm" class="stack"><div class="field"><label>عنوان</label><input class="input" name="title" required maxlength="150"></div>
+  <div class="field"><label>متن</label><textarea class="input" name="body" rows="4" required maxlength="2000"></textarea></div>
+  <div class="form-grid"><div class="field"><label>مخاطب</label><select class="input" name="target_type" id="coAnnType"><option value="all">همهٔ دانش‌آموزان تحت پوشش</option><option value="grade">یک پایه</option><option value="classes">کلاس‌های مشخص</option></select></div>
+  <div class="field" id="coAnnValueBox" hidden></div></div>
+  <div class="row" style="justify-content:flex-end"><button class="btn">ارسال اطلاعیه</button></div></form></div>
+  ${list.length?card('اطلاعیه‌های ارسالی',`<div class="co-student-list">${list.map(a=>`<div class="co-student-row"><span><b>${esc(a.title)}</b><small class="co-muted">${jdate(a.created_at)}</small></span><span class="co-badge gray">${a.target_type==='all'?'همه':a.target_type==='grade'?'پایه '+gradeName(Number(a.target_value)):'کلاس‌ها'}</span></div>`).join('')}</div>`,'mail'):''}`;
+ const typeSel=$('#coAnnType',el), box=$('#coAnnValueBox',el);
+ const drawValue=()=>{
+  if(typeSel.value==='all'){box.hidden=true;box.innerHTML='';return;}
+  box.hidden=false;
+  if(typeSel.value==='grade'){const grades=[...new Set(students.map(s=>s.grade))].sort();box.innerHTML=`<label>پایه</label><select class="input" name="target_value">${grades.map(g=>`<option value="${g}">${gradeName(g)}</option>`).join('')}</select>`;}
+  else box.innerHTML=`<label>کلاس‌ها</label><div class="stack" style="gap:4px">${classes.map(c=>`<label class="co-check"><input type="checkbox" name="class_ids" value="${c.id}"> ${gradeName(c.grade)} — ${esc(c.name)}</label>`).join('')}</div>`;
+ };
+ typeSel.onchange=drawValue;drawValue();
+ $('#coAnnForm',el).onsubmit=async e=>{
+  e.preventDefault();const f=formData(e.target);
+  const ids=[...e.target.querySelectorAll('[name="class_ids"]:checked')].map(x=>Number(x.value));
+  try{await post(`${END}/announcements`,{title:f.title,body:f.body,target_type:f.target_type,target_value:f.target_value,class_ids:ids});toast('اطلاعیه ارسال شد','ok');counselorAnnounce(el);}catch(err){toast(err.message,'err');}
+ };
+}
 async function reportsView(el,_p,_me,progressOnly=false){
  setHead(progressOnly?'وضعیت تحصیلی':'گزارش‌ها و تحلیل','نمای کلی از پیشرفت آموزشی کانون');
  const d=await api(`${END}/reports`);let compare=false,groupReport=false;
@@ -256,6 +348,6 @@ export const counselorViews = { dashboard, studentsView, profileView, studyView,
 export const routes = [
  {path:'/home',view:dashboard}, {path:'/students',view:studentsView}, {path:'/students/:id',view:profileView},
  {path:'/submissions',view:submissionsView}, {path:'/study',view:studyView}, {path:'/exams',view:examsView}, {path:'/plans',view:plansView},
- {path:'/sessions',view:sessionsView}, {path:'/reports',view:reportsView}, {path:'/progress',view:(el,p,me)=>reportsView(el,p,me,true)},
+ {path:'/sessions',view:sessionsView}, {path:'/search',view:counselorSearch}, {path:'/announcements',view:counselorAnnounce}, {path:'/reports',view:reportsView}, {path:'/progress',view:(el,p,me)=>reportsView(el,p,me,true)},
  {path:'/messages',view:messagesView}, {path:'/messages/:id',view:messagesView}, {path:'/account',view:accountView}, {path:'/announcements',view:announcementsView}, {path:'/more',view:moreView},
 ];

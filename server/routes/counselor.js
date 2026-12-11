@@ -1,7 +1,8 @@
 // Independent counselor panel. Every read/write is scoped to an active student
 // in the signed-in counselor's center; meetings and private notes also to their author.
 import { all, get, run, tx } from '../db.js';
-import { fail, clampStr, toEnDigits, normalizeIranianMobile, hashPasswordAsync, ymd, addDays } from '../util.js';
+import { fail, clampStr, toEnDigits, normalizeIranianMobile, hashPasswordAsync, ymd, addDays, weekStart } from '../util.js';
+import { sendSms, smsProvider } from '../sms.js';
 import { counselorScope, withinCounselorScope, validateCounselorClasses, saveCounselorClasses, validateCounselorGrades } from '../counselor-access.js';
 
 const C = { roles: ['counselor', 'teacher'] };
@@ -302,21 +303,115 @@ export default function register(r) {
   r.post('/api/counselor/sessions', C, (ctx) => {
     const student = ownStudent(ctx, ctx.body.student_id), title = clampStr(ctx.body.title, 200), start = counselorSessionStart(ctx.body.starts_at);
     if (!title) fail(400, 'عنوان جلسه را وارد کنید');
-    const result = run('INSERT INTO counselor_sessions (student_id,counselor_id,title,starts_at,notes) VALUES (?,?,?,?,?)', student.id, ctx.user.id, title, start, clampStr(ctx.body.notes, 3000));
+    const kind = ['in_person', 'phone', 'online'].includes(ctx.body.kind) ? ctx.body.kind : 'in_person';
+    const attendee = ['student', 'parent', 'both'].includes(ctx.body.attendee) ? ctx.body.attendee : 'student';
+    const duration = Math.max(10, Math.min(180, Number(ctx.body.duration_min) || 30));
+    const nextAt = ctx.body.next_action_at ? counselorSessionStart(ctx.body.next_action_at) : null;
+    const result = run(`INSERT INTO counselor_sessions (student_id,counselor_id,title,starts_at,notes,kind,duration_min,attendee,next_action,next_action_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`, student.id, ctx.user.id, title, start, clampStr(ctx.body.notes, 3000), kind, duration, attendee,
+      clampStr(ctx.body.next_action, 500) || null, nextAt);
     return { ok: true, id: Number(result.lastInsertRowid) };
   });
   r.put('/api/counselor/sessions/:id', C, (ctx) => {
     const session = sessionRows(ctx).find((s) => s.id === Number(ctx.params.id));
     if (!session) fail(404, 'جلسه یافت نشد');
-    const b = ctx.body, status = b.status ?? session.status, title = b.title == null ? session.title : clampStr(b.title, 200), start = b.starts_at == null ? session.starts_at : counselorSessionStart(b.starts_at);
-    if (!['requested','scheduled','completed','cancelled'].includes(status) || !title) fail(400, 'وضعیت یا عنوان جلسه معتبر نیست');
-    run('UPDATE counselor_sessions SET status=?,title=?,starts_at=?,notes=? WHERE id=? AND counselor_id=?', status, title, start, b.notes == null ? session.notes : clampStr(b.notes, 3000), session.id, ctx.user.id);
+    const b = ctx.body, status = b.status ?? session.status, title = b.title == null ? session.title : clampStr(b.title, 200);
+    const start = b.starts_at == null ? session.starts_at : counselorSessionStart(b.starts_at);
+    if (!['requested', 'scheduled', 'completed', 'cancelled'].includes(status) || !title) fail(400, 'وضعیت یا عنوان جلسه معتبر نیست');
+    const kind = ['in_person', 'phone', 'online'].includes(b.kind) ? b.kind : (session.kind || 'in_person');
+    const attendee = ['student', 'parent', 'both'].includes(b.attendee) ? b.attendee : (session.attendee || 'student');
+    const duration = b.duration_min == null ? (session.duration_min || 30) : Math.max(10, Math.min(180, Number(b.duration_min) || 30));
+    const nextAt = b.next_action_at === null ? null : (b.next_action_at == null ? session.next_action_at : counselorSessionStart(b.next_action_at));
+    run(`UPDATE counselor_sessions SET status=?,title=?,starts_at=?,notes=?,kind=?,duration_min=?,attendee=?,outcome=?,next_action=?,next_action_at=? WHERE id=? AND counselor_id=?`,
+      status, title, start, b.notes == null ? session.notes : clampStr(b.notes, 3000), kind, duration, attendee,
+      b.outcome == null ? session.outcome : clampStr(b.outcome, 1000), b.next_action == null ? session.next_action : clampStr(b.next_action, 500), nextAt,
+      session.id, ctx.user.id);
     return { ok: true };
   });
   r.del('/api/counselor/sessions/:id', C, (ctx) => {
     if (!sessionRows(ctx).some((s) => s.id === Number(ctx.params.id))) fail(404, 'جلسه یافت نشد');
     run('DELETE FROM counselor_sessions WHERE id=? AND counselor_id=?', Number(ctx.params.id), ctx.user.id);
     return { ok: true };
+  });
+
+  // یادآوری پیامکی جلسه
+  r.post('/api/counselor/sessions/:id/remind', C, async (ctx) => {
+    const session = sessionRows(ctx).find((s) => s.id === Number(ctx.params.id));
+    if (!session) fail(404, 'جلسه یافت نشد');
+    const stu = get(`SELECT u.mobile, s.parent_phone FROM students s JOIN users u ON u.id=s.user_id WHERE u.id=?`, session.student_id);
+    const phones = [];
+    if (session.attendee !== 'parent' && stu?.mobile) phones.push(String(stu.mobile));
+    if (session.attendee !== 'student' && stu?.parent_phone) phones.push(String(stu.parent_phone));
+    const list = [...new Set(phones.map((p) => p.trim()).filter(Boolean))];
+    if (!list.length) fail(400, 'شماره‌ای برای دانش‌آموز یا ولی ثبت نشده است');
+    const provider = smsProvider();
+    if (ctx.body?.confirm_send !== true) return { needs_confirm: true, audience: list.length, simulated: provider === 'simulated' };
+    const center = get('SELECT name FROM centers WHERE id=?', ctx.user.center_id);
+    const when = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' }).format(new Date(session.starts_at));
+    const text = `${center?.name || 'کانون'}: یادآوری جلسهٔ مشاوره «${session.title}» — ${when}. لطفاً در زمان مقرر حاضر باشید.`;
+    const result = { ok: true, sent: 0, failed: 0, total: list.length, simulated: provider === 'simulated', errors: [] };
+    for (const phone of list) {
+      const res = await sendSms(phone, text, { center_id: ctx.user.center_id, student_id: session.student_id, message_type: 'counseling' });
+      if (res.ok) result.sent++; else { result.failed++; if (result.errors.length < 3) result.errors.push(res.error); }
+    }
+    run("UPDATE counselor_sessions SET reminded_at=datetime('now') WHERE id=?", session.id);
+    return result;
+  });
+
+  // صف کار مشاور
+  r.get('/api/counselor/workload', C, (ctx) => {
+    ensureCounselor(ctx);
+    const sessions = sessionRows(ctx);
+    const today = ymd(), week = weekStart();
+    const planRows = all(`SELECT student_id FROM counselor_plans WHERE counselor_id=? AND week_start=?`, ctx.user.id, week);
+    const planned = new Set(planRows.map((r) => r.student_id));
+    const students = studentRows(ctx);
+    return {
+      sessions_today: sessions.filter((s) => s.status === 'scheduled' && String(s.starts_at).slice(0, 10) === today).length,
+      sessions_week: sessions.filter((s) => s.status === 'scheduled' && String(s.starts_at).slice(0, 10) >= today && String(s.starts_at).slice(0, 10) <= addDays(today, 7)).length,
+      requested: sessions.filter((s) => s.status === 'requested').length,
+      overdue_followups: sessions.filter((s) => s.next_action_at && String(s.next_action_at).slice(0, 10) < today && s.status !== 'completed').length,
+      students_without_plan: students.filter((s) => !planned.has(s.id)).length,
+    };
+  });
+
+  // جست‌وجوی سراسری مشاور
+  r.get('/api/counselor/search', C, (ctx) => {
+    ensureCounselor(ctx);
+    const q = clampStr(ctx.query.q, 60);
+    if (!q || q.length < 2) return { q, students: [], sessions: [] };
+    const like = (v) => String(v || '').includes(q);
+    const students = studentRows(ctx).filter((s) => like(s.full_name) || like(s.class_name) || like(s.school)).slice(0, 12);
+    const sessions = sessionRows(ctx).filter((s) => like(s.title) || like(s.full_name) || like(s.notes)).slice(0, 10);
+    return { q, students, sessions };
+  });
+
+  // پیام گروهی/اطلاعیه برای کلاس‌های تحت پوشش مشاور
+  r.get('/api/counselor/announcements', C, (ctx) => {
+    ensureCounselor(ctx);
+    return all('SELECT * FROM announcements WHERE center_id=? AND author_id=? ORDER BY id DESC LIMIT 100', ctx.user.center_id, ctx.user.id);
+  });
+  r.post('/api/counselor/announcements', C, (ctx) => {
+    ensureCounselor(ctx);
+    const title = clampStr(ctx.body?.title, 150), body = clampStr(ctx.body?.body, 2000);
+    if (!title || !body) fail(400, 'عنوان و متن اطلاعیه لازم است');
+    const type = ['all', 'grade', 'classes'].includes(ctx.body?.target_type) ? ctx.body.target_type : 'all';
+    const scope = counselorScope(ctx.user);
+    let value = null;
+    if (type === 'grade') {
+      const grade = Number(ctx.body?.target_value);
+      const allowed = counselorGrades(ctx.user);
+      if (!Number.isInteger(grade) || !(allowed.length ? allowed.includes(grade) : true)) fail(400, 'پایهٔ انتخابی در محدودهٔ شما نیست');
+      value = String(grade);
+    } else if (type === 'classes') {
+      const ids = Array.isArray(ctx.body?.class_ids) ? [...new Set(ctx.body.class_ids.map(Number).filter(Number.isInteger))] : [];
+      if (!ids.length) fail(400, 'دست‌کم یک کلاس انتخاب کنید');
+      if (scope.classes !== null && ids.some((id) => !scope.classes.includes(id))) fail(403, 'کلاس انتخابی در محدودهٔ شما نیست');
+      value = JSON.stringify(ids);
+    } else if (scope.classes !== null && scope.classes.length === 0) fail(403, 'محدودهٔ کلاسی برای شما تعیین نشده است');
+    const r2 = run('INSERT INTO announcements (center_id, title, body, target_type, target_value, author_id) VALUES (?,?,?,?,?,?)',
+      ctx.user.center_id, title, body, type, value, ctx.user.id);
+    return { ok: true, id: Number(r2.lastInsertRowid) };
   });
 
   // Managers can provision counselors & section leads in their own center. Admins must select one.

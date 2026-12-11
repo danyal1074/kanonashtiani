@@ -26,6 +26,10 @@ export function ensureOnlineTable() {
 }
 
 const SUBJECTS = { MATH: 'ریاضی', SCIENCE: 'علوم', IQ: 'هوش و استعداد', ENGLISH: 'زبان انگلیسی', PERSIAN: 'فارسی و نگارش' };
+// نام درس فارسی پنل → شناسهٔ درس در سامانهٔ کلاس مجازی
+const SUBJECT_IDS = { 'ریاضی': 'MATH', 'علوم': 'SCIENCE', 'هوش و استعداد': 'IQ', 'زبان انگلیسی': 'ENGLISH', 'فارسی': 'PERSIAN', 'فارسی و نگارش': 'PERSIAN' };
+const SUBJECT_ID_SET = new Set(['MATH','SCIENCE','IQ','ENGLISH','PERSIAN']);
+const toSubjectId = (s) => { const v = String(s || '').trim(); return SUBJECT_IDS[v] || (SUBJECT_ID_SET.has(v) ? v : 'MATH'); };
 const gradeOf = (g) => (Number.isInteger(g) ? g : null);
 const genderOf = (name) => (/دختر/.test(name) ? 'f' : /پسر/.test(name) ? 'm' : null);
 
@@ -62,7 +66,7 @@ export async function pushOnlineClass(row) {
       teacherExternalId: String(row.teacher_id),
       grade: gradeOf(cls.grade),
       gender: genderOf(cls.name),
-      subject: row.subject,
+      subject: toSubjectId(row.subject),
       scheduledAt: row.starts_at || null,
       durationMinutes: row.duration_min || 45,
       memberExternalIds: members,
@@ -76,7 +80,7 @@ export async function createOnlineClass(centerId, body) {
   const classId = Number(body.class_id), teacherId = Number(body.teacher_id);
   if (!get('SELECT 1 FROM classes WHERE id=? AND center_id=?', classId, centerId)) throw new Error('کلاس معتبر نیست');
   if (!get("SELECT 1 FROM users WHERE id=? AND role='teacher' AND center_id=?", teacherId, centerId)) throw new Error('معلم معتبر نیست');
-  const subject = String(body.subject || 'MATH').slice(0, 16);
+  const subject = toSubjectId(body.subject);
   const duration = Math.max(10, Math.min(240, Number(body.duration_min) || 45));
   const startsAt = body.starts_at ? String(body.starts_at).slice(0, 32) : null;
   const title = String(body.title || '').trim().slice(0, 120);
@@ -98,7 +102,7 @@ export async function updateOnlineClass(centerId, id, body) {
   ensureOnlineTable();
   const row = get('SELECT * FROM online_classes WHERE id=? AND center_id=? AND archived=0', Number(id), centerId);
   if (!row) throw new Error('کلاس آنلاین پیدا نشد');
-  const subject = String(body.subject ?? row.subject).slice(0, 16);
+  const subject = toSubjectId(body.subject ?? row.subject);
   const duration = Math.max(10, Math.min(240, Number(body.duration_min) || row.duration_min));
   const startsAt = body.starts_at === undefined ? row.starts_at : (body.starts_at ? String(body.starts_at).slice(0, 32) : null);
   const title = body.title === undefined ? row.title : String(body.title).trim().slice(0, 120);

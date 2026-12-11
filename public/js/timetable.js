@@ -1,5 +1,5 @@
 // Shared recurring weekly timetable. Manager overview retains every simultaneous session.
-import { api, post, put, del, esc, fa, $, on, setHead, empty, gradeName, WEEKDAYS, printOverlay, jdate, addDays, faWeekday, ymdOf, state, icon, toast, modal, formData, fileToData, busy } from './core.js';
+import { api, post, put, del, esc, fa, $, on, setHead, empty, gradeName, WEEKDAYS, printOverlay, jdate, jtime, dateField, readDate, tehranIso, addDays, faWeekday, ymdOf, state, icon, toast, modal, formData, fileToData, busy } from './core.js';
 export const KINDS = {
  academic:{label:'درسی',cls:'k-academic',color:'#eee7fa'},tarbiati:{label:'تربیتی',cls:'k-tarbiati',color:'#ffe58f'},
  chess:{label:'شطرنج',cls:'k-chess',color:'#d7edff'},robotics:{label:'رباتیک',cls:'k-robotics',color:'#e0d9fc'},
@@ -45,10 +45,73 @@ const compressScheduleImage = (file) => new Promise((resolve, reject) => {
  img.src = url;
 });
 
+// ---------- کلاس‌های آنلاین تعریف‌شده: زمان مستقل از نوبت حضوری ----------
+let OC_ROWS = [];
+const toLocalInput = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+async function loadOnlineClasses(el) {
+  const box = $('#ocList', el);
+  if (!box) return;
+  let d;
+  try { d = await api('/api/manager/online-classes'); } catch { box.innerHTML = ''; return; }
+  OC_ROWS = d.classes || [];
+  box.innerHTML = `<h3 style="margin:26px 0 10px">کلاس‌های آنلاین تعریف‌شده (${fa(OC_ROWS.length)})</h3>
+    <p class="tiny muted" style="margin:0 0 10px">زمان این کلاس‌ها مستقل از ساعت کلاس حضوری است؛ ویرایش اینجا روی برنامهٔ هفتگی اثری ندارد.</p>
+    ${OC_ROWS.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>کلاس</th><th>درس</th><th>دبیر</th><th>زمان آنلاین</th><th>مدت</th><th>دانش‌آموز</th><th></th></tr></thead><tbody>
+    ${OC_ROWS.map((r) => `<tr>
+      <td><b>${esc(r.class_name)}</b> <small class="muted">پایه ${fa(r.grade)}</small></td>
+      <td>${esc(r.subject)}</td><td>${esc(r.teacher_name)}</td>
+      <td class="small">${r.starts_at ? `${jdate(r.starts_at)} ساعت ${jtime(r.starts_at)}` : '—'}</td>
+      <td>${fa(r.duration_min)} دقیقه</td><td>${fa(r.students)}</td>
+      <td class="row" style="gap:6px"><button type="button" class="btn sm ghost" data-oc-edit="${r.id}">ویرایش</button><button type="button" class="btn sm ghost" data-oc-del="${r.id}">حذف</button></td>
+    </tr>`).join('')}</tbody></table></div>` : `<div class="card">${empty('video', 'هنوز کلاس آنلاینی تعریف نشده است')}</div>`}`;
+}
+function openOnlineEdit(el, id) {
+  const r = OC_ROWS.find((x) => Number(x.id) === Number(id));
+  if (!r) return;
+  const d = r.starts_at ? new Date(r.starts_at) : null;
+  const ocYmd = d ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d) : null;
+  const ocTime = d ? new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hour12: false }).format(d) : '18:00';
+  modal({
+    title: 'ویرایش زمان کلاس آنلاین', wide: false,
+    body: `<form class="stack" id="ocEdit">
+      <div class="field"><label>کلاس</label><div class="small bold">${esc(r.class_name)} — پایه ${fa(r.grade)}</div></div>
+      <div class="field"><label>تاریخ شروع کلاس آنلاین (شمسی)</label>${dateField('ocDate', ocYmd, { minYear: 1404, maxYear: 1407 })}</div>
+      <div class="field"><label>ساعت شروع</label><input class="input ltr" type="time" name="time" value="${ocTime}"></div>
+      <div class="field"><label>مدت (دقیقه)</label><input class="input ltr" type="number" name="duration_min" min="10" max="240" value="${r.duration_min}"></div>
+      <div class="field"><label>دبیر</label><select class="input" name="teacher_id">${(window.__ttTeachers || []).map((t) => `<option value="${t.id}" ${t.id === r.teacher_id ? 'selected' : ''}>${esc(t.full_name)}</option>`).join('')}</select></div>
+      <p class="tiny muted" style="margin:0">با ذخیره، زمان جدید به سامانهٔ کلاس مجازی هم ارسال می‌شود. برنامهٔ حضوری تغییری نمی‌کند.</p>
+    </form>`,
+    actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
+      label: 'ذخیره', primary: true, onClick: async (m) => {
+        const f = formData($('#ocEdit', m));
+        const ymd = readDate(m, 'ocDate');
+        if (!ymd) { toast('تاریخ شمسی را انتخاب کنید', 'err'); return false; }
+        const at = tehranIso(ymd, f.time || '18:00');
+        try {
+          const res = await put(`/api/manager/online-classes/${r.id}`, { starts_at: at, duration_min: Number(f.duration_min), teacher_id: Number(f.teacher_id) });
+          toast(res.pushed ? 'زمان کلاس آنلاین به‌روز و ارسال شد' : 'ذخیره شد؛ ارسال به کلاس مجازی ناموفق بود', 'ok', 5000);
+          await loadOnlineClasses(el);
+        } catch (e) { toast(e.message || 'ذخیره ناموفق', 'err'); return false; }
+        return true;
+      },
+    }],
+  });
+}
+
 export async function managerTimetable(el){
  setHead('برنامه هفتگی کلاس‌ها','همهٔ کلاس‌ها، معلمان و مکان‌های کانون',`<span class="row wrap" style="gap:8px"><button type="button" class="btn sm soft" id="ttNewClass">${icon('plus',{size:15})} کلاس جدید</button><button type="button" class="btn sm soft" id="ttAddSession">${icon('plus',{size:15})} افزودن جلسه</button><button type="button" class="btn sm" id="ttPhoto">${icon('camera',{size:15})} ثبت از روی عکس</button></span>`);
  const [rows,colors,meta]=await Promise.all([api('/api/manager/schedule/overview'),api('/api/manager/schedule/colors'),api('/api/manager/meta')]);
+ window.__ttTeachers = meta?.teachers || [];
  renderTimetable(el,rows,colors,true,meta,()=>managerTimetable(el));
+ const box=document.createElement('section'); box.id='ocList'; el.append(box);
+ on(el,'click','[data-oc-edit]',(e,b)=>openOnlineEdit(el, Number(b.dataset.ocEdit)));
+ on(el,'click','[data-oc-del]',async(e,b)=>{ if(!confirm('این کلاس آنلاین حذف شود؟'))return; try{ await del(`/api/manager/online-classes/${b.dataset.ocDel}`); toast('کلاس آنلاین حذف شد','ok'); await loadOnlineClasses(el);}catch(err){toast(err.message||'حذف ناموفق','err');} });
+ await loadOnlineClasses(el);
 }
 function renderTimetable(el,rows,initialColors,manager,meta=null,reload=null){
  let palette=initialColors,mode=matchMedia('(max-width:700px)').matches?'day':'week',date=state.me?.today||ymdOf(),room='',kind='';
@@ -108,6 +171,29 @@ function renderTimetable(el,rows,initialColors,manager,meta=null,reload=null){
        toast(err.message||'خطا در حذف جلسه','err');
        return false;
       }
+     }
+    },
+    {
+     label:'کلاس آنلاین',
+     onClick:async(m)=>{
+      const f=$('#ttEdForm',m);
+      const subject=f.subject_sel.value==='__new__'?f.subject_new.value.trim():f.subject_sel.value;
+      if(!f.teacher_id.value){toast('برای کلاس آنلاین، دبیر را انتخاب کنید','err');return false;}
+      if(!f.start.value||!f.end.value){toast('ساعت شروع و پایان را وارد کنید','err');return false;}
+      const wd=Number(f.weekday.value);
+      const now=new Date();
+      const targetJS=(wd+6)%7;
+      let delta=(targetJS-now.getDay()+7)%7;
+      const [hh,mm]=f.start.value.split(':').map(Number);
+      const at=new Date(now); at.setDate(now.getDate()+delta); at.setHours(hh,mm,0,0);
+      if(at<=now)at.setDate(at.getDate()+7);
+      const [eh,em]=f.end.value.split(':').map(Number);
+      const dur=Math.max(10,Math.min(240,(eh*60+em)-(hh*60+mm)));
+      try{
+       const r=await post('/api/manager/online-classes',{class_id:Number(f.class_id.value),subject,teacher_id:Number(f.teacher_id.value),starts_at:at.toISOString(),duration_min:dur});
+       toast(r.pushed?'کلاس آنلاین ساخته و به کلاس مجازی کانون ارسال شد':'کلاس ثبت شد؛ ارسال به کلاس مجازی ناموفق بود','ok',5000);
+      }catch(err){toast(err.message||'ساخت کلاس آنلاین ناموفق بود','err');}
+      return false;
      }
     },
     {label:'انصراف',cls:'ghost',value:false},
