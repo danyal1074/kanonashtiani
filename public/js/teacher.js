@@ -68,7 +68,7 @@ async function assignments(el) {
       return `<div class="card"><div class="row" style="align-items:flex-start"><div class="avatar" style="background:var(--orange-soft)">${subjIcon(a.subject)}</div><div class="grow"><b>${esc(a.title)}</b>
         <div class="tiny muted">کلاس ${gradeName(a.grade)} ${esc(a.class_name)} • ${esc(a.subject || '')} • ${icon('star', { size: 16 })} ${fa(a.reward_points)} امتیاز</div></div>${cdHtml(a.deadline)}</div>
         <div style="margin:12px 0 6px" class="row between small"><span>ارسال: <b>${fa(a.submitted)}</b> از ${fa(a.total)} ${a.late ? `<span class="badge orange">${fa(a.late)} با تأخیر</span>` : ''}</span><b>${pct(rate)}</b></div>${progress(rate, rate > 75 ? 'green' : rate > 40 ? 'orange' : '')}
-        <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost sm" data-del="${a.id}" aria-label="حذف تکلیف" title="حذف تکلیف">${icon('trash', { size: 16 })}</button><button class="btn soft sm" data-view="${a.id}">مشاهده و بررسی ارسال‌ها</button></div></div>`;
+        <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost sm" data-del="${a.id}" aria-label="حذف تکلیف" title="حذف تکلیف">${icon('trash', { size: 16 })}</button><button class="btn sm ghost" data-edit-asg="${a.id}" title="ویرایش/تمدید">${icon('edit', { size: 16 })}</button><button class="btn sm soft" data-remind-asg="${a.id}" title="یادآوری پیامکی برای ارسال‌نشده‌ها">${icon('message', { size: 16 })}</button><button class="btn soft sm" data-view="${a.id}">مشاهده و بررسی ارسال‌ها</button></div></div>`;
     }).join('') || `<div class="card">${empty('inbox', 'تکلیفی وجود ندارد')}</div>`}</div>${hwSection}`;
     bindFilter(el, q, draw);
   };
@@ -105,6 +105,43 @@ async function assignments(el) {
           });
         });
       },
+    });
+  });
+  on(el, 'click', '[data-edit-asg]', async (e, b) => {
+    e.stopPropagation();
+    const a = await api('/api/teacher/assignments/' + b.dataset.editAsg);
+    let attachment = null;
+    modal({
+      title: 'ویرایش تکلیف', wide: true,
+      body: `<form class="stack" id="asgEdit"><div class="field"><label>عنوان</label><input class="input" name="title" value="${esc(a.title)}" required></div>
+        <div class="field"><label>توضیحات</label><textarea class="input" name="description">${esc(a.description || '')}</textarea></div>
+        <div class="form-grid"><div class="field"><label>امتیاز</label><input class="input ltr" type="number" name="reward_points" value="${a.reward_points}" min="0" max="50"></div>
+        <div class="field"><label>مهلت (شمسی)</label>${dateField('asgDl', jparts(a.deadline).join('/'), { minYear: 1404, maxYear: 1406 })}</div>
+        <div class="field"><label>ساعت مهلت</label><input class="input ltr" type="time" name="time" value="${jtime(a.deadline)}"></div></div>
+        <div class="field"><label>پیوست جدید (اختیاری)</label><input class="input" type="file" id="asgEditFile"><div class="tiny muted" id="asgEditFileN">${a.attachment_name ? 'پیوست فعلی: ' + esc(a.attachment_name) : ''}</div></div></form>`,
+      onOpen: (m) => on(m, 'change', '#asgEditFile', async (_e, inp) => {
+        const file = inp.files?.[0]; if (!file) { attachment = null; return; }
+        try { attachment = await fileToData(file, 20); $('#asgEditFileN', m).textContent = 'انتخاب شد: ' + attachment.name; } catch (err) { toast(err.message, 'err'); inp.value = ''; }
+      }),
+      actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
+        label: 'ذخیرهٔ تغییرات', primary: true, onClick: async (m) => {
+          const f2 = formData($('#asgEdit', m));
+          const day = readDate(m, 'asgDl');
+          if (!day) { toast('تاریخ مهلت را کامل کنید', 'err'); return false; }
+          await put('/api/teacher/assignments/' + a.id, { title: f2.title, description: f2.description, reward_points: f2.reward_points, deadline: tehranIso(day, f2.time), file: attachment?.data, file_name: attachment?.name });
+          toast('تکلیف ویرایش شد', 'ok'); draw(); return true;
+        },
+      }],
+    });
+  });
+  on(el, 'click', '[data-remind-asg]', async (e, b) => {
+    e.stopPropagation();
+    const pre = await post('/api/teacher/assignments/' + b.dataset.remindAsg + '/remind', {});
+    if (!pre.audience) { toast('همه ارسال کرده‌اند یا شماره‌ای ثبت نشده است', 'err'); return; }
+    if (!(await confirmBox(`برای ${fa(pre.audience)} دانش‌آموز که ارسال نکرده‌اند پیامک یادآوری برود؟${pre.simulated ? ' (شبیه‌سازی)' : ''}`, 'ارسال پیامک'))) return;
+    busy(b, async () => {
+      const r = await post('/api/teacher/assignments/' + b.dataset.remindAsg + '/remind', { confirm_send: true });
+      toast(`پیامک: ${fa(r.sent)} ارسال${r.failed ? `، ${fa(r.failed)} ناموفق` : ''}${r.simulated ? ' (شبیه‌سازی)' : ''}`, 'ok');
     });
   });
   on(el, 'click', '[data-del]', async (e, b) => { if (await confirmBox('این تکلیف و امتیازهای مرتبط حذف شود؟', 'حذف')) busy(b, async () => { await del(`/api/teacher/assignments/${b.dataset.del}`); toast('حذف شد', 'ok'); draw(); }); });
@@ -300,7 +337,7 @@ async function examDetail(el, { id }) {
   if (e.descriptive) return descriptiveDetail(el, e, id);
   const done = new Set(e.results.map((r) => r.student_id));
   setHead(`${esc(e.title)}`, `${e.pdf_url ? 'آزمون PDF آنلاین' : (e.kind === 'online' ? 'آزمون آنلاین' : 'آزمون کاغذی')} • پایه ${gradeName(e.grade)} • ${fa(e.questions.length)} سؤال`,
-    `<a class="btn ghost sm" href="#/exams">→ آزمون‌ها</a> ${e.pdf_url ? `<a class="btn ghost sm" href="${esc(e.pdf_url)}" target="_blank">${icon('file-text', { size: 16 })} فایل PDF</a>` : ''} <button class="btn ghost sm" id="posterBtn">${icon('award', { size: 16 })} پوستر نفرات برتر</button> <button class="btn ghost sm" id="printSheet">${icon('printer', { size: 16 })} پاسخ‌برگ</button> <button class="btn sm green" id="scan">${icon('camera', { size: 16 })} اسکن پاسخ‌برگ</button> <button class="btn ghost sm" id="shareBtn">${icon('send', { size: 16 })} لینک و پوستر</button> <button class="btn ghost sm" id="remindBtn">${icon('message', { size: 16 })} یادآوری پیامکی</button> <button class="btn ghost sm" id="printReports">${icon('printer', { size: 16 })} کارنامه‌های چاپی</button> <button class="btn ghost sm" id="delExam" aria-label="حذف آزمون">${icon('trash', { size: 16 })}</button>`);
+    `<a class="btn ghost sm" href="#/exams">→ آزمون‌ها</a> ${e.pdf_url ? `<a class="btn ghost sm" href="${esc(e.pdf_url)}" target="_blank">${icon('file-text', { size: 16 })} فایل PDF</a>` : ''} <button class="btn soft sm" id="makeupBtn">آزمون جبرانی</button> <button class="btn ghost sm" id="posterBtn">${icon('award', { size: 16 })} پوستر نفرات برتر</button> <button class="btn ghost sm" id="printSheet">${icon('printer', { size: 16 })} پاسخ‌برگ</button> <button class="btn sm green" id="scan">${icon('camera', { size: 16 })} اسکن پاسخ‌برگ</button> <button class="btn ghost sm" id="shareBtn">${icon('send', { size: 16 })} لینک و پوستر</button> <button class="btn ghost sm" id="remindBtn">${icon('message', { size: 16 })} یادآوری پیامکی</button> <button class="btn ghost sm" id="printReports">${icon('printer', { size: 16 })} کارنامه‌های چاپی</button> <button class="btn ghost sm" id="delExam" aria-label="حذف آزمون">${icon('trash', { size: 16 })}</button>`);
   const dist = [0, 0, 0, 0, 0];
   e.results.forEach((r) => { dist[Math.min(4, Math.floor(r.percent / 20))]++; });
   const absentSet = new Set((e.absences || []).map((a) => a.student_id));
@@ -327,6 +364,16 @@ async function examDetail(el, { id }) {
   $('#scan').onclick = () => scanner();
   on(el, 'click', '[data-scan]', (ev, b) => scanner(Number(b.dataset.scan)));
   $('#printSheet').onclick = () => printSheet({ title: e.title, subtitle: `پایه ${gradeName(e.grade)} • ${fa(e.questions.length)} سؤال`, count: e.questions.length });
+  $('#makeupBtn').onclick = async (ev) => {
+    const cnt = notDone.length;
+    if (!cnt) return toast('همهٔ دانش‌آموزان این آزمون نتیجه دارند', 'err');
+    if (!(await confirmBox(`آزمون جبرانی برای ${fa(cnt)} دانش‌آموز بدون نتیجه ساخته شود؟`, 'ساخت آزمون جبرانی', 'green'))) return;
+    busy(ev.currentTarget, async () => {
+      const r = await post(`/api/teacher/exams/${id}/makeup`, {});
+      toast(`آزمون جبرانی برای ${fa(r.students)} دانش‌آموز ساخته شد`, 'ok');
+      location.hash = '#/exams/' + r.id;
+    });
+  };
   $('#posterBtn').onclick = () => {
     const top3 = e.results.slice(0, 3);
     if (!top3.length) return toast('هنوز نتیجه‌ای برای ساخت پوستر ثبت نشده است', 'err');
@@ -659,15 +706,39 @@ async function teacherAnnouncements(el) {
   };
 }
 
+// ================= جست‌وجوی سراسری معلم =================
+async function teacherSearch(el) {
+  const q = new URLSearchParams(location.hash.split('?')[1] || '').get('q') || '';
+  setHead('جست‌وجو', 'دانش‌آموز، تکلیف، آزمون یا فایل آموزشی');
+  const box = (title, rows, hrefFn, labelFn, subFn) => rows.length ? `<div class="card"><div class="card-title">${title} <span class="badge gray">${fa(rows.length)}</span></div><div class="list">${rows.map((r) => `<a class="list-item" href="${hrefFn(r)}"><div class="grow"><b class="small">${labelFn(r)}</b><div class="tiny muted">${subFn(r)}</div></div>${icon('chevron-left', { size: 16 })}</a>`).join('')}</div></div>` : '';
+  const input = `<div class="card" style="margin-bottom:12px"><form id="tSearchForm" class="row" style="gap:8px"><input class="input grow" id="tSearch" placeholder="نام دانش‌آموز، عنوان تکلیف، آزمون یا فایل…" value="${esc(q)}"><button class="btn sm" type="submit">جست‌وجو</button></form></div>`;
+  if (q.trim().length < 2) {
+    el.innerHTML = input + `<div class="card">${empty('search', 'حداقل دو حرف بنویسید.')}</div>`;
+  } else {
+    const d = await api(`/api/teacher/search?q=${encodeURIComponent(q)}`);
+    el.innerHTML = input + `<div class="stack" style="gap:10px">
+      ${box('دانش‌آموزان', d.students, (s) => `#/students/${s.id}`, (s) => esc(s.full_name), (s) => `${gradeName(s.grade)} ${esc(s.class_name || '')}`)}
+      ${box('تکالیف', d.assignments, (a) => `#/assignments?class=`, (a) => esc(a.title), (a) => `مهلت ${jdate(a.deadline)}`)}
+      ${box('آزمون‌ها', d.exams, (x) => `#/exams/${x.id}`, (x) => esc(x.title), () => 'آزمون')}
+      ${box('فایل‌های آموزشی', d.materials, () => `#/materials`, (m) => esc(m.title), (m) => (m.kind === 'video' ? 'ویدیو' : m.kind === 'pdf' ? 'PDF' : 'فایل'))}
+      ${(!d.students.length && !d.assignments.length && !d.exams.length && !d.materials.length) ? `<div class="card">${empty('search', 'چیزی پیدا نشد.')}</div>` : ''}
+    </div>`;
+  }
+  const f = $('#tSearchForm', el);
+  if (f) f.onsubmit = (e) => { e.preventDefault(); const v = $('#tSearch', el).value.trim(); location.hash = v ? '#/search?q=' + encodeURIComponent(v) : '#/search'; };
+}
+
 // ================= دانش‌آموزان =================
 async function students(el) {
   const [classes, overview] = await Promise.all([myClasses(), api('/api/teacher/overview').catch(() => ({}))]);
   const allCenterClasses = overview?.all_classes || classes;
   const q = {};
   const m = /class=(\d+)/.exec(location.hash); if (m) q.class_id = m[1];
-  setHead('عملکرد دانش‌آموزان', 'امتیاز، رتبه، ثبت و انتقال کلاس دانش‌آموزان', `<button class="btn sm" id="tAddStudent">${icon('user-plus', { size: 16 })} ثبت دانش‌آموز جدید</button>`);
+  setHead('عملکرد دانش‌آموزان', 'امتیاز، رتبه، ثبت و انتقال کلاس دانش‌آموزان', `<button class="btn sm" id="classReportBtn">کارنامهٔ کلاسی</button> <button class="btn sm" id="tAddStudent">${icon('user-plus', { size: 16 })} ثبت دانش‌آموز جدید</button>`);
+  let lastList = [];
   const draw = async () => {
     const list = await api(`/api/teacher/students?${qs(q)}`);
+    lastList = list;
     el.innerHTML = filterBar(classes, q) + `<div class="card"><input class="input" id="sSearch" placeholder=" جستجوی نام…" style="margin-bottom:12px"><div class="table-wrap"><table class="table"><thead><tr><th>رتبه پایه</th><th>دانش‌آموز</th><th>کلاس</th><th>امتیاز</th><th>سطح</th><th>میانگین آزمون</th><th>غیبت ماه</th><th>مطالعه هفته</th><th>عملیات</th></tr></thead><tbody id="sBody">
       ${list.map((s) => `<tr class="click" data-href="#/students/${s.id}" data-name="${esc(s.full_name)}"><td><b>${fa(s.rank)}</b></td><td>${esc(s.full_name)}</td><td>${gradeName(s.grade)} ${esc(s.class_name)}</td><td><b>${fa(s.points)}</b></td><td>${s.level.name}</td>
       <td>${s.avg_percent == null ? '—' : `<span class="badge ${s.avg_percent >= 75 ? 'green' : s.avg_percent >= 50 ? 'yellow' : 'red'}">${pct(s.avg_percent)}</span>`}</td><td>${s.absences ? `<span class="neg">${fa(s.absences)}</span>` : '۰'}</td><td>${fa(s.week_minutes)} دقیقه</td>
@@ -676,6 +747,16 @@ async function students(el) {
     $('#sSearch', el).oninput = (e) => $$('#sBody tr', el).forEach((tr) => { tr.style.display = tr.dataset.name.includes(e.target.value.trim()) ? '' : 'none'; });
   };
   await draw();
+
+  $('#classReportBtn').onclick = () => {
+    if (!lastList.length) return toast('دانش‌آموزی برای کارنامه نیست', 'err');
+    printOverlay(lastList.map((st) => `<div style="border:1px solid #cbd5e1;border-radius:10px;padding:12px;margin-bottom:10px;break-inside:avoid">
+      <div style="display:flex;justify-content:space-between;border-bottom:2px solid #0b5f66;padding-bottom:6px;margin-bottom:8px"><b>${esc(st.full_name)}</b><span style="font-size:12px;color:#475569">${gradeName(st.grade)} ${esc(st.class_name || '')}</span></div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:13px">
+        <div><b>رتبه پایه:</b> ${fa(st.rank)}</div><div><b>امتیاز:</b> ${fa(st.points)}</div><div><b>سطح:</b> ${esc(st.level.name)}</div>
+        <div><b>میانگین آزمون:</b> ${st.avg_percent == null ? '—' : pct(st.avg_percent)}</div><div><b>غیبت ماه:</b> ${fa(st.absences)}</div><div><b>مطالعه هفته:</b> ${fa(st.week_minutes)} دقیقه</div>
+      </div></div>`).join(''), 'کارنامهٔ کلاسی');
+  };
 
   const openTransferModal = (sid, sname, curCls) => {
     const targets = allCenterClasses.filter((c) => c.id !== curCls);
@@ -1039,6 +1120,7 @@ export const routes = [
   { path: '/textbook-papers/:id', view: paperView },
   { path: '/announcements', view: teacherAnnouncements },
   { path: '/online', view: teacherOnlineView },
+  { path: '/search', view: teacherSearch },
   { path: '/classes/split', view: classSplitView },
   { path: '/classes', view: UI.classes },
   { path: '/reports', view: UI.reports },

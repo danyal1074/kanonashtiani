@@ -3,9 +3,9 @@ import { api, esc, fa, icon, logoHtml, nameAvatar, setHead, gradeName, jdate, ti
 import { lookToggleHtml } from './look.js';
 
 const GROUPS = [
-  { paths: ['/home', '/classes'] },
-  { title: 'آموزش', paths: ['/attendance', '/assignments', '/exams', '/reports', '/materials', '/textbooks'] },
-  { title: 'برنامه‌ریزی و ارتباطات', paths: ['/timetable', '/plans', '/counselor', '/messages', '/more'] },
+  { paths: ['/home', '/classes', '/students', '/search'] },
+  { title: 'آموزش', paths: ['/attendance', '/assignments', '/exams', '/question-bank', '/materials', '/textbooks'] },
+  { title: 'برنامه‌ریزی و ارتباطات', paths: ['/timetable', '/plans', '/messages', '/announcements', '/online', '/counselor', '/more'] },
 ];
 const ICONS = { '/home': 'dashboard', '/classes': 'users', '/attendance': 'user-check', '/assignments': 'clipboard', '/exams': 'file-check', '/reports': 'chart', '/materials': 'book', '/textbooks': 'book', '/timetable': 'calendar', '/plans': 'timer', '/counselor': 'users', '/messages': 'message', '/more': 'grid', '/account': 'user' };
 const LABELS = { '/home': 'میز کار', '/plans': 'برنامه مطالعاتی', '/messages': 'پیام‌ها' };

@@ -330,10 +330,10 @@ export default function register(r) {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(ctx.body.date || '') ? ctx.body.date : ymd();
     if (date > ymd()) fail(400, 'ثبت حضور برای روزهای آینده ممکن نیست');
     const valid = new Set(all('SELECT user_id FROM students WHERE class_id=?', c.id).map((x) => x.user_id));
-    let absent = 0, excused = 0, present = 0;
+    let absent = 0, excused = 0, present = 0, late = 0;
     tx(() => {
       for (const rec of ctx.body.records || []) {
-        if (!valid.has(rec.student_id) || !['present', 'absent', 'excused'].includes(rec.status)) continue;
+        if (!valid.has(rec.student_id) || !['present', 'late', 'absent', 'excused'].includes(rec.status)) continue;
         const prev = get('SELECT status FROM attendance WHERE class_id=? AND student_id=? AND date=?', c.id, rec.student_id, date);
         if (prev && prev.status !== rec.status) {
           run('INSERT INTO attendance_changes (session_id, student_id, old_status, new_status, actor_id, date) VALUES (?,?,?,?,?,?)',
@@ -343,11 +343,11 @@ export default function register(r) {
           ON CONFLICT(class_id, student_id, date) DO UPDATE SET status=excluded.status, teacher_id=excluded.teacher_id`, c.id, rec.student_id, date, rec.status, ctx.user.id);
         const ref = `abs:${c.id}:${date}`;
         if (rec.status === 'absent') { absent++; addPoints(rec.student_id, -5, 'غیبت', `غیبت بدون اطلاع در کلاس ${c.name} (${date})`, ref); }
-        else { run('DELETE FROM points WHERE student_id=? AND ref=?', rec.student_id, ref); rec.status === 'excused' ? excused++ : present++; }
+        else { run('DELETE FROM points WHERE student_id=? AND ref=?', rec.student_id, ref); if (rec.status === 'excused') excused++; else if (rec.status === 'late') late++; else present++; }
       }
     });
     const smsPending = get(`SELECT COUNT(*) n FROM attendance WHERE class_id=? AND date=? AND status='absent' AND sms_sent=0`, c.id, date).n;
-    return { ok: true, present, absent, excused, sms: smsPending };
+    return { ok: true, present, late, absent, excused, sms: smsPending };
   });
 
   // حذف دانش‌آموز از کلاس (پرونده حفظ می‌شود؛ مدیر می‌تواند دوباره به کلاس دیگر اضافه کند)
@@ -373,7 +373,7 @@ export default function register(r) {
   // آخرین امتیازهای ثبت‌شده برای یک دانش‌آموز
   r.get('/api/teacher/students/:id/points', T, (ctx) => {
     const st = ownStudent(ctx.user.id, Number(ctx.params.id));
-    const rows = all('SELECT amount, category, reason, created_at FROM points WHERE student_id=? ORDER BY id DESC LIMIT 30', st.id);
+    const rows = all('SELECT id, amount, category, reason, created_at FROM points WHERE student_id=? ORDER BY id DESC LIMIT 30', st.id);
     return { student: st.full_name, total: totalPoints(st.id), rows };
   });
 
@@ -556,6 +556,112 @@ export default function register(r) {
       FROM students s JOIN users u ON u.id=s.user_id JOIN classes c ON c.id=s.class_id WHERE s.class_id IN (${ids.map(() => '?').join(',')}) AND u.active=1
       ORDER BY c.grade, c.name, u.full_name`, ...ids) : [];
     return { classes, students: students.map((s) => ({ ...s, rate: s.total ? Math.round(((s.on_time + s.late) / s.total) * 100) : 0 })) };
+  });
+
+  // ویرایش تکلیف (عنوان، توضیح، مهلت، امتیاز و پیوست)
+  r.put('/api/teacher/assignments/:id', T, (ctx) => {
+    const a = get('SELECT * FROM assignments WHERE id=?', Number(ctx.params.id));
+    if (!a) fail(404, 'تکلیف یافت نشد');
+    ownClass(ctx.user.id, a.class_id);
+    const b = ctx.body || {};
+    const title = clampStr(b.title, 150) || a.title;
+    const description = b.description === undefined ? a.description : clampStr(b.description, 3000);
+    const deadline = b.deadline ? new Date(b.deadline) : new Date(a.deadline);
+    if (Number.isNaN(deadline.getTime())) fail(400, 'مهلت نامعتبر است');
+    const reward = b.reward_points === undefined ? a.reward_points : Math.max(0, Math.min(50, Number(b.reward_points) || 0));
+    let attachmentPath = a.attachment_path, attachmentName = a.attachment_name;
+    const fileData = typeof b.file === 'string' ? b.file : b.file?.data;
+    if (fileData) {
+      attachmentPath = saveUpload({ data: fileData }, 20);
+      attachmentName = clampStr(b.file_name, 120) || 'پیوست تکلیف';
+    }
+    run('UPDATE assignments SET title=?, description=?, deadline=?, reward_points=?, attachment_path=?, attachment_name=? WHERE id=?',
+      title, description, deadline.toISOString(), reward, attachmentPath, attachmentName, a.id);
+    return { ok: true };
+  });
+
+  // یادآوری پیامکی تکلیف برای دانش‌آموزانی که ارسال نکرده‌اند
+  r.post('/api/teacher/assignments/:id/remind', T, async (ctx) => {
+    const a = get('SELECT * FROM assignments WHERE id=?', Number(ctx.params.id));
+    if (!a) fail(404, 'تکلیف یافت نشد');
+    const c = ownClass(ctx.user.id, a.class_id);
+    const rows = all(`SELECT u.id, u.full_name, u.mobile, s.parent_phone FROM students s JOIN users u ON u.id=s.user_id
+      WHERE s.class_id=? AND u.active=1 AND NOT EXISTS (SELECT 1 FROM submissions sb WHERE sb.assignment_id=? AND sb.student_id=u.id)`, c.id, a.id);
+    const list = rows.map((r) => ({ ...r, phone: String(r.mobile || r.parent_phone || '').trim() })).filter((r) => r.phone);
+    if (!list.length) fail(400, 'شماره‌ای برای ارسال ثبت نشده یا همه ارسال کرده‌اند');
+    const provider = smsProvider();
+    if (provider !== 'simulated' && ctx.body?.confirm_send !== true) return { needs_confirm: true, audience: list.length, simulated: false };
+    const center = get('SELECT name FROM centers WHERE id=?', ctx.user.center_id);
+    const when = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' }).format(new Date(a.deadline));
+    const text = `${center?.name || 'کانون'}: یادآوری تکلیف «${a.title}» — مهلت ${when}. لطفاً تا قبل از مهلت ارسال کنید.`;
+    const result = { ok: true, sent: 0, failed: 0, total: list.length, simulated: provider === 'simulated', errors: [] };
+    for (let i = 0; i < list.length; i += 5) {
+      await Promise.all(list.slice(i, i + 5).map(async (r) => {
+        const res = await sendSms(r.phone, text, { center_id: ctx.user.center_id, student_id: r.id, message_type: 'assignment' });
+        if (res.ok) result.sent++; else { result.failed++; if (result.errors.length < 3) result.errors.push(res.error); }
+      }));
+    }
+    return result;
+  });
+
+  // یادآوری پیامکی کلاس آنلاین
+  r.post('/api/teacher/online-sessions/:id/remind', T, async (ctx) => {
+    const row = get('SELECT * FROM online_sessions WHERE id=?', Number(ctx.params.id));
+    if (!row || !teacherClasses(ctx.user.id).some((c) => c.id === row.class_id)) fail(404, 'جلسه پیدا نشد');
+    const rows = all(`SELECT u.id, u.full_name, u.mobile, s.parent_phone FROM students s JOIN users u ON u.id=s.user_id WHERE s.class_id=? AND u.active=1`, row.class_id);
+    const list = rows.map((r) => ({ ...r, phone: String(r.mobile || r.parent_phone || '').trim() })).filter((r) => r.phone);
+    if (!list.length) fail(400, 'شماره‌ای برای ارسال ثبت نشده است');
+    const provider = smsProvider();
+    if (provider !== 'simulated' && ctx.body?.confirm_send !== true) return { needs_confirm: true, audience: list.length, simulated: false };
+    const center = get('SELECT name FROM centers WHERE id=?', ctx.user.center_id);
+    const when = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' }).format(new Date(row.starts_at));
+    const text = `${center?.name || 'کانون'}: یادآوری کلاس آنلاین «${row.title}» — ${when}. لینک ورود: ${row.room_url}`;
+    const result = { ok: true, sent: 0, failed: 0, total: list.length, simulated: provider === 'simulated', errors: [] };
+    for (let i = 0; i < list.length; i += 5) {
+      await Promise.all(list.slice(i, i + 5).map(async (r) => {
+        const res = await sendSms(r.phone, text, { center_id: ctx.user.center_id, student_id: r.id, message_type: 'online' });
+        if (res.ok) result.sent++; else { result.failed++; if (result.errors.length < 3) result.errors.push(res.error); }
+      }));
+    }
+    return result;
+  });
+
+  // حذف یک ثبت امتیاز دستی (اصلاح اشتباه)
+  r.del('/api/teacher/points/:pid', T, (ctx) => {
+    const p = get('SELECT * FROM points WHERE id=?', Number(ctx.params.pid));
+    if (!p) fail(404, 'ثبت امتیاز پیدا نشد');
+    ownStudent(ctx.user.id, p.student_id);
+    run('DELETE FROM points WHERE id=?', p.id);
+    return { ok: true, total: totalPoints(p.student_id) };
+  });
+
+  // صف کار معلم: تکالیف تصحیح‌نشده، تشریحی در انتظار، حضور ثبت‌نشده امروز
+  r.get('/api/teacher/workload', T, (ctx) => {
+    const classes = teacherClasses(ctx.user.id);
+    const ids = classes.map((c) => c.id);
+    const ph = ids.map(() => '?').join(',') || 'NULL';
+    return {
+      submissions: get(`SELECT COUNT(*) n FROM submissions sb JOIN assignments a ON a.id=sb.assignment_id WHERE a.class_id IN (${ph}) AND (sb.review_status IS NULL OR sb.review_status='')`, ...ids).n,
+      essays: get(`SELECT COUNT(*) n FROM exam_text_answers t JOIN exams e ON e.id=t.exam_id WHERE e.created_by=? AND t.graded_at IS NULL`, ctx.user.id).n,
+      attendance: get(`SELECT COUNT(*) n FROM classes c WHERE c.id IN (${ph}) AND NOT EXISTS (SELECT 1 FROM attendance a WHERE a.class_id=c.id AND a.date=?)`, ...ids, ymd()).n,
+    };
+  });
+
+  // جست‌وجوی سراسری معلم
+  r.get('/api/teacher/search', T, (ctx) => {
+    const q = clampStr(ctx.query.q, 60);
+    if (!q || q.length < 2) return { q, students: [], assignments: [], exams: [], materials: [] };
+    const like = `%${q}%`;
+    const ids = teacherClasses(ctx.user.id).map((c) => c.id);
+    const ph = ids.map(() => '?').join(',') || 'NULL';
+    return {
+      q,
+      students: all(`SELECT u.id, u.full_name, s.grade, c.name class_name FROM students s JOIN users u ON u.id=s.user_id JOIN classes c ON c.id=s.class_id
+        WHERE s.class_id IN (${ph}) AND u.active=1 AND u.full_name LIKE ? ORDER BY u.full_name LIMIT 10`, ...ids, like),
+      assignments: all(`SELECT id, title, deadline FROM assignments WHERE class_id IN (${ph}) AND title LIKE ? ORDER BY id DESC LIMIT 8`, ...ids, like),
+      exams: all(`SELECT id, title FROM exams WHERE created_by=? AND title LIKE ? ORDER BY id DESC LIMIT 8`, ctx.user.id, like),
+      materials: all(`SELECT id, title, kind FROM materials WHERE center_id=? AND title LIKE ? ORDER BY id DESC LIMIT 8`, ctx.user.center_id, like),
+    };
   });
 
   // ---------- آزمون ----------
@@ -750,6 +856,24 @@ export default function register(r) {
     const n = JSON.parse(e.questions).length;
     const answers = Array.from({ length: n }, (_, i) => { const v = ctx.body.answers?.[i]; return Number.isInteger(v) && v >= 0 && v <= 3 ? v : null; });
     return saveExamResult(e, st.id, answers, 'scan');
+  });
+
+  // ساخت آزمون جبرانی برای غایبان/بدون‌نتیجه‌ها
+  r.post('/api/teacher/exams/:id/makeup', T, (ctx) => {
+    const e = ownExam(ctx);
+    const roster = all(`SELECT u.id FROM students s JOIN users u ON u.id=s.user_id
+      WHERE u.active=1 AND s.grade=? ${e.class_id ? 'AND s.class_id=?' : ''}`, ...[e.grade, ...(e.class_id ? [e.class_id] : [])]).map((r) => r.id);
+    const done = new Set(all('SELECT student_id FROM exam_results WHERE exam_id=?', e.id).map((r) => r.student_id));
+    const absent = new Set(all('SELECT student_id FROM exam_absences WHERE exam_id=?', e.id).map((r) => r.student_id));
+    const targets = roster.filter((id) => absent.has(id) || !done.has(id));
+    if (!targets.length) fail(400, 'همهٔ دانش‌آموزان این آزمون نتیجه دارند؛ کسی برای آزمون جبرانی نیست');
+    const r2 = run(`INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, pdf_paths, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode, makeup_students)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      ctx.user.center_id, `${e.title} (جبرانی)`, e.kind, e.subject, e.grade, e.class_id, e.duration_min, new Date().toISOString(),
+      new Date(Date.now() + 7 * 864e5).toISOString(), e.pdf_path, e.pdf_paths || '[]', e.shuffle_questions,
+      e.questions, ctx.user.id, e.negative_marking, e.single_attempt, e.resume_allowed, e.late_entry_min, e.descriptive, e.report_mode,
+      JSON.stringify(targets));
+    return { ok: true, id: Number(r2.lastInsertRowid), students: targets.length };
   });
 
   // نمره‌دهی دستی آزمون تشریحی

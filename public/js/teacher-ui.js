@@ -1,7 +1,14 @@
 // ظاهر جدید پنل معلم: پوسته، خانه، کلاس‌های من، حضور و غیاب، گزارش‌ها و موارد بیشتر (داده‌ها همان APIهای موجودند)
-import { api, post, esc, fa, $, $$, on, busy, modal, toast, setHead, avatar, empty, jdate, timeAgo, subjIcon, gradeName, dateField, readDate, addDays, state, icon, logoHtml, jparts, JMONTHS } from './core.js';
+import { api, post, del, esc, fa, $, $$, on, busy, modal, toast, setHead, avatar, empty, jdate, timeAgo, subjIcon, gradeName, dateField, readDate, addDays, state, icon, logoHtml, jparts, JMONTHS } from './core.js';
 
 // آیکون‌های خطی منو و نوار پایین
+const csvDownload = (name, headers, rows) => {
+  const escv = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const blob = new Blob(['\uFEFF' + [headers.map(escv).join(','), ...rows.map((r) => r.map(escv).join(','))].join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
 const LINE = {
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="M10 19.5v-5h4v5"/>',
@@ -36,6 +43,7 @@ export const nav = (me) => [
   { path: '/classes', icon: 'users', label: 'کلاس‌های من' },
   { path: '/online', icon: 'video', label: 'کلاس آنلاین' },
   { path: '/announcements', icon: 'megaphone', label: 'اطلاعیه‌ها' },
+  { path: '/search', icon: 'search', label: 'جست‌وجو' },
   { path: '/assignments', icon: 'clipboard', label: 'تکالیف' },
   { path: '/exams', icon: 'file-check', label: 'آزمون‌ها' },
   { path: '/question-bank', icon: 'database', label: 'بانک سؤالات' },
@@ -125,12 +133,17 @@ function calendarHtml(today, cursor) {
 }
 
 export async function home(el, _p, me) {
-  const [d, students, report, exams, asg, contacts] = await Promise.all([
+  const [d, students, report, exams, asg, contacts, wl] = await Promise.all([
     api('/api/teacher/overview'), api('/api/teacher/students').catch(() => []), api('/api/teacher/assignments-report').catch(() => ({ classes: [] })),
-    api('/api/teacher/exams').catch(() => []), api('/api/teacher/assignments').catch(() => []), api('/api/messages/contacts').catch(() => []),
+    api('/api/teacher/exams').catch(() => []), api('/api/teacher/assignments').catch(() => []), api('/api/messages/contacts').catch(() => []), api('/api/teacher/workload').catch(() => null),
   ]);
   classesCache = d.classes;
   setHead('خانه');
+  const wlHtml = wl && (wl.submissions || wl.essays || wl.attendance) ? `<div class="row wrap" style="gap:8px;margin-bottom:12px">
+    ${wl.submissions ? `<a class="btn sm soft" href="#/assignments">${icon('clipboard', { size: 16 })} ${fa(wl.submissions)} تکلیف در انتظار بررسی</a>` : ''}
+    ${wl.essays ? `<a class="btn sm soft" href="#/exams">${icon('file-text', { size: 16 })} ${fa(wl.essays)} پاسخ تشریحی تصحیح‌نشده</a>` : ''}
+    ${wl.attendance ? `<a class="btn sm soft" href="#/attendance">${icon('user-check', { size: 16 })} ${fa(wl.attendance)} کلاس بدون حضور امروز</a>` : ''}
+  </div>` : '';
   const name = esc(lastName(me.user.full_name));
   const female = isFemale(me);
   const tiles = [
@@ -147,7 +160,7 @@ export async function home(el, _p, me) {
     .filter((x) => x.at).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 4);
   const msgs = contacts.filter((c) => c.last).slice(0, 3);
 
-  el.innerHTML = `<div class="tp-home">
+  el.innerHTML = `<div class="tp-home">${wlHtml}
     <div class="tp-col">
       <section class="tp-hero ${female ? 'female' : ''}">
         <picture><source media="(min-width:768px)" srcset="/img/teacher/hero-desktop.webp"><img class="tp-hero-bg" src="/img/teacher/hero-mobile${female ? '-bg' : ''}.webp" alt=""></picture>
@@ -192,6 +205,12 @@ export async function classes(el) {
   };
   draw();
   on(el, 'click', '[data-t]', (e, b) => { tab = b.dataset.t; draw(); });
+  $('#repCsv').onclick = () => {
+    if (tab === 'perf') csvDownload('class-performance.csv', ['کلاس', 'میانگین درصد'], perf.map((p) => [clsLabel(p.c), p.avg]));
+    else if (tab === 'asg') csvDownload('assignments-report.csv', ['کلاس', 'به‌موقع', 'با تأخیر', 'ارسال‌نشده'], report.classes.map((c) => [clsLabel(c), c.onTime || 0, c.late || 0, c.missing || 0]));
+    else if (tab === 'exam') csvDownload('exams-report.csv', ['آزمون', 'میانگین'], exams.filter((e) => e.avg != null).map((e) => [e.title, e.avg]));
+    else csvDownload('attendance-report.csv', ['کلاس', 'غیبت ۳۰ روز'], perf.map((p) => [clsLabel(p.c), p.absences]));
+  };
 }
 
 // ---------- حضور و غیاب ----------
@@ -199,9 +218,9 @@ export async function attendance(el, params) {
   const list = await myClasses();
   let classId = Number(params.id) || list[0]?.id;
   let date = state.me.today, rows = [], saved = false, term = '';
-  const NEXT = { present: 'absent', absent: 'excused', excused: 'present' };
-  const LBL = { present: 'حاضر', absent: 'غایب', excused: 'با اطلاع' };
-  const MARK = { present: 'tick', absent: 'x', excused: 'dash' };
+  const NEXT = { present: 'late', late: 'absent', absent: 'excused', excused: 'present' };
+  const LBL = { present: 'حاضر', late: 'تأخیر', absent: 'غایب', excused: 'با اطلاع' };
+  const MARK = { present: 'tick', late: 'clock', absent: 'x', excused: 'dash' };
   setHead('حضور و غیاب', 'با هر لمس وضعیت عوض می‌شود: حاضر ← غایب ← غایب با اطلاع', `<button type="button" class="tp-round tp-head-act tp-cal-btn" id="pickDate" aria-label="انتخاب تاریخ">${li('calendar', 24)}</button>`);
   if (!list.length) { el.innerHTML = `<div class="tp-card">${empty('calendar', 'کلاسی به شما اختصاص داده نشده است')}</div>`; return; }
   const count = (st) => rows.filter((r) => r.status === st).length;
@@ -219,10 +238,26 @@ export async function attendance(el, params) {
         </div>
         <div class="field"><label>علت (اختیاری)</label><input class="input" id="ptReason" maxlength="120" placeholder="مثلاً: مشارکت فعال در کلاس / بی‌نظمی"></div>
         <div class="tiny muted">امتیاز فعلی: <b>${fa(r.points || 0)}</b> — این ثبت در پروندهٔ دانش‌آموز ذخیره می‌شود.</div>
+        <div id="ptHist" class="tiny" style="margin-top:6px">در حال دریافت سابقه…</div>
       </div>`,
       onOpen: (m) => {
         on(m, 'click', '[data-sign]', (_e, b) => { sign = Number(b.dataset.sign); $$('[data-sign]', m).forEach((x) => x.classList.toggle('on', x === b)); });
         on(m, 'click', '[data-n]', (_e, b) => { $('#ptAmount', m).value = b.dataset.n; });
+        const loadHist = async () => {
+          const box = $('#ptHist', m);
+          try {
+            const h = await api(`/api/teacher/students/${r.id}/points`);
+            box.innerHTML = h.rows.length
+              ? `<b>سابقه (آخرین ۳۰):</b>` + h.rows.map((x) => `<div class="row between" style="gap:6px;border-top:1px solid var(--line);padding:3px 0"><span>${x.amount > 0 ? '＋' : '−'}${fa(Math.abs(x.amount))} · ${esc(x.reason || '')}</span><button type="button" class="btn sm ghost" data-del-point="${x.id}" title="حذف این ثبت">${icon('trash', { size: 12 })}</button></div>`).join('')
+              : '<span class="muted">سابقه‌ای ثبت نشده است.</span>';
+          } catch { box.textContent = 'دریافت سابقه ممکن نشد'; }
+        };
+        loadHist();
+        on(m, 'click', '[data-del-point]', async (e2, b2) => {
+          e2.stopPropagation();
+          if (!(await confirmBox('این ثبت امتیاز حذف شود؟', 'حذف'))) return;
+          try { await del(`/api/teacher/points/${b2.dataset.delPoint}`); toast('ثبت حذف شد', 'ok'); loadHist(); load(); } catch (err) { toast(err.message, 'err'); }
+        });
       },
       actions: [
         { label: 'انصراف', cls: 'ghost', value: false },
@@ -239,7 +274,7 @@ export async function attendance(el, params) {
       ],
     });
   };
-  const drawStats = () => { $('#attStats', el).innerHTML = [['excused', 'clock', 'violet'], ['absent', 'x', 'orange'], ['present', 'tick', 'green']].map(([k, ic, c]) => `<div class="tp-att-stat ${c}"><div><span class="tp-mark ${k}">${li(ic, 16)}</span>${LBL[k]}</div><b>${fa(count(k))} نفر</b></div>`).join(''); };
+  const drawStats = () => { $('#attStats', el).innerHTML = [['excused', 'clock', 'violet'], ['late', 'clock', 'sand'], ['absent', 'x', 'orange'], ['present', 'tick', 'green']].map(([k, ic, c]) => `<div class="tp-att-stat ${c}"><div><span class="tp-mark ${k}">${li(ic, 16)}</span>${LBL[k]}</div><b>${fa(count(k))} نفر</b></div>`).join(''); };
   const drawRows = () => {
     const shown = rows.filter((r) => r.full_name.includes(term));
     $('#attList', el).innerHTML = shown.map((r) => `<div class="tp-att-row" data-sid="${r.id}" role="button" tabindex="0" aria-label="${esc(r.full_name)}: ${LBL[r.status]}">${avatar(r.avatar, 'sm')}<b class="grow">${esc(r.full_name)}<span class="tp-pts" title="امتیاز فعلی">${fa(r.points || 0)}</span></b><span class="tp-mark ${r.status}">${li(MARK[r.status], 18)}</span><button type="button" class="tp-pts-btn" data-pts-quick="1" data-ptsid="${r.id}" title="امتیاز مثبت با علت" aria-label="امتیاز مثبت برای ${esc(r.full_name)}">＋</button><button type="button" class="tp-pts-btn tp-neg" data-pts-quick="-1" data-ptsid="${r.id}" title="امتیاز منفی با علت" aria-label="امتیاز منفی برای ${esc(r.full_name)}">−</button><button type="button" class="tp-pts-btn" data-pts="${r.id}" aria-label="ثبت امتیاز برای ${esc(r.full_name)}">${li('star', 16)} امتیاز</button></div>`).join('') || '<p class="tp-none">دانش‌آموزی پیدا نشد</p>';
@@ -285,7 +320,7 @@ export async function attendance(el, params) {
 
 // ---------- گزارش‌ها ----------
 export async function reports(el) {
-  setHead('گزارش‌ها', 'عملکرد کلاس‌ها، تکالیف، آزمون‌ها و حضور');
+  setHead('گزارش‌ها', 'عملکرد کلاس‌ها، تکالیف، آزمون‌ها و حضور', `<button class="btn sm ghost" id="repCsv" type="button">خروجی CSV</button>`);
   const [list, students, report, exams] = await Promise.all([myClasses(), api('/api/teacher/students').catch(() => []), api('/api/teacher/assignments-report').catch(() => ({ classes: [] })), api('/api/teacher/exams').catch(() => [])]);
   let tab = 'perf';
   const perf = classPerformance(list, students);

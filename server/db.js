@@ -1318,6 +1318,33 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
     const cols = database.prepare('PRAGMA table_info(materials)').all().map((c) => c.name);
     if (!cols.includes('class_id')) database.exec('ALTER TABLE materials ADD COLUMN class_id INTEGER');
   },
+  // نسخه ۴۹: آزمون جبرانی برای غایبان
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(exams)').all().map((c) => c.name);
+    if (!cols.includes('makeup_students')) database.exec('ALTER TABLE exams ADD COLUMN makeup_students TEXT');
+  },
+  // نسخه ۵۰: افزودن وضعیت «تأخیر» به حضور و غیاب
+  (database) => {
+    const row = database.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='attendance'").get();
+    if (!row || row.sql.includes("'late'")) return;
+    database.exec(`
+      ALTER TABLE attendance RENAME TO attendance_old;
+      CREATE TABLE attendance (
+        id INTEGER PRIMARY KEY,
+        class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        date TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('present','late','absent','excused')),
+        sms_sent INTEGER DEFAULT 0,
+        teacher_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        UNIQUE (class_id, student_id, date)
+      );
+      INSERT INTO attendance (id, class_id, student_id, date, status, sms_sent, teacher_id)
+        SELECT id, class_id, student_id, date, status, sms_sent, teacher_id FROM attendance_old;
+      DROP TABLE attendance_old;
+      CREATE INDEX IF NOT EXISTS ix_att_date ON attendance(date);
+    `);
+  },
 ];
 
 export function migrate(database = db) {

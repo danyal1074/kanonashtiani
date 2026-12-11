@@ -269,16 +269,17 @@ export default function register(r) {
   // ---------- آزمون آنلاین ----------
   r.get('/api/student/exams', S, (ctx) => {
     const s = studentInfo(ctx.user.id);
-    return all(`SELECT e.id, e.title, e.subject, e.duration_min, e.deadline, e.created_at, json_array_length(e.questions) qcount, t.full_name teacher,
+    return all(`SELECT e.id, e.title, e.subject, e.duration_min, e.deadline, e.created_at, e.makeup_students, json_array_length(e.questions) qcount, t.full_name teacher,
       r.percent, r.points, at.started_at FROM exams e LEFT JOIN users t ON t.id=e.created_by
       LEFT JOIN exam_results r ON r.exam_id=e.id AND r.student_id=? LEFT JOIN exam_attempts at ON at.exam_id=e.id AND at.student_id=?
       WHERE e.kind='online' AND e.center_id=? AND e.grade=? AND (e.class_id IS NULL OR e.class_id=?) ORDER BY e.id DESC`,
-    ctx.user.id, ctx.user.id, ctx.user.center_id, s.grade, s.class_id);
+    ctx.user.id, ctx.user.id, ctx.user.center_id, s.grade, s.class_id).filter((e) => { if (!e.makeup_students) return true; try { return JSON.parse(e.makeup_students).includes(ctx.user.id); } catch { return false; } });
   });
   function examFor(ctx) {
     const s = studentInfo(ctx.user.id);
     const e = get(`SELECT * FROM exams WHERE id=? AND kind='online' AND center_id=? AND grade=? AND (class_id IS NULL OR class_id=?)`, Number(ctx.params.id), ctx.user.center_id, s.grade, s.class_id);
     if (!e) fail(404, 'آزمون یافت نشد');
+    if (e.makeup_students) { let ids = []; try { ids = JSON.parse(e.makeup_students); } catch { ids = []; } if (!ids.includes(ctx.user.id)) fail(404, 'آزمون یافت نشد'); }
     return e;
   }
   const releasedQuestions = (exam,qs) => exam.deadline && Date.now()<Date.parse(exam.deadline)
