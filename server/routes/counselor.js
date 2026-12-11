@@ -622,6 +622,98 @@ export default function register(r) {
     return { ok: true, count: tasks.length };
   });
 
+  // ---------- کارنامه‌های برپا (محدودهٔ مشاور) ----------
+  r.get('/api/counselor/barpa', C, (ctx) => {
+    ensureCounselor(ctx);
+    const ids = studentRows(ctx).map((s) => s.id);
+    if (!ids.length) return [];
+    const cols = 'r.id, r.exam_id, r.exam_title, r.grade, r.student_id, r.candidate_code, r.school_name, r.total_attendees, r.overall_traz, r.overall_rank_all, r.overall_rank_center, r.overall_percentage, r.overall_correct, r.overall_wrong, r.overall_unanswered, r.total_questions, r.subjects_json, r.categories_json, r.created_at, u.full_name student_name';
+    return all(`SELECT ${cols} FROM comprehensive_exam_reports r JOIN users u ON u.id=r.student_id
+      WHERE r.student_id IN (${ids.map(() => '?').join(',')}) ORDER BY r.id DESC LIMIT 200`, ...ids)
+      .map((r) => ({
+        ...r,
+        subjects: (() => { try { return JSON.parse(r.subjects_json || '[]'); } catch { return []; } })(),
+        categories: (() => { try { return JSON.parse(r.categories_json || '[]'); } catch { return []; } })(),
+      }));
+  });
+  r.get('/api/counselor/barpa/:id', C, (ctx) => {
+    ensureCounselor(ctx);
+    const ids = new Set(studentRows(ctx).map((s) => s.id));
+    const row = get('SELECT * FROM comprehensive_exam_reports WHERE id=?', Number(ctx.params.id));
+    if (!row || !ids.has(row.student_id)) fail(404, 'کارنامه پیدا نشد');
+    const subjects = (() => { try { return JSON.parse(row.subjects_json || '[]'); } catch { return []; } })();
+    const categories = (() => { try { return JSON.parse(row.categories_json || '[]'); } catch { return []; } })();
+    const peers = all(`SELECT overall_percentage, subjects_json FROM comprehensive_exam_reports WHERE exam_id=? AND student_id IN (${[...ids].map(() => '?').join(',')})`, row.exam_id, ...ids)
+      .map((p) => ({ pct: Number(p.overall_percentage) || 0, subjects: (() => { try { return JSON.parse(p.subjects_json || '[]'); } catch { return []; } })() }));
+    const peerAvg = peers.length ? Math.round((peers.reduce((a, p) => a + p.pct, 0) / peers.length) * 10) / 10 : null;
+    const subjectAvg = {};
+    for (const p of peers) for (const s of p.subjects) {
+      const k = s.name || s.subject;
+      if (!k) continue;
+      const e = subjectAvg[k] || (subjectAvg[k] = { total: 0, n: 0 });
+      e.total += Number(s.percentage ?? s.percent ?? 0); e.n++;
+    }
+    for (const k of Object.keys(subjectAvg)) subjectAvg[k] = Math.round((subjectAvg[k].total / subjectAvg[k].n) * 10) / 10;
+    const gaps = subjects.map((s) => ({ name: s.name || s.subject, pct: Number(s.percentage ?? s.percent ?? 0), avg: subjectAvg[s.name || s.subject] ?? null }))
+      .map((s) => ({ ...s, gap: s.avg == null ? null : Math.round((s.pct - s.avg) * 10) / 10 }))
+      .sort((a, b) => a.pct - b.pct);
+    const suggestions = [];
+    const weakest = gaps.filter((g) => g.pct < 50).slice(0, 2);
+    for (const w of weakest) suggestions.push(`تمرین هدفمند ${w.name} با تمرکز بر مباحث ضعیف`);
+    if (row.overall_percentage != null && peerAvg != null && Number(row.overall_percentage) < peerAvg) suggestions.push('فاصله با میانگین گروه: تمرین زمان‌دار و مرور آزمون قبلی');
+    if (Number(row.overall_unanswered) > Number(row.total_questions) * 0.2) suggestions.push('نسبت بی‌پاسخ بالا: تمرین مدیریت زمان و تکنیک حذف گزینه');
+    return {
+      ...row, subjects, categories, subject_avg: subjectAvg, peer_avg: peerAvg, peer_count: peers.length,
+      strongest: gaps.slice().reverse().filter((g) => g.pct >= 50).slice(0, 2), weakest, suggestions,
+    };
+  });
+
+  // ---------- کارنامه و تحلیل آزمون‌های معلم ----------
+  r.get('/api/counselor/exams/:id/report', C, (ctx) => {
+    ensureCounselor(ctx);
+    const e = get(`SELECT * FROM exams WHERE id=? AND center_id=?`, Number(ctx.params.id), ctx.user.center_id);
+    if (!e) fail(404, 'آزمون پیدا نشد');
+    const students = studentRows(ctx).filter((s) => s.grade === e.grade && (!e.class_id || s.class_id === e.class_id));
+    const ids = new Set(students.map((s) => s.id));
+    let questions = [];
+    try { questions = JSON.parse(e.questions || '[]'); } catch { questions = []; }
+    const results = all(`SELECT r.student_id, r.answers, r.percent, r.correct, r.wrong, r.blank FROM exam_results r WHERE r.exam_id=?`, e.id)
+      .filter((r) => ids.has(r.student_id));
+    const byId = new Map(students.map((s) => [s.id, s]));
+    const rows = results.map((r) => ({ ...r, full_name: byId.get(r.student_id)?.full_name, class_name: byId.get(r.student_id)?.class_name }))
+      .sort((a, b) => Number(b.percent) - Number(a.percent));
+    const pcts = rows.map((r) => Number(r.percent) || 0).sort((a, b) => a - b);
+    const avg = pcts.length ? Math.round((pcts.reduce((a, b) => a + b, 0) / pcts.length) * 10) / 10 : null;
+    const median = pcts.length ? (pcts.length % 2 ? pcts[(pcts.length - 1) / 2] : Math.round(((pcts[pcts.length / 2 - 1] + pcts[pcts.length / 2]) / 2) * 10) / 10) : null;
+    const subjects = {}, qStats = [];
+    for (const r of results) {
+      let answers = [];
+      try { answers = JSON.parse(r.answers || '[]'); } catch { answers = []; }
+      questions.forEach((q, i) => {
+        const s = q.subject || e.subject || 'عمومی';
+        const se = subjects[s] || (subjects[s] = { subject: s, total: 0, correct: 0 });
+        se.total++;
+        const right = Number(answers[i]) === Number(q.answer);
+        if (right) se.correct++;
+        qStats[i] = qStats[i] || { index: i, subject: s, total: 0, correct: 0, text: String(q.text || '').slice(0, 100) };
+        qStats[i].total++;
+        if (right) qStats[i].correct++;
+      });
+    }
+    const subjectRows = Object.values(subjects).map((s) => ({ ...s, pct: s.total ? Math.round((s.correct / s.total) * 100) : 0 })).sort((a, b) => a.pct - b.pct);
+    const questionRows = qStats.filter(Boolean).map((q) => ({ ...q, pct: q.total ? Math.round((q.correct / q.total) * 100) : 0 })).sort((a, b) => a.pct - b.pct);
+    const weakStudents = rows.filter((r) => Number(r.percent) < 50).map((r) => ({ id: r.student_id, full_name: r.full_name, percent: r.percent }));
+    const suggestions = [];
+    if (subjectRows.length && subjectRows[0].pct < 60) suggestions.push(`درس ${subjectRows[0].subject} ضعیف‌ترین است (${subjectRows[0].pct}٪) — تمرین هدفمند در برنامهٔ هفته`);
+    if (questionRows.length && questionRows[0].pct < 40) suggestions.push(`سؤال‌های سخت (${questionRows[0].pct}٪ پاسخ صحیح) — مرور مبحث مرتبط`);
+    if (weakStudents.length) suggestions.push(`${weakStudents.length} دانش‌آموز زیر ۵۰٪ — جلسهٔ پیگیری`);
+    return {
+      exam: { id: e.id, title: e.title, subject: e.subject, grade: e.grade, kind: e.kind, created_at: e.created_at },
+      participants: rows.length, avg, median, max: pcts.length ? pcts[pcts.length - 1] : null, min: pcts.length ? pcts[0] : null,
+      rows, subjects: subjectRows, questions: questionRows, weak_students: weakStudents, suggestions,
+    };
+  });
+
   // Managers can provision counselors & section leads in their own center. Admins must select one.
   const normalizeSection = (v) => (['elementary', 'middle'].includes(v) ? v : '');
   r.get('/api/manager/counselors', M, (ctx) => all(`SELECT id,full_name,username,mobile,active,counselor_grades_json,counselor_section,created_at FROM users WHERE center_id=? AND role='counselor' ORDER BY full_name`, managementCenter(ctx)).map((c) => {

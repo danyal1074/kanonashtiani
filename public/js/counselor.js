@@ -26,7 +26,7 @@ const LINES = {
 };
 export const coIcon = (name, size = 22) => `<svg class="co-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LINES[name] || LINES.chart}</svg>`;
 const NAV = [
- ['/home','home','داشبورد'], ['/students','users','دانش‌آموزان'], ['/submissions','book','گزارش‌های معلم و مشاور'], ['/study','timer','پومودورو و مطالعه'], ['/exams','exam','آزمون‌ها'], ['/progress','chart','وضعیت تحصیلی'], ['/plans','calendar','برنامه‌ریزی و پیگیری'], ['/reports','chart','گزارش‌های تحلیلی'], ['/sessions','message','جلسات مشاوره'], ['/search','search','جست‌وجو'], ['/excuses','book','توجیه غیبت‌ها'], ['/calendar','calendar','تقویم جلسات'], ['/announcements','bell','پیام گروهی'], ['/messages','mail','پیام‌ها'], ['/account','settings','تنظیمات'],
+ ['/home','home','داشبورد'], ['/students','users','دانش‌آموزان'], ['/submissions','book','گزارش‌های معلم و مشاور'], ['/study','timer','پومودورو و مطالعه'], ['/exams','exam','آزمون‌ها'], ['/progress','chart','وضعیت تحصیلی'], ['/plans','calendar','برنامه‌ریزی و پیگیری'], ['/reports','chart','گزارش‌های تحلیلی'], ['/report-cards','book','کارنامه‌ها و تحلیل'], ['/sessions','message','جلسات مشاوره'], ['/search','search','جست‌وجو'], ['/excuses','book','توجیه غیبت‌ها'], ['/calendar','calendar','تقویم جلسات'], ['/announcements','bell','پیام گروهی'], ['/messages','mail','پیام‌ها'], ['/account','settings','تنظیمات'],
 ];
 const sectionLabel = (me) => me?.counselor_section === 'elementary' ? 'پنل اختصاصی مسئول مقطع ابتدایی (پایه‌های ۴ تا ۶)' : me?.counselor_section === 'middle' ? 'پنل اختصاصی مسئول مقطع متوسطه اول (پایه‌های ۷ تا ۹)' : 'پنل مشاور';
 export const nav = me => NAV.map(([path, icon, label]) => ({path, icon, label, ...(path === '/messages' ? {badge:me.unread} : {})}));
@@ -440,6 +440,48 @@ async function analysisCard(student) {
     ${ai ? `<div class="co-card" style="margin-top:10px;background:var(--bg)"><b class="small">دستیار هوشمند (قاعده‌محور)</b><ul class="small" style="margin:6px 0">${ai.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul><button class="btn sm soft" id="coAiPlan">ساخت پیشنهاد برنامه (با تأیید)</button></div>` : ''}`, 'chart');
 }
 
+async function reportCardsView(el){
+ setHead('کارنامه‌ها و تحلیل','کارنامه‌های برپا و آزمون‌های معلم با تحلیل قوی');
+ let tab='barpa', grade='', studentId='';
+ const students=await api(`${END}/students`).catch(()=>[]);
+ const draw=async()=>{
+  el.innerHTML=`<div class="co-filters">${tabs([['barpa','کارنامه‌های برپا'],['exams','آزمون‌های معلم']],tab)}
+   <label class="co-select">پایه<select class="input" id="rcGrade"><option value="">همه</option>${[...new Set(students.map(s=>s.grade))].sort().map(g=>opt(g,grade,gradeName(g))).join('')}</select></label>
+   <label class="co-select">دانش‌آموز<select class="input" id="rcStudent"><option value="">همه</option>${students.map(s=>opt(s.id,studentId,s.full_name)).join('')}</select></label></div><div id="rcBody"></div>`;
+  const body=$('#rcBody',el);
+  if(tab==='barpa'){
+   const rows=(await api(`${END}/barpa`).catch(()=>[])).filter(r=>(!grade||Number(r.grade)===Number(grade))&&(!studentId||String(r.student_id)===String(studentId)));
+   body.innerHTML=rows.length?`<div class="co-table-wrap"><table class="co-table"><thead><tr><th>آزمون</th><th>دانش‌آموز</th><th>پایه</th><th>تراز</th><th>درصد</th><th>رتبه (کانون)</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.exam_title)}</td><td>${esc(r.student_name)}</td><td>${gradeName(Number(r.grade))}</td><td>${r.overall_traz??'—'}</td><td>${r.overall_percentage==null?'—':fa(r.overall_percentage)+'٪'}</td><td>${r.overall_rank_center??'—'}</td><td><button class="btn sm soft" data-barpa="${r.id}">تحلیل</button></td></tr>`).join('')}</tbody></table></div>`:noData('کارنامه‌ای یافت نشد');
+   on(el,'click','[data-barpa]',async(_e,b)=>{
+    const d=await api(`${END}/barpa/${b.dataset.barpa}`);
+    const subj=(d.subjects||[]).map(s=>({name:s.name||s.subject,pct:Number(s.percentage??s.percent??0),avg:d.subject_avg?.[s.name||s.subject]}));
+    await modal({title:`کارنامهٔ ${esc(d.student_name)} — ${esc(d.exam_title)}`,wide:true,body:`<div class="co-report-page">
+      <div class="co-grid" style="margin-bottom:10px">${kpi('تراز',d.overall_traz??'—','trophy')}${kpi('درصد',d.overall_percentage==null?'—':fa(d.overall_percentage)+'٪','chart')}${kpi('رتبه در کانون',d.overall_rank_center??'—','target')}${kpi('میانگین گروه',d.peer_avg==null?'—':fa(d.peer_avg)+'٪','users')}</div>
+      ${card('درصد دروس',`<div class="co-student-list">${subj.map(s=>`<div class="co-student-row"><span>${esc(s.name)}</span><span style="display:flex;gap:8px;align-items:center"><span class="co-muted">${s.avg==null?'':'میانگین '+fa(s.avg)+'٪'}</span><b style="color:${s.pct<50?'#dc2626':'#16a34a'}">${fa(s.pct)}٪</b></span></div>`).join('')}</div>`,'chart')}
+      ${card('تحلیل و پیشنهاد',`<ul class="small" style="margin:6px 0">${(d.suggestions||[]).map(x=>`<li>${esc(x)}</li>`).join('')||'<li>دادهٔ کافی برای تحلیل نیست</li>'}</ul>${d.weakest?.length?`<div class="co-muted">ضعیف‌ترین: ${d.weakest.map(w=>esc(w.name)).join('، ')}</div>`:''}`,'target')}
+    </div>`});
+   });
+  } else {
+   const exams=(await api(`${END}/exams`).catch(()=>[])).filter(e=>!grade||Number(e.grade)===Number(grade));
+   body.innerHTML=exams.length?`<div class="co-table-wrap"><table class="co-table"><thead><tr><th>آزمون</th><th>پایه</th><th>نوع</th><th>تاریخ</th><th>میانگین</th><th>شرکت‌کننده</th><th></th></tr></thead><tbody>${exams.map(e=>`<tr><td>${esc(e.title)}</td><td>${gradeName(e.grade)}</td><td>${e.kind==='online'?'آنلاین':e.kind==='paper'?'کاغذی':'PDF'}</td><td>${jdate(e.date||e.created_at)}</td><td>${(e.avg??e.average)==null?'—':fa(e.avg??e.average)+'٪'}</td><td>${e.results??e.participants??0}</td><td><button class="btn sm soft" data-exrep="${e.id}">تحلیل</button></td></tr>`).join('')}</tbody></table></div>`:noData('آزمونی ثبت نشده');
+   on(el,'click','[data-exrep]',async(_e,b)=>{
+    const d=await api(`${END}/exams/${b.dataset.exrep}/report`);
+    await modal({title:`تحلیل ${esc(d.exam.title)}`,wide:true,body:`<div class="co-report-page">
+      <div class="co-grid" style="margin-bottom:10px">${kpi('شرکت‌کننده',fa(d.participants),'users')}${kpi('میانگین',d.avg==null?'—':fa(d.avg)+'٪','chart')}${kpi('میانه',d.median==null?'—':fa(d.median)+'٪','target')}${kpi('بیشترین/کمترین',d.max==null?'—':`${fa(d.max)} / ${fa(d.min)}`,'award')}</div>
+      ${card('درصد دروس',`<div class="co-student-list">${d.subjects.map(s=>`<div class="co-student-row"><span>${esc(s.subject)}</span><b style="color:${s.pct<60?'#dc2626':'#16a34a'}">${fa(s.pct)}٪</b></div>`).join('')||'<span class="co-muted">—</span>'}</div>`,'chart')}
+      ${card('سخت‌ترین سؤال‌ها',`<div class="co-student-list">${d.questions.slice(0,6).map(q=>`<div class="co-student-row"><span>${esc(q.text||('سؤال '+(q.index+1)))}</span><b>${fa(q.pct)}٪</b></div>`).join('')||'<span class="co-muted">—</span>'}</div>`,'exam')}
+      ${d.weak_students.length?card('دانش‌آموزان زیر ۵۰٪',`<div class="co-student-list">${d.weak_students.map(s=>`<a class="co-student-row" href="#/students/${s.id}"><span>${esc(s.full_name)}</span><b>${fa(s.percent)}٪</b></a>`).join('')}</div>`,'target'):''}
+      ${card('پیشنهاد اقدام',`<ul class="small" style="margin:6px 0">${d.suggestions.map(x=>`<li>${esc(x)}</li>`).join('')||'<li>موردی نیست</li>'}</ul>`,'timer')}
+      ${card('نتایج',`<div class="co-table-wrap"><table class="co-table"><thead><tr><th>#</th><th>دانش‌آموز</th><th>درصد</th><th>درست</th><th>غلط</th><th>نزده</th></tr></thead><tbody>${d.rows.map((r,i)=>`<tr><td>${fa(i+1)}</td><td>${esc(r.full_name||'')}</td><td>${fa(r.percent)}٪</td><td>${fa(r.correct??0)}</td><td>${fa(r.wrong??0)}</td><td>${fa(r.blank??0)}</td></tr>`).join('')}</tbody></table></div>`,'exam')}
+    </div>`});
+   });
+  }
+  on(el,'click','.co-tabs [data-tab]',(_e,b)=>{tab=b.dataset.tab;draw();});
+  $('#rcGrade',el).onchange=e=>{grade=e.target.value;draw();};
+  $('#rcStudent',el).onchange=e=>{studentId=e.target.value;draw();};
+ };
+ await draw();
+}
 async function reportsView(el,_p,_me,progressOnly=false){
  setHead(progressOnly?'وضعیت تحصیلی':'گزارش‌ها و تحلیل','نمای کلی از پیشرفت آموزشی کانون');
  const d=await api(`${END}/reports`);let compare=false,groupReport=false;
@@ -486,6 +528,6 @@ export const counselorViews = { dashboard, studentsView, profileView, studyView,
 export const routes = [
  {path:'/home',view:dashboard}, {path:'/students',view:studentsView}, {path:'/students/:id',view:profileView},
  {path:'/submissions',view:submissionsView}, {path:'/study',view:studyView}, {path:'/exams',view:examsView}, {path:'/plans',view:plansView},
- {path:'/sessions',view:sessionsView}, {path:'/search',view:counselorSearch}, {path:'/announcements',view:counselorAnnounce}, {path:'/excuses',view:counselorExcuses}, {path:'/calendar',view:counselorCalendar}, {path:'/reports',view:reportsView}, {path:'/progress',view:(el,p,me)=>reportsView(el,p,me,true)},
+ {path:'/sessions',view:sessionsView}, {path:'/search',view:counselorSearch}, {path:'/announcements',view:counselorAnnounce}, {path:'/excuses',view:counselorExcuses}, {path:'/calendar',view:counselorCalendar}, {path:'/report-cards',view:reportCardsView}, {path:'/reports',view:reportsView}, {path:'/progress',view:(el,p,me)=>reportsView(el,p,me,true)},
  {path:'/messages',view:messagesView}, {path:'/messages/:id',view:messagesView}, {path:'/account',view:accountView}, {path:'/announcements',view:announcementsView}, {path:'/more',view:moreView},
 ];
