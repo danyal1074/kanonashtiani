@@ -1245,6 +1245,23 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
       CREATE INDEX IF NOT EXISTS ix_exam_text_review ON exam_text_answers(exam_id, graded_at);
     `);
   },
+  // نسخه ۴۲: پیوست فایل برای تکالیف
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(assignments)').all().map((c) => c.name);
+    if (!cols.includes('attachment_path')) database.exec('ALTER TABLE assignments ADD COLUMN attachment_path TEXT');
+    if (!cols.includes('attachment_name')) database.exec('ALTER TABLE assignments ADD COLUMN attachment_name TEXT');
+  },
+  // نسخه ۴۳: چند دفترچهٔ PDF برای آزمون
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(exams)').all().map((c) => c.name);
+    if (!cols.includes('pdf_paths')) database.exec("ALTER TABLE exams ADD COLUMN pdf_paths TEXT DEFAULT '[]'");
+  },
+  // نسخه ۴۴: بایگانی دانش‌آموزان حذف‌شده
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+    if (!cols.includes('archived_at')) database.exec('ALTER TABLE users ADD COLUMN archived_at TEXT');
+    if (!cols.includes('archived_by')) database.exec('ALTER TABLE users ADD COLUMN archived_by INTEGER');
+  },
 ];
 
 export function migrate(database = db) {

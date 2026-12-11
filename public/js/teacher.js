@@ -549,7 +549,7 @@ async function students(el) {
     el.innerHTML = filterBar(classes, q) + `<div class="card"><input class="input" id="sSearch" placeholder=" جستجوی نام…" style="margin-bottom:12px"><div class="table-wrap"><table class="table"><thead><tr><th>رتبه پایه</th><th>دانش‌آموز</th><th>کلاس</th><th>امتیاز</th><th>سطح</th><th>میانگین آزمون</th><th>غیبت ماه</th><th>مطالعه هفته</th><th>عملیات</th></tr></thead><tbody id="sBody">
       ${list.map((s) => `<tr class="click" data-href="#/students/${s.id}" data-name="${esc(s.full_name)}"><td><b>${fa(s.rank)}</b></td><td>${esc(s.full_name)}</td><td>${gradeName(s.grade)} ${esc(s.class_name)}</td><td><b>${fa(s.points)}</b></td><td>${s.level.name}</td>
       <td>${s.avg_percent == null ? '—' : `<span class="badge ${s.avg_percent >= 75 ? 'green' : s.avg_percent >= 50 ? 'yellow' : 'red'}">${pct(s.avg_percent)}</span>`}</td><td>${s.absences ? `<span class="neg">${fa(s.absences)}</span>` : '۰'}</td><td>${fa(s.week_minutes)} دقیقه</td>
-      <td><div class="row wrap" style="gap:4px"><button type="button" class="btn sm soft" data-score="${s.id}" data-name="${esc(s.full_name)}" title="ثبت نمره مثبت یا منفی کلاسی" style="padding:3px 8px;font-size:11px;display:inline-flex;align-items:center;gap:4px">${icon('star', { size: 13 })} نمره کلاسی (+/-)</button><button type="button" class="btn sm soft" data-transfer="${s.id}" data-name="${esc(s.full_name)}" data-cls="${s.class_id}" title="انتقال به کلاس دیگر" style="padding:3px 8px;font-size:11px;display:inline-flex;align-items:center;gap:4px">${icon('arrow-right-left', { size: 13 })} انتقال کلاس</button></div></td></tr>`).join('')}</tbody></table></div></div>`;
+      <td><div class="row wrap" style="gap:4px"><button type="button" class="btn sm soft" data-score="${s.id}" data-name="${esc(s.full_name)}" title="ثبت نمره مثبت یا منفی کلاسی" style="padding:3px 8px;font-size:11px;display:inline-flex;align-items:center;gap:4px">${icon('star', { size: 13 })} نمره کلاسی (+/-)</button><button type="button" class="btn sm soft" data-transfer="${s.id}" data-name="${esc(s.full_name)}" data-cls="${s.class_id}" title="انتقال به کلاس دیگر" style="padding:3px 8px;font-size:11px;display:inline-flex;align-items:center;gap:4px">${icon('arrow-right-left', { size: 13 })} انتقال کلاس</button><button type="button" class="btn sm ghost" data-remove-class="${s.id}" data-name="${esc(s.full_name)}" title="حذف دانش‌آموز از لیست این کلاس" style="padding:3px 8px;font-size:11px;display:inline-flex;align-items:center;gap:4px;color:#b91c1c">${icon('trash', { size: 13 })} حذف از کلاس</button></div></td></tr>`).join('')}</tbody></table></div></div>`;
     bindFilter(el, q, draw);
     $('#sSearch', el).oninput = (e) => $$('#sBody tr', el).forEach((tr) => { tr.style.display = tr.dataset.name.includes(e.target.value.trim()) ? '' : 'none'; });
   };
@@ -593,6 +593,19 @@ async function students(el) {
   on(el, 'click', '[data-transfer]', (e, btn) => {
     e.stopPropagation();
     openTransferModal(Number(btn.dataset.transfer), btn.dataset.name, Number(btn.dataset.cls));
+  });
+  on(el, 'click', '[data-remove-class]', async (e, btn) => {
+    e.stopPropagation();
+    const sid = Number(btn.dataset.removeClass);
+    const name = btn.dataset.name || 'این دانش‌آموز';
+    const ok = await confirmBox(`«${name}» از لیست کلاس شما حذف شود؟ پرونده و سابقهٔ او حفظ می‌شود و مدیر می‌تواند دوباره به کلاس دیگری اضافه کند.`, 'حذف از کلاس', 'red');
+    if (!ok) return;
+    busy(btn, async () => {
+      await post(`/api/teacher/students/${sid}/unassign`, {});
+      toast(`«${name}» از کلاس حذف شد`, 'ok');
+      classesCache = null;
+      draw();
+    });
   });
 
   const addStBtn = document.getElementById('tAddStudent');

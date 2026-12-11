@@ -227,6 +227,13 @@ export function examWithResults(e) {
     }
   }
   const pdf_url = e.pdf_path ? (String(e.pdf_path).startsWith('/') ? e.pdf_path : `/uploads/${e.pdf_path}`) : null;
+  const pdf_urls = (() => {
+    try {
+      const list = JSON.parse(e.pdf_paths || '[]');
+      if (Array.isArray(list) && list.length) return list.map((p) => ({ name: p.name || 'دفترچه', url: String(p.path).startsWith('/') ? p.path : `/uploads/${p.path}` }));
+    } catch { /* */ }
+    return pdf_url ? [{ name: 'دفترچهٔ آزمون', url: pdf_url }] : [];
+  })();
   const absences = all('SELECT student_id, created_at FROM exam_absences WHERE exam_id=?', e.id);
   // مقایسه با میانگین کانون (همان پایه، آزمون‌های آنلاین دیگر)
   const centerAvgRow = get(`SELECT AVG(r.percent) a FROM exam_results r JOIN exams x ON x.id=r.exam_id
@@ -237,7 +244,7 @@ export function examWithResults(e) {
   const text_answers = e.descriptive
     ? all('SELECT t.student_id, t.answers_json, t.score, t.feedback, t.graded_at, u.full_name FROM exam_text_answers t JOIN users u ON u.id=t.student_id WHERE t.exam_id=? ORDER BY u.full_name', e.id)
     : [];
-  return { ...e, questions, question_stats, pdf_url, students, absences, center_avg, events, text_answers,
+  return { ...e, questions, question_stats, pdf_url, pdf_urls, students, absences, center_avg, events, text_answers,
     results: results.map(({ answers, ...rest }) => rest),
     avg: results.length ? Math.round(results.reduce((a, r) => a + r.percent, 0) / results.length) : null };
 }
@@ -343,6 +350,13 @@ export default function register(r) {
     return { ok: true, present, absent, excused, sms: smsPending };
   });
 
+  // حذف دانش‌آموز از کلاس (پرونده حفظ می‌شود؛ مدیر می‌تواند دوباره به کلاس دیگر اضافه کند)
+  r.post('/api/teacher/students/:id/unassign', T, (ctx) => {
+    const st = ownStudent(ctx.user.id, Number(ctx.params.id));
+    tx(() => { run('UPDATE students SET class_id=NULL WHERE user_id=?', st.id); });
+    return { ok: true, student: st.full_name, class_name: st.class_name };
+  });
+
   // ثبت امتیاز مثبت یا منفی توسط معلم (از صفحهٔ حضور و غیاب)
   r.post('/api/teacher/students/:id/points', T, (ctx) => {
     const st = ownStudent(ctx.user.id, Number(ctx.params.id));
@@ -383,11 +397,16 @@ export default function register(r) {
     if (isNaN(deadline)) fail(400, 'مهلت نامعتبر است');
     if (deadline < new Date()) fail(400, 'مهلت باید در آینده باشد');
     const reward = Math.max(0, Math.min(50, Number(b.reward_points) || 0));
+    let attachmentPath = null, attachmentName = null;
+    if (b.file?.data) {
+      attachmentPath = saveUpload(b.file, 20);
+      attachmentName = clampStr(b.file_name, 120) || 'پیوست تکلیف';
+    }
     tx(() => {
       for (const id of classIds) {
         ownClass(ctx.user.id, id);
-        run('INSERT INTO assignments (center_id, class_id, teacher_id, subject, title, description, deadline, reward_points) VALUES (?,?,?,?,?,?,?,?)',
-          ctx.user.center_id, id, ctx.user.id, clampStr(b.subject, 40), title, clampStr(b.description, 3000), deadline.toISOString(), reward);
+        run('INSERT INTO assignments (center_id, class_id, teacher_id, subject, title, description, deadline, reward_points, attachment_path, attachment_name) VALUES (?,?,?,?,?,?,?,?,?,?)',
+          ctx.user.center_id, id, ctx.user.id, clampStr(b.subject, 40), title, clampStr(b.description, 3000), deadline.toISOString(), reward, attachmentPath, attachmentName);
       }
     });
     return { ok: true, count: classIds.length };
@@ -404,6 +423,7 @@ export default function register(r) {
   r.get('/api/teacher/assignments/:id', T, (ctx) => {
     const a = get('SELECT a.*, c.name class_name, c.grade FROM assignments a JOIN classes c ON c.id=a.class_id WHERE a.id=?', Number(ctx.params.id));
     if (!a) fail(404, 'تکلیف یافت نشد');
+    a.attachment_url = a.attachment_path ? (String(a.attachment_path).startsWith('/') ? a.attachment_path : `/uploads/${a.attachment_path}`) : null;
     ownClass(ctx.user.id, a.class_id);
     a.students = all(`SELECT u.id, u.full_name, s.avatar, sb.id sub_id, sb.note, sb.file_path, sb.file_name, sb.submitted_at, sb.late,
       sb.review_status, sb.teacher_comment, sb.reviewed_at
@@ -510,8 +530,8 @@ export default function register(r) {
       const ids = [];
       tx(() => {
         for (const row of rows) {
-          const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-            ctx.user.center_id, title, 'online', subject, row.grade, row.id, durationMin, startsAt, deadline, null, 0, JSON.stringify(list), ctx.user.id, 0, singleAttempt, resumeAllowed, lateEntryMin, 1, reportMode);
+          const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, pdf_paths, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            ctx.user.center_id, title, 'online', subject, row.grade, row.id, durationMin, startsAt, deadline, null, '[]', 0, JSON.stringify(list), ctx.user.id, 0, singleAttempt, resumeAllowed, lateEntryMin, 1, reportMode);
           ids.push(Number(res.lastInsertRowid));
         }
       });
@@ -522,6 +542,14 @@ export default function register(r) {
     if (b.pdf_file) {
       pdfPath = saveUpload(b.pdf_file, 50);
     }
+    let pdfPaths = [];
+    if (Array.isArray(b.pdf_files) && b.pdf_files.length) {
+      pdfPaths = b.pdf_files.slice(0, 8).map((f) => {
+        const p = saveUpload(f, 50);
+        return p ? { path: p, name: clampStr(f.name, 120) || 'دفترچه' } : null;
+      }).filter(Boolean);
+      if (pdfPaths.length && !pdfPath) pdfPath = pdfPaths[0].path;
+    }
 
     // پشتیبانی از انتخاب چند کلاس یا یک کلاس مشخص یا همهٔ کلاس‌های پایه
     const rawClassIds = Array.isArray(b.class_ids) ? b.class_ids.map(Number).filter(Boolean) : [];
@@ -530,8 +558,8 @@ export default function register(r) {
       tx(() => {
         for (const cid of rawClassIds) {
           const targetClass = classForStaff(ctx.user, cid);
-          const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-            ctx.user.center_id, title, kind, subject, targetClass.grade, targetClass.id, durationMin, startsAt, deadline, pdfPath, shuffleQ, JSON.stringify(qs), ctx.user.id, negMark, singleAttempt, resumeAllowed, lateEntryMin, 0, reportMode);
+          const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, pdf_paths, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            ctx.user.center_id, title, kind, subject, targetClass.grade, targetClass.id, durationMin, startsAt, deadline, pdfPath, JSON.stringify(pdfPaths), shuffleQ, JSON.stringify(qs), ctx.user.id, negMark, singleAttempt, resumeAllowed, lateEntryMin, 0, reportMode);
           ids.push(Number(res.lastInsertRowid));
         }
       });
@@ -545,8 +573,8 @@ export default function register(r) {
     } else if (!cls.some((c) => Number(c.grade) === Number(grade))) {
       fail(403, 'این پایه را تدریس نمی‌کنید');
     }
-    const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      ctx.user.center_id, title, kind, subject, grade, classId, durationMin, startsAt, deadline, pdfPath, shuffleQ, JSON.stringify(qs), ctx.user.id, negMark, singleAttempt, resumeAllowed, lateEntryMin, 0, reportMode);
+    const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, pdf_paths, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      ctx.user.center_id, title, kind, subject, grade, classId, durationMin, startsAt, deadline, pdfPath, JSON.stringify(pdfPaths), shuffleQ, JSON.stringify(qs), ctx.user.id, negMark, singleAttempt, resumeAllowed, lateEntryMin, 0, reportMode);
     return { ok: true, id: Number(res.lastInsertRowid) };
   });
   // انتخاب سؤال از بانک سؤال (برای سازندهٔ آزمون)

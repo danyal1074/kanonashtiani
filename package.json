@@ -31,6 +31,7 @@
     "test:exam-remind": "node scripts/test-exam-remind.mjs",
     "test:class-split": "node scripts/test-class-split.mjs",
     "test:teacher-points": "node scripts/test-teacher-points.mjs",
+    "test:teacher-unassign": "node scripts/test-teacher-unassign.mjs",
     "test:classroom": "node scripts/test-classroom.mjs",
     "test:teacher-look": "node scripts/test-teacher-look.mjs",
     "test:messenger": "node scripts/test-messenger.mjs",
