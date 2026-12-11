@@ -1262,6 +1262,42 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
     if (!cols.includes('archived_at')) database.exec('ALTER TABLE users ADD COLUMN archived_at TEXT');
     if (!cols.includes('archived_by')) database.exec('ALTER TABLE users ADD COLUMN archived_by INTEGER');
   },
+  // نسخه ۴۵: جلسات کلاس آنلاین معلم
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS online_sessions (
+        id INTEGER PRIMARY KEY,
+        center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+        class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+        teacher_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        room_url TEXT NOT NULL,
+        starts_at TEXT NOT NULL,
+        duration_min INTEGER DEFAULT 60,
+        ended_at TEXT,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS ix_online_sessions ON online_sessions(class_id, starts_at);
+    `);
+  },
+  // نسخه ۴۶: تضمین وجود جدول جلسات کلاس آنلاین (برای پایگاه‌داده‌های موجود)
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS online_sessions (
+        id INTEGER PRIMARY KEY,
+        center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+        class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+        teacher_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        room_url TEXT NOT NULL,
+        starts_at TEXT NOT NULL,
+        duration_min INTEGER DEFAULT 60,
+        ended_at TEXT,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS ix_online_sessions ON online_sessions(class_id, starts_at);
+    `);
+  },
 ];
 
 export function migrate(database = db) {

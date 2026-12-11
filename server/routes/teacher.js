@@ -377,6 +377,44 @@ export default function register(r) {
     return { student: st.full_name, total: totalPoints(st.id), rows };
   });
 
+  // ---------- کلاس آنلاین: ساخت و مدیریت جلسه توسط معلم ----------
+  const meetBase = () => String(process.env.ROSHD_MEET_BASE || 'https://meet.jit.si').replace(/\/$/, '');
+  const sessionRoom = (classId) => `${meetBase()}/roshd-${crypto.randomBytes(6).toString('hex')}-c${classId}`;
+
+  r.get('/api/teacher/online-sessions', T, (ctx) => {
+    const cls = teacherClasses(ctx.user.id).map((c) => c.id);
+    if (!cls.length) return { sessions: [], classes: [] };
+    const rows = all(`SELECT s.*, c.name class_name, c.grade FROM online_sessions s JOIN classes c ON c.id=s.class_id
+      WHERE s.class_id IN (${cls.map(() => '?').join(',')}) AND s.starts_at >= date('now','-2 day') ORDER BY s.starts_at DESC LIMIT 60`, ...cls);
+    return { sessions: rows, classes: teacherClasses(ctx.user.id) };
+  });
+
+  r.post('/api/teacher/online-sessions', T, (ctx) => {
+    const c = ownClass(ctx.user.id, ctx.body?.class_id);
+    const title = clampStr(ctx.body?.title, 120) || `کلاس آنلاین ${c.name}`;
+    const startsAt = ctx.body?.starts_at ? String(ctx.body.starts_at).slice(0, 32) : new Date().toISOString();
+    if (Number.isNaN(Date.parse(startsAt))) fail(400, 'زمان شروع معتبر نیست');
+    const duration = Math.max(10, Math.min(240, Number(ctx.body?.duration_min) || 60));
+    const room = sessionRoom(c.id);
+    const r = run('INSERT INTO online_sessions (center_id, class_id, teacher_id, title, room_url, starts_at, duration_min) VALUES (?,?,?,?,?,?,?)',
+      ctx.user.center_id, c.id, ctx.user.id, title, room, startsAt, duration);
+    return { ok: true, id: Number(r.lastInsertRowid), room_url: room, class_name: c.name };
+  });
+
+  r.post('/api/teacher/online-sessions/:id/end', T, (ctx) => {
+    const row = get('SELECT * FROM online_sessions WHERE id=?', Number(ctx.params.id));
+    if (!row || !teacherClasses(ctx.user.id).some((c) => c.id === row.class_id)) fail(404, 'جلسه پیدا نشد');
+    run("UPDATE online_sessions SET ended_at=datetime('now') WHERE id=?", row.id);
+    return { ok: true };
+  });
+
+  r.del('/api/teacher/online-sessions/:id', T, (ctx) => {
+    const row = get('SELECT * FROM online_sessions WHERE id=?', Number(ctx.params.id));
+    if (!row || !teacherClasses(ctx.user.id).some((c) => c.id === row.class_id)) fail(404, 'جلسه پیدا نشد');
+    run('DELETE FROM online_sessions WHERE id=?', row.id);
+    return { ok: true };
+  });
+
   // ---------- تکالیف ----------
   r.get('/api/teacher/assignments', T, (ctx) => {
     const cls = classFilter(ctx.user.id, ctx.query);

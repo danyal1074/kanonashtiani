@@ -34,6 +34,7 @@ const NAV_LINE = { '/home': 'home', '/classes': 'users', '/assignments': 'clipbo
 export const nav = (me) => [
   { path: '/home', icon: 'home', label: 'خانه' },
   { path: '/classes', icon: 'users', label: 'کلاس‌های من' },
+  { path: '/online', icon: 'video', label: 'کلاس آنلاین' },
   { path: '/assignments', icon: 'clipboard', label: 'تکالیف' },
   { path: '/exams', icon: 'file-check', label: 'آزمون‌ها' },
   { path: '/question-bank', icon: 'database', label: 'بانک سؤالات' },

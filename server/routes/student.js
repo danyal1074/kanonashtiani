@@ -85,8 +85,23 @@ const ONLINE_URL_OK = (u) => { try { return /^https?:$/.test(new URL(u).protocol
 export default function register(r) {
   // کلاس‌های آنلاین من: شناسهٔ دانش‌آموز فقط از نشست سرور گرفته می‌شود، نه از ورودی کلاینت
   r.get('/api/student/online-classes', S, async (ctx) => {
-    if (!classroomEnabled()) return { enabled: false, classes: [] };
-    try { return { enabled: true, classes: await listClasses(ctx.user.id) }; } catch (e) { classroomFail(e); }
+    const info = studentInfo(ctx.user.id);
+    const local = info.class_id ? all(`SELECT s.id, s.title, s.room_url, s.starts_at, s.duration_min, c.name class_name
+      FROM online_sessions s JOIN classes c ON c.id=s.class_id
+      WHERE s.class_id=? AND s.ended_at IS NULL AND datetime(s.starts_at) <= datetime('now','+2 hours')
+      ORDER BY s.starts_at DESC LIMIT 20`, info.class_id).map((x) => {
+      const start = Date.parse(x.starts_at);
+      const end = start + (Number(x.duration_min) || 60) * 60e3;
+      return {
+        title: x.title, classId: 'local-' + x.id, joinUrl: x.room_url,
+        scheduledAt: x.starts_at, durationMinutes: Number(x.duration_min) || 60,
+        subject: '', topic: x.class_name, grade: '',
+        live: Date.now() >= start - 10 * 60e3 && Date.now() <= end,
+        local: true,
+      };
+    }) : [];
+    if (!classroomEnabled()) return { enabled: true, classes: local };
+    try { return { enabled: true, classes: [...local, ...(await listClasses(ctx.user.id))] }; } catch (e) { classroomFail(e); }
   });
   // «ورود به کلاس»: بلیت یک‌بارمصرف را هنگام کلیک می‌گیرد و نشانی ورود را برمی‌گرداند (مرورگر به آن می‌رود)
   r.post('/api/student/online-classes/:classId/join', S, async (ctx) => {

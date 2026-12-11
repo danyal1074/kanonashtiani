@@ -548,6 +548,55 @@ function openClassScoreModal(sid, sname, onDone) {
   });
 }
 
+// ================= کلاس آنلاین معلم =================
+async function teacherOnlineView(el) {
+  const d = await api('/api/teacher/online-sessions');
+  const classes = d.classes || [];
+  setHead('کلاس آنلاین', 'ساخت اتاق جلسه، لینک ورود و پایان کلاس', `<button class="btn sm green" id="newOnline">${icon('video', { size: 16 })} شروع کلاس آنلاین</button>`);
+  const draw = (list) => {
+    el.innerHTML = list.length ? `<div class="stack" style="gap:10px">${list.map((x) => {
+      const start = Date.parse(x.starts_at), end = start + (Number(x.duration_min) || 60) * 60e3;
+      const live = !x.ended_at && Date.now() >= start - 10 * 60e3 && Date.now() <= end;
+      return `<div class="card"><div class="row between wrap" style="gap:10px">
+        <div class="grow"><b>${esc(x.title)}</b>
+          ${x.ended_at ? '<span class="badge gray">پایان‌یافته</span>' : live ? '<span class="badge green">زنده</span>' : '<span class="badge">پیش‌رو</span>'}
+          <div class="tiny muted">${gradeName(x.grade)} ${esc(x.class_name)} · ${jdate(x.starts_at)} ساعت ${jtime(x.starts_at)} · ${fa(x.duration_min)} دقیقه</div></div>
+        <div class="row wrap" style="gap:6px">
+          <a class="btn sm ${live ? 'primary' : 'ghost'}" href="${esc(x.room_url)}" target="_blank" rel="noopener">${icon('video', { size: 14 })} ورود به اتاق</a>
+          <button class="btn sm ghost" type="button" data-copy="${esc(x.room_url)}">کپی لینک</button>
+          ${x.ended_at ? '' : `<button class="btn sm soft" type="button" data-end="${x.id}">پایان کلاس</button>`}
+          <button class="btn sm ghost" type="button" data-del-online="${x.id}" title="حذف جلسه">${icon('trash', { size: 14 })}</button>
+        </div></div></div>`;
+    }).join('')}</div>` : `<div class="card">${empty('video', 'هنوز جلسهٔ آنلاینی نساخته‌اید. با دکمهٔ «شروع کلاس آنلاین» یک اتاق بسازید.')}</div>`;
+  };
+  draw(d.sessions || []);
+
+  $('#newOnline').onclick = () => {
+    if (!classes.length) return toast('کلاسی برای شما تعریف نشده است', 'err');
+    modal({
+      title: 'شروع کلاس آنلاین', wide: false,
+      body: `<form class="stack" id="onForm">
+        <div class="field"><label>کلاس</label><select class="input" name="class_id">${classes.map((c) => `<option value="${c.id}">${gradeName(c.grade)} ${esc(c.name)}</option>`).join('')}</select></div>
+        <div class="field"><label>عنوان جلسه</label><input class="input" name="title" placeholder="مثلاً: رفع اشکال ریاضی" maxlength="120"></div>
+        <div class="form-grid"><div class="field"><label>مدت (دقیقه)</label><input class="input ltr" type="number" name="duration_min" value="60" min="10" max="240"></div><div class="field"><label>شروع</label><div class="tiny muted" style="padding-top:8px">همین حالا (اتاق از ۱۰ دقیقه قبل باز است)</div></div></div>
+      </form>`,
+      actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
+        label: 'ساخت اتاق و شروع', primary: true, onClick: async (m) => {
+          const f = formData($('#onForm', m));
+          const r = await post('/api/teacher/online-sessions', { class_id: Number(f.class_id), title: f.title, duration_min: Number(f.duration_min), starts_at: new Date().toISOString() });
+          toast(`اتاق کلاس «${r.class_name}» ساخته شد؛ لینک را برای دانش‌آموزان بفرستید`, 'ok');
+          const nd = await api('/api/teacher/online-sessions');
+          draw(nd.sessions || []);
+          return true;
+        },
+      }],
+    });
+  };
+  on(el, 'click', '[data-copy]', async (e, b) => { try { await navigator.clipboard.writeText(b.dataset.copy); toast('لینک کپی شد', 'ok'); } catch { toast('کپی نشد', 'err'); } });
+  on(el, 'click', '[data-end]', async (e, b) => { if (!(await confirmBox('این جلسه پایان یابد؟', 'پایان کلاس'))) return; busy(b, async () => { await post(`/api/teacher/online-sessions/${b.dataset.end}/end`); toast('جلسه پایان یافت', 'ok'); const nd = await api('/api/teacher/online-sessions'); draw(nd.sessions || []); }); });
+  on(el, 'click', '[data-del-online]', async (e, b) => { if (!(await confirmBox('این جلسه حذف شود؟', 'حذف'))) return; busy(b, async () => { await del(`/api/teacher/online-sessions/${b.dataset.delOnline}`); toast('حذف شد', 'ok'); const nd = await api('/api/teacher/online-sessions'); draw(nd.sessions || []); }); });
+}
+
 // ================= دانش‌آموزان =================
 async function students(el) {
   const [classes, overview] = await Promise.all([myClasses(), api('/api/teacher/overview').catch(() => ({}))]);
@@ -925,6 +974,7 @@ export const routes = [
   { path: '/textbook-quizzes/:id', view: quizView },
   { path: '/textbook-papers', view: papersView },
   { path: '/textbook-papers/:id', view: paperView },
+  { path: '/online', view: teacherOnlineView },
   { path: '/classes/split', view: classSplitView },
   { path: '/classes', view: UI.classes },
   { path: '/reports', view: UI.reports },

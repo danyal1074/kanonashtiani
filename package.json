@@ -33,6 +33,7 @@
     "test:teacher-points": "node scripts/test-teacher-points.mjs",
     "test:teacher-unassign": "node scripts/test-teacher-unassign.mjs",
     "test:teacher-extras": "node scripts/test-teacher-extras.mjs",
+    "test:teacher-online": "node scripts/test-teacher-online.mjs",
     "test:classroom": "node scripts/test-classroom.mjs",
     "test:teacher-look": "node scripts/test-teacher-look.mjs",
     "test:messenger": "node scripts/test-messenger.mjs",
