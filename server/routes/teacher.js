@@ -384,9 +384,19 @@ export default function register(r) {
   r.get('/api/teacher/online-sessions', T, (ctx) => {
     const cls = teacherClasses(ctx.user.id).map((c) => c.id);
     if (!cls.length) return { sessions: [], classes: [] };
-    const rows = all(`SELECT s.*, c.name class_name, c.grade FROM online_sessions s JOIN classes c ON c.id=s.class_id
+    const rows = all(`SELECT s.*, c.name class_name, c.grade,
+      (SELECT COUNT(*) FROM online_attendance a WHERE a.session_id=s.id) attendees,
+      (SELECT COUNT(*) FROM online_attendance a WHERE a.session_id=s.id AND a.left_at IS NULL) online_now
+      FROM online_sessions s JOIN classes c ON c.id=s.class_id
       WHERE s.class_id IN (${cls.map(() => '?').join(',')}) AND s.starts_at >= date('now','-2 day') ORDER BY s.starts_at DESC LIMIT 60`, ...cls);
     return { sessions: rows, classes: teacherClasses(ctx.user.id) };
+  });
+
+  r.get('/api/teacher/online-sessions/:id', T, (ctx) => {
+    const row = get('SELECT s.*, c.name class_name, c.grade FROM online_sessions s JOIN classes c ON c.id=s.class_id WHERE s.id=?', Number(ctx.params.id));
+    if (!row || !teacherClasses(ctx.user.id).some((c) => c.id === row.class_id)) fail(404, 'جلسه پیدا نشد');
+    row.attendance = all(`SELECT u.full_name, a.joined_at, a.left_at FROM online_attendance a JOIN users u ON u.id=a.user_id WHERE a.session_id=? ORDER BY a.joined_at`, row.id);
+    return row;
   });
 
   r.post('/api/teacher/online-sessions', T, (ctx) => {
@@ -396,15 +406,17 @@ export default function register(r) {
     if (Number.isNaN(Date.parse(startsAt))) fail(400, 'زمان شروع معتبر نیست');
     const duration = Math.max(10, Math.min(240, Number(ctx.body?.duration_min) || 60));
     const room = sessionRoom(c.id);
-    const r = run('INSERT INTO online_sessions (center_id, class_id, teacher_id, title, room_url, starts_at, duration_min) VALUES (?,?,?,?,?,?,?)',
-      ctx.user.center_id, c.id, ctx.user.id, title, room, startsAt, duration);
-    return { ok: true, id: Number(r.lastInsertRowid), room_url: room, class_name: c.name };
+    const passcode = String(Math.floor(10000 + Math.random() * 90000));
+    const r = run('INSERT INTO online_sessions (center_id, class_id, teacher_id, title, room_url, starts_at, duration_min, passcode) VALUES (?,?,?,?,?,?,?,?)',
+      ctx.user.center_id, c.id, ctx.user.id, title, room, startsAt, duration, passcode);
+    return { ok: true, id: Number(r.lastInsertRowid), room_url: room, passcode, class_name: c.name };
   });
 
   r.post('/api/teacher/online-sessions/:id/end', T, (ctx) => {
     const row = get('SELECT * FROM online_sessions WHERE id=?', Number(ctx.params.id));
     if (!row || !teacherClasses(ctx.user.id).some((c) => c.id === row.class_id)) fail(404, 'جلسه پیدا نشد');
     run("UPDATE online_sessions SET ended_at=datetime('now') WHERE id=?", row.id);
+    run("UPDATE online_attendance SET left_at=datetime('now') WHERE session_id=? AND left_at IS NULL", row.id);
     return { ok: true };
   });
 
@@ -413,6 +425,30 @@ export default function register(r) {
     if (!row || !teacherClasses(ctx.user.id).some((c) => c.id === row.class_id)) fail(404, 'جلسه پیدا نشد');
     run('DELETE FROM online_sessions WHERE id=?', row.id);
     return { ok: true };
+  });
+
+  // ---------- اطلاعیه: ارسال کلاس‌به‌کلاس (یا پایه/همه) ----------
+  r.get('/api/teacher/announcements', T, (ctx) => all('SELECT * FROM announcements WHERE center_id=? AND author_id=? ORDER BY id DESC LIMIT 100', ctx.user.center_id, ctx.user.id));
+
+  r.post('/api/teacher/announcements', T, (ctx) => {
+    const b = ctx.body;
+    const title = clampStr(b.title, 150);
+    const body = clampStr(b.body, 3000);
+    if (!title || !body) fail(400, 'عنوان و متن اطلاعیه لازم است');
+    const type = b.target_type === 'grade' ? 'grade' : b.target_type === 'all' ? 'all' : 'classes';
+    let ids = [];
+    if (type === 'classes') {
+      ids = (Array.isArray(b.class_ids) ? b.class_ids : []).map(Number).filter(Boolean);
+      if (!ids.length) fail(400, 'حداقل یک کلاس انتخاب کنید');
+      for (const id of ids) ownClass(ctx.user.id, id);
+    } else if (type === 'grade') {
+      ids = (Array.isArray(b.grades) ? b.grades : []).map(Number).filter(Boolean);
+      const mine = new Set(teacherClasses(ctx.user.id).map((c) => Number(c.grade)));
+      if (!ids.length || ids.some((g) => !mine.has(g))) fail(400, 'پایهٔ انتخاب‌شده در محدودهٔ شما نیست');
+    }
+    const res = run('INSERT INTO announcements (center_id, title, body, emoji, target_type, target_value, author_id) VALUES (?,?,?,?,?,?,?)',
+      ctx.user.center_id, title, body, clampStr(b.emoji, 8) || '📢', type, ids.length ? JSON.stringify(ids) : null, ctx.user.id);
+    return { ok: true, id: Number(res.lastInsertRowid) };
   });
 
   // ---------- تکالیف ----------
@@ -901,7 +937,9 @@ export default function register(r) {
     let size = null;
     if (b.file) { const name = saveUpload(b.file, 50); url = `/uploads/${name}`; size = Math.round(Buffer.byteLength(b.file.data) * 0.75 / 1024); }
     if (!url || !/^(https?:\/\/|\/uploads\/)/.test(url)) fail(400, 'فایل یا لینک معتبر لازم است');
-    const res = run('INSERT INTO materials (center_id, grade, subject, title, kind, url, size_kb) VALUES (?,?,?,?,?,?,?)', ctx.user.center_id, Number(b.grade) || null, clampStr(b.subject, 40), title, kind, url, size);
+    const classId = b.class_id ? ownClass(ctx.user.id, b.class_id).id : null;
+    const grade = classId ? get('SELECT grade FROM classes WHERE id=?', classId).grade : (Number(b.grade) || null);
+    const res = run('INSERT INTO materials (center_id, grade, class_id, subject, title, kind, url, size_kb) VALUES (?,?,?,?,?,?,?,?)', ctx.user.center_id, grade, classId, clampStr(b.subject, 40), title, kind, url, size);
     return { ok: true, id: Number(res.lastInsertRowid) };
   });
   r.post('/api/teacher/materials/upload', { roles: ['teacher', 'manager', 'admin'], rawBody: true }, async (ctx) => {
@@ -933,8 +971,10 @@ export default function register(r) {
     if (!bytes) { try { fs.unlinkSync(outPath); } catch {} fail(400, 'فایل خالی است'); }
     const sizeKb = Math.max(1, Math.round(bytes / 1024));
     const url = `/uploads/${outName}`;
-    const res = run('INSERT INTO materials (center_id, grade, subject, title, kind, url, size_kb) VALUES (?,?,?,?,?,?,?)',
-      ctx.user.center_id, Number(ctx.query.grade) || null, clampStr(ctx.query.subject || '', 40), title, kind, url, sizeKb);
+    const upClassId = ctx.query.class_id ? ownClass(ctx.user.id, Number(ctx.query.class_id)).id : null;
+    const upGrade = upClassId ? get('SELECT grade FROM classes WHERE id=?', upClassId).grade : (Number(ctx.query.grade) || null);
+    const res = run('INSERT INTO materials (center_id, grade, class_id, subject, title, kind, url, size_kb) VALUES (?,?,?,?,?,?,?,?)',
+      ctx.user.center_id, upGrade, upClassId, clampStr(ctx.query.subject || '', 40), title, kind, url, sizeKb);
     return { ok: true, id: Number(res.lastInsertRowid), url, size_kb: sizeKb };
   });
   r.del('/api/teacher/materials/:id', T, (ctx) => {

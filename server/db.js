@@ -1298,6 +1298,26 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
       CREATE INDEX IF NOT EXISTS ix_online_sessions ON online_sessions(class_id, starts_at);
     `);
   },
+  // نسخه ۴۷: رمز جلسهٔ آنلاین و ثبت حضور در کلاس آنلاین
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(online_sessions)').all().map((c) => c.name);
+    if (!cols.includes('passcode')) database.exec('ALTER TABLE online_sessions ADD COLUMN passcode TEXT');
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS online_attendance (
+        id INTEGER PRIMARY KEY,
+        session_id INTEGER NOT NULL REFERENCES online_sessions(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        joined_at TEXT DEFAULT (datetime('now')),
+        left_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS ix_online_attendance ON online_attendance(session_id, user_id);
+    `);
+  },
+  // نسخه ۴۸: هدف‌گیری کلاسی برای فایل‌های آموزشی
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(materials)').all().map((c) => c.name);
+    if (!cols.includes('class_id')) database.exec('ALTER TABLE materials ADD COLUMN class_id INTEGER');
+  },
 ];
 
 export function migrate(database = db) {

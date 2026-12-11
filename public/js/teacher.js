@@ -597,6 +597,68 @@ async function teacherOnlineView(el) {
   on(el, 'click', '[data-del-online]', async (e, b) => { if (!(await confirmBox('این جلسه حذف شود؟', 'حذف'))) return; busy(b, async () => { await del(`/api/teacher/online-sessions/${b.dataset.delOnline}`); toast('حذف شد', 'ok'); const nd = await api('/api/teacher/online-sessions'); draw(nd.sessions || []); }); });
 }
 
+// ================= اطلاعیه‌های معلم =================
+async function teacherAnnouncements(el) {
+  const [list, classes] = await Promise.all([api('/api/teacher/announcements'), myClasses()]);
+  const grades = [...new Set(classes.map((c) => Number(c.grade)))].sort((a, b) => a - b);
+  const targetText = (a) => {
+    if (a.target_type === 'all') return 'همهٔ دانش‌آموزان';
+    let ids = [];
+    try { ids = JSON.parse(a.target_value || '[]'); } catch { ids = []; }
+    if (a.target_type === 'grade') return ids.map((g) => `پایه ${gradeName(g)}`).join('، ');
+    return ids.map((id) => { const c = classes.find((x) => Number(x.id) === Number(id)); return c ? `${gradeName(c.grade)} — ${c.name}` : ''; }).filter(Boolean).join('، ');
+  };
+  setHead('اطلاعیه‌ها', 'ارسال پیام گروهی به کلاس، پایه یا همهٔ دانش‌آموزان', `<button class="btn sm" id="newAnn">${icon('megaphone', { size: 16 })} اطلاعیهٔ جدید</button>`);
+  el.innerHTML = list.length ? `<div class="stack" style="gap:10px">${list.map((a) => `<div class="card"><div class="row between wrap" style="gap:8px">
+      <div class="grow"><b>${esc(a.emoji || '📢')} ${esc(a.title)}</b>
+        <div class="tiny muted">به: ${esc(targetText(a))} · ${jdate(a.created_at)}</div>
+        <p class="small" style="margin:6px 0 0;white-space:pre-wrap">${esc(a.body)}</p></div></div></div>`).join('')}</div>`
+    : `<div class="card">${empty('megaphone', 'هنوز اطلاعیه‌ای نفرستاده‌اید.')}</div>`;
+
+  $('#newAnn').onclick = () => {
+    if (!classes.length) return toast('کلاسی برای شما تعریف نشده است', 'err');
+    modal({
+      title: 'اطلاعیهٔ جدید', wide: true,
+      body: `<form class="stack" id="annForm">
+        <div class="field"><label>عنوان</label><input class="input" name="title" maxlength="150" required placeholder="مثلاً: تعطیلی کلاس فردا"></div>
+        <div class="field"><label>متن اطلاعیه</label><textarea class="input" name="body" rows="4" maxlength="3000" required></textarea></div>
+        <div class="field"><label>ارسال به</label><select class="input" id="annTarget">
+          <option value="class">کلاس‌های مشخص (کلاس‌به‌کلاس)</option>
+          <option value="grade">پایه‌ها</option>
+          <option value="all">همهٔ دانش‌آموزان</option>
+        </select></div>
+        <div class="field" id="annClassBox"><label>کلاس‌ها</label><div class="row wrap" style="gap:8px">${classes.map((c) => `<label class="chip"><input type="checkbox" name="class_ids" value="${c.id}" hidden> ${gradeName(c.grade)} — ${esc(c.name)}</label>`).join('')}</div></div>
+        <div class="field" id="annGradeBox" hidden><label>پایه‌ها</label><div class="row wrap" style="gap:8px">${grades.map((g) => `<label class="chip"><input type="checkbox" name="grades" value="${g}" hidden> پایه ${gradeName(g)}</label>`).join('')}</div></div>
+        <div class="field"><label>ایموجی</label><input class="input" name="emoji" value="📢" maxlength="8" style="width:90px"></div>
+      </form>`,
+      onOpen: (m) => {
+        const sync = () => {
+          const v = $('#annTarget', m).value;
+          $('#annClassBox', m).hidden = v !== 'class';
+          $('#annGradeBox', m).hidden = v !== 'grade';
+        };
+        $('#annTarget', m).onchange = sync; sync();
+        on(m, 'change', '.chip input', (_e, inp) => inp.parentElement.classList.toggle('on', inp.checked));
+      },
+      actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
+        label: 'ارسال اطلاعیه', primary: true, onClick: async (m) => {
+          const f = formData($('#annForm', m));
+          const type = $('#annTarget', m).value;
+          const body = { title: f.title, body: f.body, emoji: f.emoji, target_type: type };
+          if (type === 'class') body.class_ids = $('input[name=class_ids]:checked', m).map((i) => Number(i.value));
+          if (type === 'grade') body.grades = $('input[name=grades]:checked', m).map((i) => Number(i.value));
+          if (type === 'class' && !body.class_ids.length) { toast('حداقل یک کلاس انتخاب کنید', 'err'); return false; }
+          if (type === 'grade' && !body.grades.length) { toast('حداقل یک پایه انتخاب کنید', 'err'); return false; }
+          await post('/api/teacher/announcements', body);
+          toast('اطلاعیه ارسال شد', 'ok');
+          teacherAnnouncements(el);
+          return true;
+        },
+      }],
+    });
+  };
+}
+
 // ================= دانش‌آموزان =================
 async function students(el) {
   const [classes, overview] = await Promise.all([myClasses(), api('/api/teacher/overview').catch(() => ({}))]);
@@ -867,7 +929,7 @@ async function materials(el) {
   $('#addMat').onclick = () => modal({
     title: 'افزودن ویدیو یا جزوه',
     body: `<form class="stack" id="matForm"><div class="field"><label>عنوان</label><input class="input" name="title" required></div><div class="form-grid"><div class="field"><label>نوع</label><select class="input" name="kind"><option value="pdf">${icon('file-text', { size: 16 })} جزوه (PDF)</option><option value="video">${icon('video', { size: 16 })} ویدیو</option><option value="file">${icon('file-text', { size: 16 })} سایر</option></select></div>
-      <div class="field"><label>پایه</label><select class="input" name="grade"><option value="">همه</option>${[...new Set(classes.map((c) => c.grade))].map((g) => `<option value="${g}">${gradeName(g)}</option>`).join('')}</select></div><div class="field"><label>درس</label><input class="input" name="subject" list="matSubjList" value="${esc(subjects[0] || '')}"><datalist id="matSubjList">${subjects.map((s) => `<option value="${esc(s)}">`).join('')}</datalist></div></div>
+      <div class="field"><label>پایه</label><select class="input" name="grade"><option value="">همه</option>${[...new Set(classes.map((c) => c.grade))].map((g) => `<option value="${g}">${gradeName(g)}</option>`).join('')}</select></div><div class="field"><label>کلاس مشخص (اختیاری — ارسال کلاس‌به‌کلاس)</label><select class="input" name="class_id"><option value="">همهٔ کلاس‌ها</option>${classes.map((c) => `<option value="${c.id}">${gradeName(c.grade)} — ${esc(c.name)}</option>`).join('')}</select></div><div class="field"><label>درس</label><input class="input" name="subject" list="matSubjList" value="${esc(subjects[0] || '')}"><datalist id="matSubjList">${subjects.map((s) => `<option value="${esc(s)}">`).join('')}</datalist></div></div>
       <div class="field"><label>انتخاب فایل (حداکثر ۱ گیگابایت)</label><input class="input" type="file" name="file" accept=".pdf,video/*,image/*,audio/*,.zip,.rar,.7z,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt"></div>
       <div class="field"><label>یا لینک (برای فایل‌های آنلاین)</label><input class="input ltr" name="url" placeholder="https://"></div>
       <div id="matProgWrap" style="display:none;margin-top:6px"><div class="row between small" style="margin-bottom:4px"><span id="matProgTxt">در حال بارگذاری...</span><b id="matProgPct">۰٪</b></div><div class="progress"><i id="matProgBar" style="width:0%"></i></div></div></form>`,
@@ -905,6 +967,7 @@ async function materials(el) {
               title: d.title.trim(),
               kind: d.kind || 'file',
               grade: d.grade || '',
+              class_id: d.class_id || '',
               subject: d.subject || '',
               filename: file.name,
             });
@@ -974,6 +1037,7 @@ export const routes = [
   { path: '/textbook-quizzes/:id', view: quizView },
   { path: '/textbook-papers', view: papersView },
   { path: '/textbook-papers/:id', view: paperView },
+  { path: '/announcements', view: teacherAnnouncements },
   { path: '/online', view: teacherOnlineView },
   { path: '/classes/split', view: classSplitView },
   { path: '/classes', view: UI.classes },

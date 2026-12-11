@@ -103,6 +103,27 @@ export default function register(r) {
     if (!classroomEnabled()) return { enabled: true, classes: local };
     try { return { enabled: true, classes: [...local, ...(await listClasses(ctx.user.id))] }; } catch (e) { classroomFail(e); }
   });
+  // اتاق کلاس آنلاین معلم: ورود رمزدار + ثبت حضور
+  r.get('/api/student/online-sessions/:id', S, (ctx) => {
+    const info = studentInfo(ctx.user.id);
+    const row = get(`SELECT s.*, c.name class_name FROM online_sessions s JOIN classes c ON c.id=s.class_id
+      WHERE s.id=? AND s.class_id=? AND s.ended_at IS NULL`, Number(ctx.params.id), info.class_id || 0);
+    if (!row) fail(404, 'جلسه پیدا نشد یا پایان یافته است');
+    return { id: row.id, title: row.title, class_name: row.class_name, starts_at: row.starts_at, duration_min: row.duration_min, has_passcode: !!row.passcode };
+  });
+  r.post('/api/student/online-sessions/:id/join', S, (ctx) => {
+    const info = studentInfo(ctx.user.id);
+    const row = get(`SELECT s.* FROM online_sessions s WHERE s.id=? AND s.class_id=? AND s.ended_at IS NULL`, Number(ctx.params.id), info.class_id || 0);
+    if (!row) fail(404, 'جلسه پیدا نشد یا پایان یافته است');
+    if (row.passcode && String(ctx.body?.passcode || '').trim() !== String(row.passcode)) fail(403, 'رمز جلسه درست نیست');
+    const open = get('SELECT id FROM online_attendance WHERE session_id=? AND user_id=? AND left_at IS NULL', row.id, ctx.user.id);
+    if (!open) run('INSERT INTO online_attendance (session_id, user_id) VALUES (?,?)', row.id, ctx.user.id);
+    return { room_url: row.room_url, title: row.title };
+  });
+  r.post('/api/student/online-sessions/:id/leave', S, (ctx) => {
+    run("UPDATE online_attendance SET left_at=datetime('now') WHERE session_id=? AND user_id=? AND left_at IS NULL", Number(ctx.params.id), ctx.user.id);
+    return { ok: true };
+  });
   // «ورود به کلاس»: بلیت یک‌بارمصرف را هنگام کلیک می‌گیرد و نشانی ورود را برمی‌گرداند (مرورگر به آن می‌رود)
   r.post('/api/student/online-classes/:classId/join', S, async (ctx) => {
     const classId = String(ctx.params.classId);
@@ -457,7 +478,7 @@ export default function register(r) {
     const u = ctx.user, s = studentInfo(u.id);
     const ledger = all('SELECT amount, category, reason, created_at FROM points WHERE student_id=? ORDER BY id DESC', u.id);
     const schedule = all(`SELECT sc.weekday, sc.start, sc.end, sc.subject, sc.room, sc.kind, t.full_name teacher FROM schedule sc LEFT JOIN users t ON t.id=sc.teacher_id WHERE sc.class_id=? ORDER BY sc.weekday, sc.start`, s.class_id);
-    const materials = all('SELECT id, title, kind, subject, url, size_kb, created_at FROM materials WHERE center_id=? AND (grade IS NULL OR grade=?) ORDER BY id DESC', u.center_id, s.grade);
+    const materials = all('SELECT id, title, kind, subject, url, size_kb, created_at FROM materials WHERE center_id=? AND (grade IS NULL OR grade=?) AND (class_id IS NULL OR class_id=?) ORDER BY id DESC', u.center_id, s.grade, s.class_id || 0);
     const purchased = all('SELECT items, created_at, tracking_code FROM orders WHERE user_id=? ORDER BY id DESC', u.id).flatMap((o) => JSON.parse(o.items).map((i) => ({ ...i, tracking_code: o.tracking_code })));
     const sum = (f) => ledger.filter(f).reduce((a, x) => a + x.amount, 0);
     return {
