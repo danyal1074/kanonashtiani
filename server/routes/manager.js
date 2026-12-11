@@ -8,6 +8,7 @@ import { feeStatus, announcementAudience, saveExamResult, recalcInvoice, markFee
 export { recalcInvoice };
 import { importStudents } from '../importer.js';
 import { syncStudentsLater, removeStudentsLater, classroomEnabled, pendingRemovals, fullSync, ClassroomError } from '../classroom.js';
+import { mirrorEnabled, mirrorStatus, listMirroredClasses, syncClasses } from '../classroom-classes.js';
 import { sendSms, smsProvider } from '../sms.js';
 import { extractScheduleFromImage } from '../schedule-ocr.js';
 import { counselorScope, validateCounselorClasses, saveCounselorClasses, validateCounselorGrades } from '../counselor-access.js';
@@ -273,6 +274,8 @@ export default function register(r) {
     if (!GRADES.includes(grade) || !name) fail(400, 'پایه و نام کلاس را وارد کنید');
     if (get('SELECT 1 FROM classes WHERE center_id=? AND grade=? AND name=? AND id<>?', ctx.user.center_id, grade, name, c.id)) fail(400, 'کلاسی با این نام در این پایه وجود دارد');
     run('UPDATE classes SET name=?, grade=? WHERE id=?', name, grade, c.id);
+    // تغییر نام/پایهٔ کلاس باید بلافاصله در کلاس مجازی هم دیده شود (نام کلاس روی پروفایل دانش‌آموزان به‌روز می‌شود)
+    syncStudentsLater(all('SELECT user_id FROM students WHERE class_id=?', c.id).map((r) => r.user_id));
     return { ok: true };
   });
   r.del('/api/manager/classes/:id', M, (ctx) => {
@@ -712,6 +715,15 @@ export default function register(r) {
   });
   // وضعیت و همگام‌سازی دستی با «کلاس آنلاین»
   r.get('/api/manager/classroom/status', M, () => ({ enabled: classroomEnabled(), pending_removals: pendingRemovals() }));
+  // آینهٔ کلاس‌های «کلاس مجازی» — فقط خواندن از سامانهٔ کلاس و نمایش در پنل
+  r.get('/api/manager/classroom-classes', M, () => ({ ...mirrorStatus(), classes: mirrorEnabled() ? listMirroredClasses() : [] }));
+  r.post('/api/manager/classroom-classes/sync', M, async () => {
+    if (!mirrorEnabled()) fail(503, 'خواندن کلاس‌های کلاس مجازی روی این سرور تنظیم نشده است');
+    try { return { ok: true, ...(await syncClasses()) }; } catch (e) {
+      console.warn('[classroom-classes]', e.message);
+      fail(502, 'دریافت کلاس‌ها از کلاس مجازی ناموفق بود؛ چند دقیقه بعد دوباره تلاش کنید');
+    }
+  });
   r.post('/api/manager/classroom/sync', M, async () => {
     if (!classroomEnabled()) fail(503, 'اتصال به کلاس آنلاین هنوز تنظیم نشده است');
     try { return { ok: true, ...(await fullSync()) }; } catch (e) {

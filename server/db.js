@@ -1318,6 +1318,29 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
     const cols = database.prepare('PRAGMA table_info(materials)').all().map((c) => c.name);
     if (!cols.includes('class_id')) database.exec('ALTER TABLE materials ADD COLUMN class_id INTEGER');
   },
+  // نسخه ۴۹: آینهٔ کلاس‌های «کلاس مجازی» در پنل (فقط-خواندنی) + عضویت دانش‌آموزان
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS classroom_classes (
+        ext_id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        grade INTEGER,
+        subject TEXT,
+        mode TEXT,
+        teacher_name TEXT,
+        scheduled_at TEXT,
+        duration_min INTEGER,
+        archived INTEGER NOT NULL DEFAULT 0,
+        synced_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS classroom_class_members (
+        ext_id TEXT NOT NULL,
+        student_id INTEGER NOT NULL,
+        PRIMARY KEY (ext_id, student_id)
+      );
+      CREATE INDEX IF NOT EXISTS ix_ccm_student ON classroom_class_members(student_id);
+    `);
+  },
 ];
 
 export function migrate(database = db) {

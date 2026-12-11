@@ -9,6 +9,52 @@ import { managerTimetable, KINDS, kindOf } from './timetable.js';
 import { openScanner, printSheet, MAX_Q } from './omr.js';
 import { questionBankView, qbBookDetailView } from './qb-teacher.js';
 
+// ---------- کلاس‌های «کلاس مجازی»: آینهٔ فقط-خواندنی ----------
+function mirrorClassesHtml(list) {
+  if (!list.length) return `<div class="muted small">${empty('video', 'هنوز کلاسی از کلاس مجازی همگام نشده است')}</div>`;
+  return `<div class="table-wrap"><table class="table"><thead><tr><th>کلاس</th><th>پایه</th><th>معلم</th><th>دانش‌آموز</th><th>زمان</th></tr></thead><tbody>${
+    list.map((c) => `<tr><td><b>${esc(c.title)}</b></td><td>${c.grade ? fa(c.grade) : '—'}</td><td>${esc(c.teacher_name || '—')}</td><td>${fa(c.members || 0)} نفر</td><td class="small muted">${c.scheduled_at ? `${jdate(c.scheduled_at)} ${jtime(c.scheduled_at)}` : '—'}</td></tr>`).join('')
+  }</tbody></table></div>`;
+}
+
+export function openMirrorClasses() {
+  const cache = { list: [] };
+  modal({
+    title: 'کلاس‌های کلاس مجازی',
+    wide: true,
+    body: '<div id="mirrorBody" class="muted small">در حال دریافت…</div>',
+    actions: [{ label: 'بستن', value: true }],
+    onOpen: (m) => {
+      const draw = () => {
+        const box = $('#mirrorBody', m);
+        if (!box) return;
+        box.innerHTML = `<div class="stack"><div class="row between wrap" style="gap:8px"><span class="small muted">کلاس‌هایی که در «کلاس مجازی» با معلم و پایه تعریف شده‌اند. دانش‌آموزان عضو هر کلاس آن را در صفحه «کلاس آنلاین» خود می‌بینند.</span><button class="btn sm" id="mirrorSync">همگام‌سازی</button></div>${mirrorClassesHtml(cache.list)}</div>`;
+      };
+      const load = async () => {
+        try {
+          const d = await api('/api/manager/classroom-classes');
+          if (!d.enabled) { $('#mirrorBody', m).innerHTML = '<p class="small muted">خواندن کلاس‌های کلاس مجازی روی این سرور تنظیم نشده است.</p>'; return; }
+          cache.list = d.classes || [];
+          draw();
+        } catch (e) { $('#mirrorBody', m).textContent = e.message || 'خطا در دریافت'; }
+      };
+      on(m, 'click', '#mirrorSync', (ev, b) => busy(b, async () => {
+        try {
+          const r = await post('/api/manager/classroom-classes/sync');
+          toast(`${fa(r.total)} کلاس دریافت شد (جدید ${fa(r.added)}، به‌روز ${fa(r.updated)}، عضو ${fa(r.members)})`, 'ok', 6000);
+          await load();
+        } catch (e) { toast(e.message, 'err'); }
+      }));
+      load();
+    },
+  });
+}
+// یک شنوندهٔ واحد برای دکمه‌های بازکنندهٔ این پنجره در همهٔ صفحه‌ها
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-mirror-classes]');
+  if (b) { e.preventDefault(); openMirrorClasses(); }
+});
+
 export const nav = (me) => [
   { path: '/home', icon: 'chart', label: 'داشبورد' },
   { path: '/students', icon: 'users', label: 'مدیریت دانش‌آموزان' },
@@ -174,7 +220,7 @@ async function students(el) {
   const PAGE = 30;
   let rows = [], total = 0, allResults = false, curPeriod = '', prevPeriod = '';
   const sel = new Set();
-  setHead('دانش‌آموزان', 'جست‌وجو، فیلتر و مدیریت ثبت‌نام‌ها', `<button class="btn sm" id="addSt">${icon('user-plus', { size: 16 })} ثبت دانش‌آموز</button> <button class="btn ghost sm" id="importSt">${icon('upload', { size: 16 })} ثبت‌نام گروهی</button> <details class="ad-dd"><summary class="btn ghost sm" aria-label="امکانات بیشتر">${icon('more', { size: 17 })}</summary><div class="ad-dd-menu"><button type="button" id="exportStCsv">${icon('download', { size: 16 })} خروجی اکسل (CSV)</button><button type="button" id="printStList">${icon('printer', { size: 16 })} چاپ فهرست دانش‌آموزان</button><button type="button" id="printCreds">${icon('printer', { size: 16 })} چاپ کارت‌های ورود</button><button type="button" id="classesSt">${icon('layers', { size: 16 })} مدیریت کلاس‌ها</button><button type="button" id="syncClassroom">${icon('refresh', { size: 16 })} همگام‌سازی کلاس آنلاین</button><button type="button" id="delAllSt" class="danger">${icon('trash', { size: 16 })} حذف همهٔ دانش‌آموزان…</button></div></details>`);
+  setHead('دانش‌آموزان', 'جست‌وجو، فیلتر و مدیریت ثبت‌نام‌ها', `<button class="btn sm" id="addSt">${icon('user-plus', { size: 16 })} ثبت دانش‌آموز</button> <button class="btn ghost sm" id="importSt">${icon('upload', { size: 16 })} ثبت‌نام گروهی</button> <details class="ad-dd"><summary class="btn ghost sm" aria-label="امکانات بیشتر">${icon('more', { size: 17 })}</summary><div class="ad-dd-menu"><button type="button" id="exportStCsv">${icon('download', { size: 16 })} خروجی اکسل (CSV)</button><button type="button" id="printStList">${icon('printer', { size: 16 })} چاپ فهرست دانش‌آموزان</button><button type="button" id="printCreds">${icon('printer', { size: 16 })} چاپ کارت‌های ورود</button><button type="button" id="classesSt">${icon('layers', { size: 16 })} مدیریت کلاس‌ها</button><button type="button" id="syncClassroom">${icon('refresh', { size: 16 })} همگام‌سازی کلاس آنلاین</button><button type="button" id="mirrorClasses" data-mirror-classes>${icon('video', { size: 16 })} کلاس‌های کلاس مجازی</button><button type="button" id="delAllSt" class="danger">${icon('trash', { size: 16 })} حذف همهٔ دانش‌آموزان…</button></div></details>`);
   el.innerHTML = `<div class="ad-toolbar" role="search">
       <label class="ad-searchbox"><span class="si">${icon('search', { size: 17 })}</span><input class="input" id="q" type="search" placeholder="جست‌وجوی نام یا کد ملی…" value="${esc(q.q)}" aria-label="جست‌وجوی دانش‌آموز" autocomplete="off"></label>
       <select class="input ad-f" id="fg" aria-label="پایه"><option value="">همهٔ پایه‌ها</option>${md.grades.map((g) => `<option value="${g}">پایه ${gradeName(g)}</option>`).join('')}</select>
@@ -1395,7 +1441,7 @@ async function studentsClassic(el) {
   const q = { q: '', grade: '', class_id: '', school: '', gender: '', offset: 0 };
   let rows = [], total = 0;
   const sel = new Set();
-  setHead('مدیریت دانش‌آموزان', 'ثبت‌نام، ویرایش، جستجو و فیلتر', `<button class="btn ghost sm" id="printCreds">${icon('receipt', { size: 16 })} چاپ کارت‌های ورود</button> <button class="btn ghost sm" id="importSt">ثبت‌نام گروهی (اکسل / CSV)</button> <button class="btn ghost sm" id="classesSt">کلاس‌ها</button> <button class="btn ghost sm" id="syncClassroom">همگام‌سازی کلاس آنلاین</button> <button class="btn ghost sm" id="delAllSt" style="color:var(--red)">حذف همه</button> <button class="btn sm" id="addSt"> ثبت‌نام دانش‌آموز</button>`);
+  setHead('مدیریت دانش‌آموزان', 'ثبت‌نام، ویرایش، جستجو و فیلتر', `<button class="btn ghost sm" id="printCreds">${icon('receipt', { size: 16 })} چاپ کارت‌های ورود</button> <button class="btn ghost sm" id="importSt">ثبت‌نام گروهی (اکسل / CSV)</button> <button class="btn ghost sm" id="classesSt">کلاس‌ها</button> <button class="btn ghost sm" id="syncClassroom">همگام‌سازی کلاس آنلاین</button> <button class="btn ghost sm" id="mirrorClasses" data-mirror-classes>کلاس‌های کلاس مجازی</button> <button class="btn ghost sm" id="delAllSt" style="color:var(--red)">حذف همه</button> <button class="btn sm" id="addSt"> ثبت‌نام دانش‌آموز</button>`);
   el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="row wrap"><input class="input grow" id="q" placeholder=" جستجوی زنده نام یا کد ملی…" style="min-width:220px">
     <select class="input" id="fg" style="width:auto"><option value="">همه پایه‌ها</option>${md.grades.map((g) => `<option value="${g}">${gradeName(g)}</option>`).join('')}</select>
     <select class="input" id="fc" style="width:auto"><option value="">همه کلاس‌ها</option></select>
