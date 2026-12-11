@@ -1,5 +1,5 @@
 // ظاهر جدید پنل معلم: پوسته، خانه، کلاس‌های من، حضور و غیاب، گزارش‌ها و موارد بیشتر (داده‌ها همان APIهای موجودند)
-import { api, post, esc, fa, $, $$, on, busy, modal, setHead, avatar, empty, jdate, timeAgo, subjIcon, gradeName, dateField, readDate, addDays, state, icon, logoHtml, jparts, JMONTHS } from './core.js';
+import { api, post, esc, fa, $, $$, on, busy, modal, toast, setHead, avatar, empty, jdate, timeAgo, subjIcon, gradeName, dateField, readDate, addDays, state, icon, logoHtml, jparts, JMONTHS } from './core.js';
 
 // آیکون‌های خطی منو و نوار پایین
 const LINE = {
@@ -203,10 +203,44 @@ export async function attendance(el, params) {
   setHead('حضور و غیاب', 'با هر لمس وضعیت عوض می‌شود: حاضر ← غایب ← غایب با اطلاع', `<button type="button" class="tp-round tp-head-act tp-cal-btn" id="pickDate" aria-label="انتخاب تاریخ">${li('calendar', 24)}</button>`);
   if (!list.length) { el.innerHTML = `<div class="tp-card">${empty('calendar', 'کلاسی به شما اختصاص داده نشده است')}</div>`; return; }
   const count = (st) => rows.filter((r) => r.status === st).length;
+  const openPoints = (r) => {
+    let sign = 1;
+    modal({
+      title: `ثبت امتیاز برای ${r.full_name}`,
+      body: `<div class="stack" style="gap:10px">
+        <div class="seg" id="ptSign"><button type="button" data-sign="1" class="on">امتیاز مثبت (+)</button><button type="button" data-sign="-1">امتیاز منفی (−)</button></div>
+        <div class="field"><label>مقدار امتیاز</label>
+          <div class="row wrap" style="gap:6px">
+            ${[1, 2, 3, 5, 10, 20].map((n) => `<button type="button" class="btn sm ghost" data-n="${n}">${fa(n)}</button>`).join('')}
+            <input class="input ltr" id="ptAmount" type="number" min="1" max="100" value="5" style="width:100px">
+          </div>
+        </div>
+        <div class="field"><label>علت (اختیاری)</label><input class="input" id="ptReason" maxlength="120" placeholder="مثلاً: مشارکت فعال در کلاس / بی‌نظمی"></div>
+        <div class="tiny muted">امتیاز فعلی: <b>${fa(r.points || 0)}</b> — این ثبت در پروندهٔ دانش‌آموز ذخیره می‌شود.</div>
+      </div>`,
+      onOpen: (m) => {
+        on(m, 'click', '[data-sign]', (_e, b) => { sign = Number(b.dataset.sign); $$('[data-sign]', m).forEach((x) => x.classList.toggle('on', x === b)); });
+        on(m, 'click', '[data-n]', (_e, b) => { $('#ptAmount', m).value = b.dataset.n; });
+      },
+      actions: [
+        { label: 'انصراف', cls: 'ghost', value: false },
+        {
+          label: 'ثبت امتیاز', primary: true, onClick: async (m) => {
+            const n = Math.abs(Number($('#ptAmount', m).value));
+            if (!Number.isFinite(n) || n < 1) { toast('مقدار امتیاز را وارد کنید', 'err'); return false; }
+            const res = await post(`/api/teacher/students/${r.id}/points`, { amount: sign * n, reason: $('#ptReason', m).value });
+            toast(`امتیاز ${sign > 0 ? 'مثبت' : 'منفی'} ثبت شد (${sign > 0 ? '+' : '−'}${fa(n)}) · امتیاز کل: ${fa(res.total)}`, 'ok');
+            load();
+            return true;
+          },
+        },
+      ],
+    });
+  };
   const drawStats = () => { $('#attStats', el).innerHTML = [['excused', 'clock', 'violet'], ['absent', 'x', 'orange'], ['present', 'tick', 'green']].map(([k, ic, c]) => `<div class="tp-att-stat ${c}"><div><span class="tp-mark ${k}">${li(ic, 16)}</span>${LBL[k]}</div><b>${fa(count(k))} نفر</b></div>`).join(''); };
   const drawRows = () => {
     const shown = rows.filter((r) => r.full_name.includes(term));
-    $('#attList', el).innerHTML = shown.map((r) => `<button type="button" class="tp-att-row" data-sid="${r.id}" aria-label="${esc(r.full_name)}: ${LBL[r.status]}">${avatar(r.avatar, 'sm')}<b class="grow">${esc(r.full_name)}</b><span class="tp-mark ${r.status}">${li(MARK[r.status], 18)}</span></button>`).join('') || '<p class="tp-none">دانش‌آموزی پیدا نشد</p>';
+    $('#attList', el).innerHTML = shown.map((r) => `<div class="tp-att-row" data-sid="${r.id}" role="button" tabindex="0" aria-label="${esc(r.full_name)}: ${LBL[r.status]}">${avatar(r.avatar, 'sm')}<b class="grow">${esc(r.full_name)}<span class="tp-pts" title="امتیاز فعلی">${fa(r.points || 0)}</span></b><span class="tp-mark ${r.status}">${li(MARK[r.status], 18)}</span><button type="button" class="tp-pts-btn" data-pts="${r.id}" aria-label="ثبت امتیاز برای ${esc(r.full_name)}">${li('star', 16)} امتیاز</button></div>`).join('') || '<p class="tp-none">دانش‌آموزی پیدا نشد</p>';
   };
   const draw = () => {
     $('#attDay', el).textContent = jdate(date, { weekday: true });
@@ -234,7 +268,8 @@ export async function attendance(el, params) {
   $('#nextDay', el).onclick = () => { if (date < state.me.today) { date = addDays(date, 1); load(); } };
   $('#attQ', el).oninput = (e) => { term = e.target.value.trim(); drawRows(); };
   $('#pickDate').onclick = () => modal({ title: 'انتخاب تاریخ', body: dateField('attDate', date, { minYear: 1404, maxYear: 1406 }), actions: [{ label: 'انصراف', cls: 'ghost', value: false }, { label: 'نمایش', onClick: async (m) => { const d = readDate(m, 'attDate'); if (!d) throw new Error('تاریخ را کامل کنید'); if (d > state.me.today) throw new Error('ثبت حضور برای روزهای آینده ممکن نیست'); date = d; await load(); } }] });
-  on(el, 'click', '.tp-att-row', (e, b) => { const r = rows.find((x) => x.id === Number(b.dataset.sid)); r.status = NEXT[r.status]; drawStats(); drawRows(); });
+  on(el, 'click', '.tp-att-row', (e, b) => { if (e.target.closest('[data-pts]')) return; const r = rows.find((x) => x.id === Number(b.dataset.sid)); if (!r) return; r.status = NEXT[r.status]; drawStats(); drawRows(); });
+  on(el, 'click', '[data-pts]', (e, b) => { e.stopPropagation(); const r = rows.find((x) => x.id === Number(b.dataset.pts)); if (r) openPoints(r); });
   $('#allPresent', el).onclick = () => { rows.forEach((r) => { r.status = 'present'; }); drawStats(); drawRows(); };
   $('#saveAtt', el).onclick = (e) => busy(e.currentTarget, async () => {
     const r = await post('/api/teacher/attendance', { class_id: classId, date, records: rows.map((x) => ({ student_id: x.id, status: x.status })) });

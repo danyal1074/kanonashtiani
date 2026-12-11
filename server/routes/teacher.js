@@ -314,7 +314,7 @@ export default function register(r) {
   r.get('/api/teacher/attendance', T, (ctx) => {
     const c = ownClass(ctx.user.id, ctx.query.class_id);
     const date = /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.date || '') ? ctx.query.date : ymd();
-    const rows = all(`SELECT u.id, u.full_name, s.avatar, a.status, a.sms_sent FROM students s JOIN users u ON u.id=s.user_id
+    const rows = all(`SELECT u.id, u.full_name, s.avatar, a.status, a.sms_sent, (SELECT MAX(0, COALESCE(SUM(amount),0)) FROM points p WHERE p.student_id=u.id) points FROM students s JOIN users u ON u.id=s.user_id
       LEFT JOIN attendance a ON a.student_id=u.id AND a.class_id=? AND a.date=? WHERE s.class_id=? AND u.active=1 ORDER BY u.full_name`, c.id, date, c.id);
     return { class: c, date, students: rows, saved: rows.some((x) => x.status) };
   });
@@ -341,6 +341,26 @@ export default function register(r) {
     });
     const smsPending = get(`SELECT COUNT(*) n FROM attendance WHERE class_id=? AND date=? AND status='absent' AND sms_sent=0`, c.id, date).n;
     return { ok: true, present, absent, excused, sms: smsPending };
+  });
+
+  // ثبت امتیاز مثبت یا منفی توسط معلم (از صفحهٔ حضور و غیاب)
+  r.post('/api/teacher/students/:id/points', T, (ctx) => {
+    const st = ownStudent(ctx.user.id, Number(ctx.params.id));
+    const raw = Number(ctx.body?.amount);
+    if (!Number.isFinite(raw) || raw === 0) fail(400, 'مقدار امتیاز را وارد کنید (مثبت یا منفی)');
+    const amount = Math.trunc(raw);
+    if (Math.abs(amount) > 100) fail(400, 'حداکثر ۱۰۰ امتیاز در هر ثبت مجاز است');
+    const reason = clampStr(ctx.body?.reason, 120) || (amount > 0 ? 'امتیاز مثبت معلم' : 'امتیاز منفی معلم');
+    const category = amount > 0 ? 'امتیاز مثبت معلم' : 'امتیاز منفی معلم';
+    addPoints(st.id, amount, category, `${reason} — ${ctx.user.full_name}`, null);
+    return { ok: true, student: st.full_name, amount, total: totalPoints(st.id) };
+  });
+
+  // آخرین امتیازهای ثبت‌شده برای یک دانش‌آموز
+  r.get('/api/teacher/students/:id/points', T, (ctx) => {
+    const st = ownStudent(ctx.user.id, Number(ctx.params.id));
+    const rows = all('SELECT amount, category, reason, created_at FROM points WHERE student_id=? ORDER BY id DESC LIMIT 30', st.id);
+    return { student: st.full_name, total: totalPoints(st.id), rows };
   });
 
   // ---------- تکالیف ----------
