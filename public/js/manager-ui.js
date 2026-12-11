@@ -84,7 +84,7 @@ export function prepareManager(me) {
       if (e.target.id !== 'adSearch') return;
       e.preventDefault();
       const q = e.target.elements.q.value.trim();
-      location.hash = '#/students' + (q ? '?q=' + encodeURIComponent(q) : '');
+      location.hash = '#/search' + (q ? '?q=' + encodeURIComponent(q) : '');
     });
   }
   // نقطهٔ اعلان: رسیدهای در انتظار بررسی (درخواست سبک، بی‌صدا)

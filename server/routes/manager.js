@@ -78,6 +78,38 @@ export default function register(r) {
   const jm = (dateStr) => { const [y, m] = jMonthOf(dateStr.slice(0, 10)); return y * 12 + (m - 1); };
   const jmLabel = (k) => JMONTHS[k % 12];
   const analyticsCache = new Map();
+  // هشدارهای عملیاتی داشبورد
+  r.get('/api/manager/alerts', M, (ctx) => {
+    const cid = ctx.user.center_id;
+    const pendingReceipts = get(`SELECT COUNT(*) n FROM payments p JOIN users u ON u.id=p.student_id WHERE u.center_id=? AND p.status='pending'`, cid).n;
+    const ungradedExams = get(`SELECT COUNT(*) n FROM exam_text_answers t JOIN exams e ON e.id=t.exam_id WHERE e.center_id=? AND t.graded_at IS NULL`, cid).n;
+    const classesNoAtt = get(`SELECT COUNT(*) n FROM (SELECT c.id FROM classes c JOIN schedule sc ON sc.class_id=c.id
+      WHERE c.center_id=? AND NOT EXISTS (SELECT 1 FROM attendance a WHERE a.class_id=c.id AND a.date >= date('now','-7 day')) GROUP BY c.id)`, cid).n;
+    const debt60 = get(`SELECT COUNT(*) n FROM users u JOIN students s ON s.user_id=u.id WHERE u.center_id=? AND u.active=1
+      AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.student_id=u.id AND p.status='approved' AND p.created_at >= date('now','-60 day'))`, cid).n;
+    return [
+      { key: 'receipts', label: 'رسید در انتظار تأیید', count: pendingReceipts, href: '#/fees', icon: 'receipt' },
+      { key: 'ungraded', label: 'آزمون تشریحی تصحیح‌نشده', count: ungradedExams, href: '#/exams', icon: 'file-text' },
+      { key: 'attendance', label: 'کلاس بدون ثبت حضور در ۷ روز', count: classesNoAtt, href: '#/timetable', icon: 'user-check' },
+      { key: 'debt', label: 'بدون پرداخت در ۶۰ روز گذشته', count: debt60, href: '#/fees', icon: 'card' },
+    ].filter((x) => x.count > 0);
+  });
+
+  // جست‌وجوی سراسری مدیر
+  r.get('/api/manager/search', M, (ctx) => {
+    const q = clampStr(ctx.query.q, 60);
+    const cid = ctx.user.center_id;
+    if (!q || q.length < 2) return { q, students: [], staff: [], classes: [] };
+    const like = `%${q}%`;
+    return {
+      q,
+      students: all(`SELECT u.id, u.full_name, s.grade, c.name class_name FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id
+        WHERE u.center_id=? AND u.active=1 AND (u.full_name LIKE ? OR u.national_code LIKE ? OR u.mobile LIKE ?) ORDER BY u.full_name LIMIT 12`, cid, like, like, like),
+      staff: all(`SELECT u.id, u.full_name, u.role, u.username, u.mobile FROM users u WHERE u.center_id=? AND u.role IN ('teacher','counselor','manager') AND u.active=1 AND (u.full_name LIKE ? OR u.username LIKE ? OR u.mobile LIKE ?) ORDER BY u.full_name LIMIT 10`, cid, like, like, like),
+      classes: all(`SELECT c.id, c.name, c.grade FROM classes c WHERE c.center_id=? AND c.name LIKE ? ORDER BY c.grade, c.name LIMIT 10`, cid, like),
+    };
+  });
+
   r.get('/api/manager/analytics', M, (ctx) => {
     const cid = ctx.user.center_id, grade = GRADES.includes(Number(ctx.query.grade)) ? Number(ctx.query.grade) : null;
     const days = [7, 14, 30].includes(Number(ctx.query.days)) ? Number(ctx.query.days) : 14;
@@ -582,6 +614,16 @@ export default function register(r) {
     return { ok: true, archived: true };
   });
 
+  r.get('/api/manager/archive/staff', M, (ctx) => all(`SELECT u.id, u.full_name, u.username, u.mobile, u.role, u.archived_at, a.full_name archived_by_name
+    FROM users u LEFT JOIN users a ON a.id=u.archived_by
+    WHERE u.center_id=? AND u.role IN ('teacher','counselor') AND u.archived_at IS NOT NULL ORDER BY u.archived_at DESC`, ctx.user.center_id));
+  r.post('/api/manager/staff/:id/restore', M, (ctx) => {
+    const t = get("SELECT id, full_name FROM users WHERE id=? AND center_id=? AND role IN ('teacher','counselor')", Number(ctx.params.id), ctx.user.center_id);
+    if (!t) fail(404, 'حساب پیدا نشد');
+    run('UPDATE users SET active=1, archived_at=NULL, archived_by=NULL WHERE id=?', t.id);
+    return { ok: true, name: t.full_name };
+  });
+
   // بایگانی: دانش‌آموزان حذف‌شده
   r.get('/api/manager/archive/students', M, (ctx) => all(`SELECT u.id, u.full_name, u.archived_at, s.grade, s.school, s.avatar, u2.full_name archived_by_name
     FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN users u2 ON u2.id=u.archived_by
@@ -729,7 +771,7 @@ export default function register(r) {
       else if (what === 'schedule') n = run('DELETE FROM schedule WHERE class_id IN (SELECT id FROM classes WHERE center_id=?)', cid).changes;
       else if (what === 'transactions') n = run(`DELETE FROM transactions WHERE center_id=? AND (ref IS NULL OR (ref NOT LIKE 'pay:%' AND ref NOT LIKE 'reversal:%'))`, cid).changes;
       else if (what === 'classes') n = run(`DELETE FROM classes WHERE center_id=? AND NOT EXISTS (SELECT 1 FROM students s WHERE s.class_id=classes.id) AND NOT EXISTS (SELECT 1 FROM schedule sc WHERE sc.class_id=classes.id)`, cid).changes;
-      else if (what === 'teachers' || what === 'counselors') n = run('DELETE FROM users WHERE center_id=? AND role=?', cid, what === 'teachers' ? 'teacher' : 'counselor').changes;
+      else if (what === 'teachers' || what === 'counselors') n = run("UPDATE users SET active=0, archived_at=datetime('now'), archived_by=? WHERE center_id=? AND role=? AND archived_at IS NULL", ctx.user.id, cid, what === 'teachers' ? 'teacher' : 'counselor').changes;
       else fail(400, 'بخش نامعتبر است');
     });
     return { ok: true, deleted: n };
@@ -789,9 +831,9 @@ export default function register(r) {
     tx(() => {
       run('UPDATE schedule SET teacher_id=NULL WHERE teacher_id=?', t.id);
       run('DELETE FROM teacher_classes WHERE teacher_id=?', t.id);
-      run('DELETE FROM users WHERE id=?', t.id);
+      run("UPDATE users SET active=0, archived_at=datetime('now'), archived_by=? WHERE id=?", ctx.user.id, t.id);
     });
-    return { ok: true };
+    return { ok: true, archived: true };
   });
   r.get('/api/manager/schedule/colors', M, (ctx) => JSON.parse(get('SELECT config FROM schedule_colors WHERE center_id=?', ctx.user.center_id)?.config || '{}'));
   r.put('/api/manager/schedule/colors', M, (ctx) => {
@@ -1066,6 +1108,32 @@ export default function register(r) {
   });
 
   // ---------- اطلاعیه‌رسانی ----------
+  // ارسال پیامک اطلاعیه به مخاطبان (با تأیید صریح و برآورد تعداد)
+  r.post('/api/manager/announcements/:id/sms', M, async (ctx) => {
+    const a = get('SELECT * FROM announcements WHERE id=? AND center_id=?', Number(ctx.params.id), ctx.user.center_id);
+    if (!a) fail(404, 'اطلاعیه یافت نشد');
+    const audience = announcementAudience(a).filter((x) => x.role === 'student').map((x) => x.id);
+    if (!audience.length) fail(400, 'این اطلاعیه مخاطب دانش‌آموزی ندارد');
+    const phones = all(`SELECT u.mobile, s.parent_phone FROM students s JOIN users u ON u.id=s.user_id
+      WHERE u.id IN (${audience.map(() => '?').join(',')})`, ...audience)
+      .map((r) => String(r.mobile || r.parent_phone || '').trim()).filter(Boolean);
+    const list = [...new Set(phones)];
+    const provider = smsProvider();
+    if (ctx.body?.confirm_send !== true) {
+      return { needs_confirm: true, audience: list.length, skipped: audience.length - list.length, simulated: provider === 'simulated', provider };
+    }
+    const center = get('SELECT name FROM centers WHERE id=?', ctx.user.center_id);
+    const text = `${center?.name || 'کانون'}: ${a.title}\n${String(a.body || '').slice(0, 220)}`;
+    const result = { ok: true, sent: 0, failed: 0, total: list.length, simulated: provider === 'simulated', errors: [] };
+    for (let i = 0; i < list.length; i += 5) {
+      await Promise.all(list.slice(i, i + 5).map(async (phone) => {
+        const r = await sendSms(phone, text, { center_id: ctx.user.center_id, message_type: 'announcement' });
+        if (r.ok) result.sent++; else { result.failed++; if (result.errors.length < 3) result.errors.push(r.error); }
+      }));
+    }
+    return result;
+  });
+
   r.get('/api/manager/announcements', M, (ctx) => all('SELECT * FROM announcements WHERE center_id=? ORDER BY id DESC', ctx.user.center_id).map((a) => {
     const aud = announcementAudience(a);
     return { ...a, target_value: JSON.parse(a.target_value || '[]'), audience: aud.length, seen: aud.filter((x) => x.seen_at).length };

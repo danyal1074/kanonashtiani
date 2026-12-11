@@ -1322,6 +1322,12 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
 
 export function migrate(database = db) {
   let version = Number(database.prepare('PRAGMA user_version').get()?.user_version || 0);
+  // اگر شمارهٔ نسخه از تعداد مهاجرت‌ها جلو زده باشد (بازآرایی گذشته)، آن را هم‌تراز می‌کنیم تا مهاجرت‌های بعدی اجرا شوند
+  if (version > migrations.length) {
+    console.warn(`[migrations] user_version=${version} > ${migrations.length}; هم‌ترازی به ${migrations.length}`);
+    database.exec(`PRAGMA user_version = ${migrations.length}`);
+    version = migrations.length;
+  }
   for (let i = version; i < migrations.length; i++) {
     const nextVersion = i + 1;
     const foreignKeys = Number(database.prepare('PRAGMA foreign_keys').get().foreign_keys);

@@ -12,8 +12,8 @@ import { questionBankView, qbBookDetailView } from './qb-teacher.js';
 export const nav = (me) => [
   { path: '/home', icon: 'chart', label: 'داشبورد' },
   { path: '/students', icon: 'users', label: 'مدیریت دانش‌آموزان' },
+  { path: '/exams', icon: 'file-check', label: 'آزمون‌های کانون' },
   { path: '/archive', icon: 'inbox', label: 'بایگانی دانش‌آموزان' },
-  { path: '/class-split', icon: 'users', label: 'تقسیم دانش‌آموزان' },
   { path: '/database', icon: 'database', label: 'بانک اطلاعاتی کانون' },
   { path: '/staff', icon: 'board', label: 'معلمان، کلاس‌ها و برنامه' },
   { path: '/counselors', icon: 'users', label: 'مدیریت مشاوران' },
@@ -558,7 +558,7 @@ async function students(el) {
 // ================= معلمان، کلاس‌ها، برنامه =================
 async function staff(el) {
   const md = await meta(true);
-  setHead('معلمان، کلاس‌ها و برنامه هفتگی', `${fa(md.teachers.length)} معلم • ${fa(md.classes.length)} کلاس`, '<button class="btn sm" id="addT"> معلم جدید</button> <button class="btn soft sm" id="addC"> کلاس جدید</button> <details class="ad-dd"><summary class="btn ghost sm" aria-label="امکانات بیشتر">' + icon('more', { size: 17 }) + '</summary><div class="ad-dd-menu"><button type="button" id="delAllT" class="danger">' + icon('trash', { size: 16 }) + ' حذف همهٔ معلمان…</button><button type="button" id="delAllS" class="danger">' + icon('trash', { size: 16 }) + ' حذف همهٔ جلسات برنامه…</button><button type="button" id="delAllC" class="danger">' + icon('trash', { size: 16 }) + ' حذف کلاس‌های خالی…</button></div></details>');
+  setHead('معلمان، کلاس‌ها و برنامه هفتگی', `${fa(md.teachers.length)} معلم • ${fa(md.classes.length)} کلاس`, '<a class="btn soft sm" href="#/class-split">تقسیم دانش‌آموزان</a> <button class="btn sm" id="addT"> معلم جدید</button> <button class="btn soft sm" id="addC"> کلاس جدید</button> <details class="ad-dd"><summary class="btn ghost sm" aria-label="امکانات بیشتر">' + icon('more', { size: 17 }) + '</summary><div class="ad-dd-menu"><button type="button" id="delAllT" class="danger">' + icon('trash', { size: 16 }) + ' حذف همهٔ معلمان…</button><button type="button" id="delAllS" class="danger">' + icon('trash', { size: 16 }) + ' حذف همهٔ جلسات برنامه…</button><button type="button" id="delAllC" class="danger">' + icon('trash', { size: 16 }) + ' حذف کلاس‌های خالی…</button></div></details>');
   $('#delAllT').onclick = () => deleteAll('teachers', 'معلمان', () => staff(el), 'برنامهٔ کلاسی آن‌ها هم از معلم جدا می‌شود.');
   $('#delAllS').onclick = () => deleteAll('schedule', 'جلسات برنامهٔ هفتگی', () => staff(el));
   $('#delAllC').onclick = () => deleteAll('classes', 'کلاس‌های خالی', () => staff(el), '(فقط کلاس‌هایی که دانش‌آموز و جلسه ندارند)');
@@ -864,7 +864,7 @@ async function openFeeHistoryModal(id) {
 }
 
 async function fees(el) {
-  setHead('حق عضویت و رسیدها', 'بررسی رسیدها، تعیین مبلغ و پیگیری وصول', `<a class="btn sm soft" href="#/students">${icon('users', { size: 15 })} مدیریت پرداخت دانش‌آموزان</a>`);
+  setHead('حق عضویت و رسیدها', 'بررسی رسیدها، تعیین مبلغ و پیگیری وصول', `<button class="btn ghost sm" data-exp-receipts type="button">خروجی CSV رسیدها</button> <a class="btn sm soft" href="#/students">${icon('users', { size: 15 })} مدیریت پرداخت دانش‌آموزان</a>`);
   let tab = 'pending', rpage = 0;
   const RP = 20;
   const [d, an, board0] = await Promise.all([api('/api/manager/fees'), api('/api/manager/analytics').catch(() => null), api('/api/manager/fees/board')]);
@@ -1034,7 +1034,7 @@ async function announcements(el) {
   const target = (a) => (a.target_type === 'all' ? ' کل کانون' : a.target_type === 'grade' ? `${icon('graduation', { size: 16 })} پایه ${a.target_value.map(gradeName).join('، ')}` : `${icon('logout', { size: 16 })} کلاس ${a.target_value.map((id) => { const c = md.classes.find((x) => x.id === id); return c ? `${gradeName(c.grade)} ${esc(c.name)}` : ''; }).join('، ')}`);
   el.innerHTML = `<div class="stack">${list.map((a) => `<div class="card"><div class="row" style="align-items:flex-start"><span class="ib lg">${icon('megaphone', { size: 22 })}</span><div class="grow"><b>${esc(a.title)}</b><div class="tiny muted">${jdate(a.created_at)} • ${target(a)}</div><p class="small" style="margin:6px 0 0">${esc(a.body)}</p></div></div>
     <div class="row" style="margin-top:12px"><div class="grow"><div class="row between small"><span>${icon('eye', { size: 16 })} دیده‌شده: <b>${fa(a.seen)}</b> از ${fa(a.audience)} نفر</span><b>${pct(a.audience ? (a.seen / a.audience) * 100 : 0)}</b></div>${progress(a.audience ? (a.seen / a.audience) * 100 : 0, 'green')}</div>
-    <button class="btn soft sm" data-rep="${a.id}">گزارش دیده‌شدن</button><button class="icon-btn" data-del="${a.id}" aria-label="حذف">${icon('trash', { size: 16 })}</button></div></div>`).join('') || `<div class="card">${empty('inbox', 'اطلاعیه‌ای ارسال نشده')}</div>`}</div>`;
+    <button class="btn soft sm" data-rep="${a.id}">گزارش دیده‌شدن</button><button class="btn soft sm" data-sms="${a.id}">${icon('message', { size: 14 })} پیامک</button><button class="icon-btn" data-del="${a.id}" aria-label="حذف">${icon('trash', { size: 16 })}</button></div></div>`).join('') || `<div class="card">${empty('inbox', 'اطلاعیه‌ای ارسال نشده')}</div>`}</div>`;
   on(el, 'click', '[data-rep]', async (e, b) => {
     const a = await api(`/api/manager/announcements/${b.dataset.rep}`);
     const roleN = { student: '', parent: '', teacher: '' };
@@ -1042,6 +1042,15 @@ async function announcements(el) {
     const listH = (arr) => `<div class="list" style="max-height:380px;overflow:auto">${arr.map((p) => `<div class="list-item"><span>${roleN[p.role]}</span><div class="grow"><span class="small bold">${esc(p.full_name)}</span><div class="tiny muted">${p.grade ? `پایه ${gradeName(p.grade)} ${esc(p.class_name || '')}` : p.children ? `ولیِ ${esc(p.children)}` : 'معلم'}</div></div>${p.seen_at ? `<span class="tiny muted">${timeAgo(p.seen_at)}</span>` : ''}</div>`).join('') || empty('inbox', 'موردی نیست')}</div>`;
     modal({ title: `${icon('eye', { size: 16 })} ${esc(a.title)}`, wide: true, body: `<div class="seg" style="margin-bottom:12px"><button class="on" data-t="u">${icon('x', { size: 16 })} ندیده‌اند (${fa(unseen.length)})</button><button data-t="s">${icon('check-circle', { size: 16 })} دیده‌اند (${fa(seen.length)})</button></div><div id="pl">${listH(unseen)}</div>`,
       onOpen: (m) => on(m, 'click', '[data-t]', (ev, t) => { $$('[data-t]', m).forEach((x) => x.classList.toggle('on', x === t)); $('#pl', m).innerHTML = listH(t.dataset.t === 's' ? seen : unseen); }) });
+  });
+  on(el, 'click', '[data-sms]', async (e, b) => {
+    const pre = await post(`/api/manager/announcements/${b.dataset.sms}/sms`, {});
+    if (!pre.audience) return toast('برای مخاطبان این اطلاعیه شماره‌ای ثبت نشده است', 'err');
+    if (!(await confirmBox(`برای ${fa(pre.audience)} نفر پیامک ارسال شود؟${pre.simulated ? ' (حالت شبیه‌سازی)' : ''}`, 'ارسال پیامک'))) return;
+    busy(b, async () => {
+      const r = await post(`/api/manager/announcements/${b.dataset.sms}/sms`, { confirm_send: true });
+      toast(`پیامک: ${fa(r.sent)} ارسال${r.failed ? `، ${fa(r.failed)} ناموفق` : ''}${r.simulated ? ' (شبیه‌سازی)' : ''}`, 'ok');
+    });
   });
   on(el, 'click', '[data-del]', async (e, b) => { if (await confirmBox('اطلاعیه حذف شود؟', 'حذف')) { await del(`/api/manager/announcements/${b.dataset.del}`); announcements(el); } });
   $('#newAnn').onclick = () => {
@@ -1988,14 +1997,31 @@ async function centerDatabase(el) {
 
 // بایگانی دانش‌آموزان حذف‌شده با امکان بازگردانی
 async function archiveStudents(el) {
-  setHead('بایگانی دانش‌آموزان', 'دانش‌آموزان حذف‌شده — پرونده‌ها حفظ شده و قابل بازگردانی هستند', '<a class="btn ghost sm" href="#/students">→ مدیریت دانش‌آموزان</a>');
+  setHead('بایگانی', 'دانش‌آموزان و کارکنان حذف‌شده — قابل بازگردانی', '<button class="btn ghost sm" id="expArch" type="button">خروجی CSV</button> <a class="btn ghost sm" href="#/students">→ مدیریت دانش‌آموزان</a>');
   const draw = async () => {
-    const list = await api('/api/manager/archive/students');
+    const [list, staff] = await Promise.all([api('/api/manager/archive/students'), api('/api/manager/archive/staff').catch(() => [])]);
+    window.__arch = { list, staff };
     el.innerHTML = list.length ? `<div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>دانش‌آموز</th><th>پایه</th><th>مدرسه</th><th>تاریخ بایگانی</th><th>بایگانی‌کننده</th><th>عملیات</th></tr></thead><tbody>
       ${list.map((s) => `<tr><td><b>${esc(s.full_name)}</b></td><td>${gradeName(s.grade)}</td><td>${esc(s.school || '—')}</td><td>${s.archived_at ? jdate(s.archived_at) : '—'}</td><td>${esc(s.archived_by_name || '—')}</td><td><button class="btn sm green" data-restore="${s.id}">${icon('refresh', { size: 14 })} بازگردانی</button></td></tr>`).join('')}
-    </tbody></table></div></div>` : `<div class="card">${empty('inbox', 'بایگانی خالی است؛ دانش‌آموز حذف‌شده‌ای وجود ندارد.')}</div>`;
+    </tbody></table></div></div>` : `<div class="card">${empty('inbox', 'دانش‌آموز حذف‌شده‌ای وجود ندارد.')}</div>`;
+    el.innerHTML += `<h3 style="margin:18px 0 8px">بایگانی کارکنان (معلم/مشاور)</h3>` + (staff.length ? `<div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>نام</th><th>نقش</th><th>نام کاربری</th><th>تاریخ بایگانی</th><th>بایگانی‌کننده</th><th>عملیات</th></tr></thead><tbody>${staff.map((t) => `<tr><td><b>${esc(t.full_name)}</b></td><td>${t.role === 'teacher' ? 'معلم' : 'مشاور'}</td><td>${esc(t.username || '—')}</td><td>${t.archived_at ? jdate(t.archived_at) : '—'}</td><td>${esc(t.archived_by_name || '—')}</td><td><button class="btn sm green" data-restore-staff="${t.id}">${icon('refresh', { size: 14 })} بازگردانی</button></td></tr>`).join('')}</tbody></table></div></div>` : `<div class="card">${empty('users', 'کارمند حذف‌شده‌ای وجود ندارد.')}</div>`);
   };
   await draw();
+  $('#expArch').onclick = () => {
+    const a = window.__arch || { list: [], staff: [] };
+    downloadCsv('archive-' + new Date().toISOString().slice(0, 10) + '.csv', ['نوع', 'نام', 'پایه/نقش', 'تاریخ بایگانی', 'بایگانی‌کننده'], [
+      ...a.list.map((x) => ['دانش‌آموز', x.full_name, gradeName(x.grade), x.archived_at || '', x.archived_by_name || '']),
+      ...a.staff.map((x) => ['کارمند', x.full_name, x.role === 'teacher' ? 'معلم' : 'مشاور', x.archived_at || '', x.archived_by_name || '']),
+    ]);
+  };
+  on(el, 'click', '[data-restore-staff]', async (e, b) => {
+    if (!(await confirmBox('این حساب به فهرست فعال بازگردانده شود؟', 'بازگردانی', 'green'))) return;
+    busy(b, async () => {
+      const r = await post(`/api/manager/staff/${b.dataset.restoreStaff}/restore`);
+      toast(`«${r.name}» بازگردانده شد`, 'ok');
+      draw();
+    });
+  });
   on(el, 'click', '[data-restore]', async (e, b) => {
     if (!(await confirmBox('این دانش‌آموز به فهرست فعال بازگردانده شود؟', 'بازگردانی', 'green'))) return;
     busy(b, async () => {
@@ -2006,6 +2032,91 @@ async function archiveStudents(el) {
   });
 }
 
+// ================= آزمون‌های کانون (پنل مدیر) =================
+async function managerExams(el) {
+  const md = await meta();
+  const q = {};
+  setHead('آزمون‌های کانون', 'همهٔ آزمون‌های ساخته‌شده توسط معلمان، با نتایج و تحلیل', '<button class="btn ghost sm" id="expExams">خروجی CSV</button>');
+  let list = [];
+  const kindLabel = (k, d) => (d ? 'تشریحی' : k === 'online' ? 'آنلاین تستی' : k === 'paper' ? 'کاغذی' : 'PDF');
+  const draw = () => {
+    const rows = list.filter((e) => (!q.grade || Number(e.grade) === Number(q.grade)) && (!q.term || String(e.title).includes(q.term)));
+    el.innerHTML = `<div class="card" style="margin-bottom:12px"><div class="row wrap" style="gap:8px;align-items:flex-end">
+      <div class="field" style="min-width:150px"><label>پایه</label><select class="input" id="exFG"><option value="">همه</option>${md.grades.map((g) => `<option value="${g}" ${Number(q.grade) === g ? 'selected' : ''}>${gradeName(g)}</option>`).join('')}</select></div>
+      <div class="field grow" style="min-width:200px"><label>جستجو</label><input class="input" id="exFT" placeholder="عنوان آزمون…" value="${esc(q.term || '')}"></div>
+      <div class="tiny muted">${fa(rows.length)} آزمون</div></div></div>
+      <div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>آزمون</th><th>نوع</th><th>پایه</th><th>مدت</th><th>زمان</th><th>شرکت‌کننده</th><th>میانگین</th><th>غیبت</th><th>عملیات</th></tr></thead><tbody>
+      ${rows.map((e) => `<tr><td><b>${esc(e.title)}</b><div class="tiny muted">${esc(e.subject || '—')}</div></td>
+        <td><span class="badge gray">${kindLabel(e.kind, e.descriptive)}</span></td>
+        <td>${gradeName(e.grade)}</td><td>${fa(e.duration_min)}′</td>
+        <td class="small">${e.starts_at ? `${jdate(e.starts_at)} ${jtime(e.starts_at)}` : e.deadline ? `تا ${jdate(e.deadline)}` : '—'}</td>
+        <td>${fa(e.results)}${e.takers ? ` از ${fa(e.takers)}` : ''}</td>
+        <td>${e.avg == null ? '—' : pct(e.avg)}</td>
+        <td>${e.absences ? `<span class="neg">${fa(e.absences)}</span>` : '۰'}</td>
+        <td><button class="btn sm soft" data-open-exam="${e.id}">جزئیات</button></td></tr>`).join('') || `<tr><td colspan="9">${empty('file-check', 'آزمونی ساخته نشده است.')}</td></tr>`}
+      </tbody></table></div></div>`;
+    $('#exFG', el).onchange = (e) => { q.grade = e.target.value ? Number(e.target.value) : ''; draw(); };
+    $('#exFT', el).oninput = (e) => { q.term = e.target.value.trim(); draw(); };
+    const expBtn = $('#expExams'); if (expBtn) expBtn.onclick = () => {
+      downloadCsv(`exams-${new Date().toISOString().slice(0, 10)}.csv`, ['عنوان', 'درس', 'نوع', 'پایه', 'مدت', 'نتایج', 'میانگین', 'غیبت'],
+        rows.map((e) => [e.title, e.subject || '', kindLabel(e.kind, e.descriptive), gradeName(e.grade), e.duration_min, e.results, e.avg == null ? '' : e.avg, e.absences]));
+    };
+  };
+  list = await api('/api/teacher/exams');
+  draw();
+
+  on(el, 'click', '[data-open-exam]', async (e, b) => {
+    const d = await api(`/api/teacher/exams/${b.dataset.openExam}`);
+    const qs = d.question_stats || [];
+    modal({
+      title: `${icon('file-check', { size: 16 })} ${esc(d.title)}`, wide: true,
+      body: `<div class="grid c4" style="margin-bottom:12px">
+        <div class="card flat center"><small>شرکت‌کننده</small><div class="bold">${fa((d.results || []).length)}</div></div>
+        <div class="card flat center"><small>میانگین</small><div class="bold">${d.avg == null ? '—' : pct(d.avg)}</div></div>
+        <div class="card flat center"><small>غیبت</small><div class="bold">${fa((d.absences || []).length)}</div></div>
+        <div class="card flat center"><small>سؤال</small><div class="bold">${fa((d.questions || []).length)}</div></div></div>
+      ${(d.results || []).length ? `<div class="table-wrap"><table class="table"><thead><tr><th>رتبه</th><th>دانش‌آموز</th><th>کلاس</th><th>درصد</th><th>درست/غلط/نزده</th><th>نظارت</th></tr></thead><tbody>
+        ${d.results.map((r) => `<tr><td>${fa(r.rank)}</td><td>${esc(r.full_name)}</td><td>${esc(r.class_name || '—')}</td><td>${pct(r.percent)}</td><td class="small">${fa(r.correct)} / ${fa(r.wrong)} / ${fa(r.blank)}</td><td>${fa((d.events || []).filter((x) => x.student_id === r.student_id).reduce((a, x) => a + x.n, 0))}</td></tr>`).join('')}
+      </tbody></table></div>` : empty('users', 'هنوز نتیجه‌ای ثبت نشده است.')}
+      ${qs.length ? `<div class="card flat" style="margin-top:12px"><b class="small">سخت‌ترین سؤال‌ها</b><div class="stack" style="gap:6px;margin-top:6px">${[...qs].sort((a, b) => a.pct_correct - b.pct_correct).slice(0, 5).map((x) => `<div class="row between small"><span>سؤال ${fa(x.index + 1)}</span><span>درست: ${fa(x.pct_correct)}٪</span></div>`).join('')}</div></div>` : ''}`,
+    });
+  });
+}
+
+// ================= جست‌وجوی سراسری مدیر =================
+async function globalSearch(el) {
+  const q = new URLSearchParams(location.hash.split('?')[1] || '').get('q') || '';
+  setHead('جست‌وجو', q ? `نتایج برای «${q}»` : 'نام دانش‌آموز، معلم یا کلاس را بنویسید');
+  if (q.trim().length < 2) {
+    el.innerHTML = `<div class="card">${empty('search', 'برای جست‌وجو حداقل دو حرف بنویسید.')}</div>`;
+    return;
+  }
+  const d = await api(`/api/manager/search?q=${encodeURIComponent(q)}`);
+  const sec = (title, rows, render) => rows.length ? `<div class="card"><div class="card-title">${title} <span class="badge gray">${fa(rows.length)}</span></div><div class="list">${rows.map(render).join('')}</div></div>` : '';
+  el.innerHTML = `<div class="stack" style="gap:12px">
+    ${sec('دانش‌آموزان', d.students, (s) => `<a class="list-item" href="#/students?q=${encodeURIComponent(s.full_name)}"><span class="avatar sm">${icon('user', { size: 16 })}</span><div class="grow"><b class="small">${esc(s.full_name)}</b><div class="tiny muted">${gradeName(s.grade)} ${esc(s.class_name || '')}</div></div>${icon('chevron-left', { size: 16 })}</a>`)}
+    ${sec('معلمان و کارکنان', d.staff, (s) => `<a class="list-item" href="#/staff"><span class="avatar sm">${icon('user', { size: 16 })}</span><div class="grow"><b class="small">${esc(s.full_name)}</b><div class="tiny muted">${s.role === 'teacher' ? 'معلم' : s.role === 'counselor' ? 'مشاور' : 'مدیر'} · ${esc(s.username || s.mobile || '')}</div></div>${icon('chevron-left', { size: 16 })}</a>`)}
+    ${sec('کلاس‌ها', d.classes, (c) => `<a class="list-item" href="#/class-split"><span class="avatar sm">${icon('users', { size: 16 })}</span><div class="grow"><b class="small">${gradeName(c.grade)} — ${esc(c.name)}</b></div>${icon('chevron-left', { size: 16 })}</a>`)}
+    ${(!d.students.length && !d.staff.length && !d.classes.length) ? `<div class="card">${empty('search', 'چیزی پیدا نشد.')}</div>` : ''}
+  </div>`;
+}
+
+document.addEventListener('click', async (e) => {
+  const b = e.target && e.target.closest ? e.target.closest('[data-exp-receipts]') : null;
+  if (!b) return;
+  try {
+    b.disabled = true;
+    const all = [];
+    for (const st of ['pending', 'approved', 'rejected', 'reversed']) {
+      const rows = await api('/api/manager/receipts?status=' + st);
+      all.push(...rows.map((r) => ({ ...r })));
+    }
+    downloadCsv('receipts-' + new Date().toISOString().slice(0, 10) + '.csv',
+      ['نام', 'پایه', 'کلاس', 'مبلغ', 'وضعیت', 'دوره', 'کد پیگیری', 'تاریخ'],
+      all.map((r) => [r.full_name || '', gradeName(r.grade), r.class_name || '', r.amount || 0, r.status || '', r.period || '', r.tracking_code || '', r.created_at || '']));
+  } catch (err) { toast(err.message || 'خروجی ناموفق بود', 'err'); }
+  finally { b.disabled = false; }
+});
 export const routes = [
   { path: '/home', view: home },
   { path: '/counselors', view: counselors },
@@ -2015,6 +2126,8 @@ export const routes = [
   { path: '/database', view: centerDatabase },
   { path: '/staff', view: staff },
   { path: '/timetable', view: managerTimetable },
+  { path: '/exams', view: managerExams },
+  { path: '/search', view: globalSearch },
   { path: '/archive', view: archiveStudents },
   { path: '/class-split', view: classSplitView },
   { path: '/fees', view: (el, p, me) => (isNewLook() ? fees : feesClassic)(el, p, me) },
