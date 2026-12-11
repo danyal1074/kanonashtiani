@@ -221,8 +221,19 @@ export async function attendance(el, params) {
   const NEXT = { present: 'late', late: 'absent', absent: 'excused', excused: 'present' };
   const LBL = { present: 'حاضر', late: 'تأخیر', absent: 'غایب', excused: 'با اطلاع' };
   const MARK = { present: 'tick', late: 'clock', absent: 'x', excused: 'dash' };
-  setHead('حضور و غیاب', 'با هر لمس وضعیت عوض می‌شود: حاضر ← غایب ← غایب با اطلاع', `<button type="button" class="tp-round tp-head-act tp-cal-btn" id="pickDate" aria-label="انتخاب تاریخ">${li('calendar', 24)}</button>`);
-  if (!list.length) { el.innerHTML = `<div class="tp-card">${empty('calendar', 'کلاسی به شما اختصاص داده نشده است')}</div>`; return; }
+  setHead('حضور و غیاب', 'با هر لمس وضعیت عوض می‌شود: حاضر ← غایب ← غایب با اطلاع', `<button type="button" class="tp-round tp-head-act tp-cal-btn" id="pickDate" aria-label="انتخاب تاریخ">${li('calendar', 24)}</button><button type="button" class="btn sm soft" id="excusebtn" style="margin-inline-start:8px">توجیه‌ها</button>`);
+  const showExcuses = async () => {
+    const xs = await api('/api/teacher/excuses');
+    modal({
+      title: 'درخواست‌های توجیه غیبت', wide: true,
+      body: xs.length ? `<div class="stack" style="gap:8px">${xs.map((x) => `<div class="card flat"><div class="row between wrap"><b class="small">${esc(x.full_name)}</b><span class="badge gray">${jdate(x.date)}</span></div><p class="small" style="margin:6px 0">${esc(x.reason)}</p>${x.file_path ? `<a class="btn ghost sm" href="/uploads/${esc(x.file_path)}" target="_blank">مشاهدهٔ مدرک</a>` : ''}<div class="row" style="gap:6px;margin-top:8px"><button class="btn sm green" data-ex-ok="${x.id}">تأیید</button><button class="btn sm red" data-ex-no="${x.id}">رد</button></div></div>`).join('')}</div>` : empty('inbox', 'درخواست توجیهی در انتظار نیست'),
+      onOpen: (m) => {
+        on(m, 'click', '[data-ex-ok]', async (_e, b) => { await post(`/api/teacher/excuses/${b.dataset.exOk}/review`, { status: 'approved' }); toast('تأیید شد', 'ok'); showExcuses(); m.close?.(); });
+        on(m, 'click', '[data-ex-no]', async (_e, b) => { await post(`/api/teacher/excuses/${b.dataset.exNo}/review`, { status: 'rejected' }); toast('رد شد', 'ok'); showExcuses(); m.close?.(); });
+      },
+    });
+  };
+
   const count = (st) => rows.filter((r) => r.status === st).length;
   const openPoints = (r, initialSign = 1) => {
     let sign = initialSign;
@@ -304,6 +315,7 @@ export async function attendance(el, params) {
   $('#prevDay', el).onclick = () => { date = addDays(date, -1); load(); };
   $('#nextDay', el).onclick = () => { if (date < state.me.today) { date = addDays(date, 1); load(); } };
   $('#attQ', el).oninput = (e) => { term = e.target.value.trim(); drawRows(); };
+  $('#excusebtn') && ($('#excusebtn').onclick = showExcuses);
   $('#pickDate').onclick = () => modal({ title: 'انتخاب تاریخ', body: dateField('attDate', date, { minYear: 1404, maxYear: 1406 }), actions: [{ label: 'انصراف', cls: 'ghost', value: false }, { label: 'نمایش', onClick: async (m) => { const d = readDate(m, 'attDate'); if (!d) throw new Error('تاریخ را کامل کنید'); if (d > state.me.today) throw new Error('ثبت حضور برای روزهای آینده ممکن نیست'); date = d; await load(); } }] });
   on(el, 'click', '.tp-att-row', (e, b) => { if (e.target.closest('[data-pts]')) return; const r = rows.find((x) => x.id === Number(b.dataset.sid)); if (!r) return; r.status = NEXT[r.status]; drawStats(); drawRows(); });
   on(el, 'click', '[data-pts]', (e, b) => { e.stopPropagation(); const r = rows.find((x) => x.id === Number(b.dataset.pts)); if (r) openPoints(r); });

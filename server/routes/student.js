@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { counselorSessionStart } from './counselor.js';
 import { buildSelfExamQuestions, sanitizeQuestionsForStudent, evaluateSelfExam } from '../self_exam.js';
 import { LEVELS } from '../logic.js';
@@ -103,6 +104,104 @@ export default function register(r) {
     if (!classroomEnabled()) return { enabled: true, classes: local };
     try { return { enabled: true, classes: [...local, ...(await listClasses(ctx.user.id))] }; } catch (e) { classroomFail(e); }
   });
+  // ---------- درخواست توجیه غیبت ----------
+  r.get('/api/student/excuses', S, (ctx) => all(`SELECT e.*, c.name class_name FROM attendance_excuses e LEFT JOIN classes c ON c.id=e.class_id
+    WHERE e.student_id=? ORDER BY e.id DESC LIMIT 50`, ctx.user.id));
+  r.post('/api/student/excuses', S, (ctx) => {
+    const s = studentInfo(ctx.user.id);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(ctx.body?.date || '') ? ctx.body.date : ymd();
+    const reason = clampStr(ctx.body?.reason, 500);
+    if (!reason) fail(400, 'علت غیبت را بنویسید');
+    if (date > ymd()) fail(400, 'تاریخ آینده مجاز نیست');
+    let filePath = null;
+    if (ctx.body?.file?.data) filePath = saveUpload(ctx.body.file, 10);
+    const r = run('INSERT INTO attendance_excuses (student_id, class_id, date, reason, file_path) VALUES (?,?,?,?,?)', ctx.user.id, s.class_id, date, reason, filePath);
+    return { ok: true, id: Number(r.lastInsertRowid) };
+  });
+
+  // ---------- ذخیرهٔ خودکار پاسخ‌های آزمون ----------
+  r.post('/api/student/exams/:id/draft', S, (ctx) => {
+    const e = examFor(ctx);
+    if (get('SELECT 1 FROM exam_results WHERE exam_id=? AND student_id=?', e.id, ctx.user.id)) fail(400, 'این آزمون ثبت نهایی شده است');
+    const answers = Array.isArray(ctx.body?.answers) ? ctx.body.answers.slice(0, 200) : [];
+    run(`INSERT INTO exam_drafts (exam_id, student_id, answers_json, updated_at) VALUES (?,?,?,datetime('now'))
+      ON CONFLICT(exam_id, student_id) DO UPDATE SET answers_json=excluded.answers_json, updated_at=datetime('now')`, e.id, ctx.user.id, JSON.stringify(answers));
+    return { ok: true };
+  });
+
+  // ---------- جست‌وجوی سراسری دانش‌آموز ----------
+  r.get('/api/student/search', S, (ctx) => {
+    const q = clampStr(ctx.query.q, 60);
+    const s = studentInfo(ctx.user.id);
+    if (!q || q.length < 2) return { q, exams: [], assignments: [], materials: [], textbooks: [] };
+    const like = `%${q}%`;
+    return {
+      q,
+      exams: all(`SELECT e.id, e.title, r.percent FROM exams e LEFT JOIN exam_results r ON r.exam_id=e.id AND r.student_id=? WHERE e.kind='online' AND e.center_id=? AND e.grade=? AND (e.class_id IS NULL OR e.class_id=?) AND e.title LIKE ? ORDER BY e.id DESC LIMIT 8`, ctx.user.id, ctx.user.center_id, s.grade, s.class_id || 0, like),
+      assignments: all(`SELECT id, title, deadline FROM assignments WHERE class_id=? AND title LIKE ? ORDER BY id DESC LIMIT 8`, s.class_id || 0, like),
+      materials: all(`SELECT id, title, kind FROM materials WHERE center_id=? AND (grade IS NULL OR grade=?) AND (class_id IS NULL OR class_id=?) AND title LIKE ? ORDER BY id DESC LIMIT 8`, ctx.user.center_id, s.grade, s.class_id || 0, like),
+      textbooks: all(`SELECT id, title FROM exam_books WHERE (center_id=? OR center_id IS NULL) AND title LIKE ? LIMIT 6`, ctx.user.center_id, like),
+    };
+  });
+
+  // ---------- تقویم یکپارچهٔ هفت روز آینده ----------
+  r.get('/api/student/agenda', S, (ctx) => {
+    const s = studentInfo(ctx.user.id);
+    const from = ymd();
+    const items = [];
+    for (const a of all(`SELECT id, title, deadline, subject FROM assignments WHERE class_id=? AND deadline >= datetime('now','-1 day') ORDER BY deadline LIMIT 20`, s.class_id || 0)) {
+      items.push({ kind: 'assignment', title: a.title, at: a.deadline, subject: a.subject, href: '#/assignments' });
+    }
+    for (const e of all(`SELECT id, title, deadline, starts_at, subject FROM exams WHERE kind='online' AND class_id=? AND (deadline IS NULL OR deadline >= datetime('now','-1 day')) ORDER BY COALESCE(deadline, starts_at) LIMIT 20`, s.class_id || 0)) {
+      items.push({ kind: 'exam', title: e.title, at: e.deadline || e.starts_at, subject: e.subject, href: '#/exam/' + e.id });
+    }
+    for (const o of all(`SELECT s.id, s.title, s.starts_at FROM online_sessions s WHERE s.class_id=? AND s.ended_at IS NULL AND s.starts_at >= datetime('now','-1 day') ORDER BY s.starts_at LIMIT 10`, s.class_id || 0)) {
+      items.push({ kind: 'online', title: o.title, at: o.starts_at, subject: '', href: '#/classes' });
+    }
+    return { today: from, items: items.filter((x) => x.at).sort((a, b) => String(a.at).localeCompare(String(b.at))) };
+  });
+
+  // ---------- گزارش هفتگی پیشرفت ----------
+  r.get('/api/student/weekly-report', S, (ctx) => {
+    const s = studentInfo(ctx.user.id);
+    const week = Math.floor(Date.now() / (7 * 864e5));
+    const exams = all(`SELECT percent FROM exam_results WHERE student_id=? AND created_at >= datetime('now','-7 day') AND percent IS NOT NULL`, ctx.user.id);
+    const asg = get(`SELECT COUNT(*) total, SUM(CASE WHEN sb.id IS NOT NULL THEN 1 ELSE 0 END) done FROM assignments a
+      LEFT JOIN submissions sb ON sb.assignment_id=a.id AND sb.student_id=? WHERE a.class_id=? AND a.deadline >= datetime('now','-7 day')`, ctx.user.id, s.class_id || 0);
+    const att = get(`SELECT SUM(CASE WHEN status='present' THEN 1 ELSE 0 END) present, COUNT(*) total FROM attendance WHERE student_id=? AND date >= date('now','-7 day')`, ctx.user.id);
+    const study = get(`SELECT COALESCE(SUM(minutes),0) m FROM pomodoros WHERE student_id=? AND date >= date('now','-7 day')`, ctx.user.id);
+    return {
+      week_start: addDays(ymd(), -7),
+      avg_exam: exams.length ? Math.round((exams.reduce((a, x) => a + Number(x.percent), 0) / exams.length) * 10) / 10 : null,
+      exams: exams.length,
+      assignments: { total: asg.total || 0, done: asg.done || 0 },
+      attendance: { present: att.present || 0, total: att.total || 0 },
+      study_minutes: study.m || 0,
+      points: totalPoints(ctx.user.id),
+    };
+  });
+
+  // ---------- پاداش امتیازی ----------
+  const REWARDS = {
+    discount10: { points: 500, percent: 10, title: 'کد تخفیف ۱۰٪' },
+    discount15: { points: 1000, percent: 15, title: 'کد تخفیف ۱۵٪' },
+    discount20: { points: 2000, percent: 20, title: 'کد تخفیف ۲۰٪' },
+  };
+  r.get('/api/student/rewards', S, (ctx) => ({ points: totalPoints(ctx.user.id), items: Object.entries(REWARDS).map(([key, r]) => ({ key, ...r })) }));
+  r.post('/api/student/rewards/redeem', S, (ctx) => {
+    const key = String(ctx.body?.key || '');
+    const rw = REWARDS[key];
+    if (!rw) fail(400, 'پاداش نامعتبر است');
+    const total = totalPoints(ctx.user.id);
+    if (total < rw.points) fail(400, 'امتیاز کافی ندارید');
+    const code = 'RWD-' + crypto.randomBytes(3).toString('hex').toUpperCase();
+    tx(() => {
+      addPoints(ctx.user.id, -rw.points, 'پاداش امتیازی', `تبدیل ${rw.points} امتیاز به ${rw.title}`, `reward:${code}`);
+      run('INSERT INTO discount_codes (code, center_id, percent, active) VALUES (?,?,?,1) ON CONFLICT(center_id, code) DO UPDATE SET percent=?, active=1', code, ctx.user.center_id, rw.percent, rw.percent);
+    });
+    return { ok: true, code, percent: rw.percent, remaining: totalPoints(ctx.user.id) };
+  });
+
   // اتاق کلاس آنلاین معلم: ورود رمزدار + ثبت حضور
   r.get('/api/student/online-sessions/:id', S, (ctx) => {
     const info = studentInfo(ctx.user.id);
@@ -318,7 +417,9 @@ export default function register(r) {
       } catch { /* */ }
       return pdf_url ? [{ name: 'دفترچهٔ آزمون', url: pdf_url }] : [];
     })();
-    return { id: e.id, title: e.title, duration_min: e.duration_min, started_at: at.started_at, server_now: nowIso(), pdf_url, pdf_urls, order, questions: qs, negative_marking: !!e.negative_marking, single_attempt: !!e.single_attempt, resume_allowed: Number(e.resume_allowed) !== 0, late_entry_min: Number(e.late_entry_min) || 0, descriptive: Number(e.descriptive) === 1 };
+    const draftRow = get('SELECT answers_json FROM exam_drafts WHERE exam_id=? AND student_id=?', e.id, ctx.user.id);
+    const draft = draftRow ? (() => { try { return JSON.parse(draftRow.answers_json); } catch { return null; } })() : null;
+    return { id: e.id, draft, title: e.title, duration_min: e.duration_min, started_at: at.started_at, server_now: nowIso(), pdf_url, pdf_urls, order, questions: qs, negative_marking: !!e.negative_marking, single_attempt: !!e.single_attempt, resume_allowed: Number(e.resume_allowed) !== 0, late_entry_min: Number(e.late_entry_min) || 0, descriptive: Number(e.descriptive) === 1 };
   });
   // ثبت پاسخ آزمون تشریحی (تصحیح دستی توسط معلم)
   r.post('/api/student/exams/:id/text-submit', S, (ctx) => {
@@ -928,6 +1029,7 @@ export default function register(r) {
     }
     const total = questions.length || 1;
     const percent = Math.max(0, Math.round(((correct * 3 - wrong) / (total * 3)) * 1000) / 10);
+    run('DELETE FROM exam_drafts WHERE exam_id=? AND student_id=?', e.id, ctx.user.id);
     run(`UPDATE hoosh_attempts SET answers_json=?, correct_count=?, wrong_count=?, blank_count=?, percent=?, elapsed_seconds=? WHERE id=?`,
       JSON.stringify(answers), correct, wrong, blank, percent, elapsed, row.id);
     if (percent >= 60) addPoints(ctx.user.id, 5, 'استودیوی هوش', `قبولی در «${row.title}»`, `hoosh:${row.id}`);

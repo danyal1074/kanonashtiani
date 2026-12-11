@@ -12,6 +12,7 @@ import { allow, purge as purgeBuckets } from './ratelimit.js';
 import { backupTick } from './backup.js';
 import { classroomEnabled, fullSync } from './classroom.js';
 import { missingBuiltinBooks } from './book-pages.js';
+import { ensureOnlineTable } from './online-classes.js';
 import registerCommon from './routes/common.js';
 import registerStudent from './routes/student.js';
 import registerTeacher from './routes/teacher.js';
@@ -22,6 +23,7 @@ import registerTextbooks from './routes/textbooks.js';
 import registerTextbookExercises from './routes/textbook-exercises.js';
 import registerQuestionBank from './routes/question-bank.js';
 
+ensureOnlineTable();
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.ROSHD_HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(ROOT, 'public');

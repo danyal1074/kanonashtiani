@@ -192,7 +192,33 @@ export async function roadmap(el) {
 }
 
 export async function attendance(el) {
- const a=await api('/api/student/attendance');setHead('حضور و غیاب','سوابق ثبت‌شده ۹۰ روز اخیر');
- const status={present:'حاضر',absent:'غایب',excused:'غیبت موجه'};
- el.innerHTML=`<section class="student-panel"><h2>${art('calendar')}حضور و غیاب من</h2>${a.rows.map(r=>`<div class="student-list-row"><div><b>${jdate(r.date)}</b><small>${esc(r.class_name||'')}</small></div><strong>${status[r.status]}</strong></div>`).join('')||empty('calendar','هنوز سابقه‌ای ثبت نشده است')}</section>`;
+ const [a, excuses] = await Promise.all([api('/api/student/attendance'), api('/api/student/excuses').catch(() => [])]);
+ setHead('حضور و غیاب', 'سوابق ۹۰ روز اخیر و درخواست توجیه غیبت', '<button class="btn sm soft" id="newExcuse">درخواست توجیه غیبت</button>');
+ const status = { present: 'حاضر', late: 'تأخیر', absent: 'غایب', excused: 'غیبت موجه' };
+ const badge = { approved: ['green', 'تأیید شد'], rejected: ['red', 'رد شد'], pending: ['yellow', 'در انتظار'] };
+ const exHtml = excuses.length ? `<section class="student-panel"><h2>${art('receipt')}درخواست‌های توجیه</h2>${excuses.map((x) => `<div class="student-list-row"><div><b>${jdate(x.date)}</b><small>${esc(x.reason)}</small>${x.teacher_comment ? `<small>پاسخ معلم: ${esc(x.teacher_comment)}</small>` : ''}</div><span class="badge ${badge[x.status]?.[0] || 'yellow'}">${badge[x.status]?.[1] || 'در انتظار'}</span></div>`).join('')}</section>` : '';
+ el.innerHTML = exHtml + `<section class="student-panel"><h2>${art('calendar')}حضور و غیاب من</h2>${a.rows.map((r) => `<div class="student-list-row"><div><b>${jdate(r.date)}</b><small>${esc(r.class_name || '')}</small></div><strong>${status[r.status] || r.status}</strong></div>`).join('') || empty('calendar', 'هنوز سابقه‌ای ثبت نشده است')}</section>`;
+ const btn = $('#newExcuse', el);
+ if (btn) btn.onclick = () => modal({
+   title: 'درخواست توجیه غیبت',
+   body: `<form class="stack" id="exForm">
+     <div class="field"><label>تاریخ غیبت (شمسی)</label>${dateField('exDate', ymdOf(new Date()), { minYear: 1404, maxYear: 1406 })}</div>
+     <div class="field"><label>علت</label><textarea class="input" name="reason" required maxlength="500" placeholder="مثلاً: بیماری با گواهی پزشک"></textarea></div>
+     <div class="field"><label>فایل یا تصویر مدرک (اختیاری)</label><input class="input" type="file" id="exFile"></div>
+   </form>`,
+   onOpen: (m) => { m.__file = null; on(m, 'change', '#exFile', async (_e, inp) => { const file = inp.files && inp.files[0]; if (file) m.__file = await fileToData(file, 10); }); },
+   actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
+     label: 'ارسال درخواست', primary: true, onClick: async (m) => {
+       const f2 = formData($('#exForm', m));
+       const day = readDate(m, 'exDate');
+       if (!day) { toast('تاریخ را کامل کنید', 'err'); return false; }
+       if (!f2.reason || !f2.reason.trim()) { toast('علت غیبت را بنویسید', 'err'); return false; }
+       await post('/api/student/excuses', { date: day, reason: f2.reason, file: m.__file || undefined });
+       toast('درخواست ثبت شد؛ منتظر بررسی معلم باش', 'ok');
+       attendance(el);
+       return true;
+     },
+   }],
+ });
 }
+

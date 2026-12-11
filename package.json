@@ -37,6 +37,7 @@
     "test:teacher-targeting": "node scripts/test-teacher-targeting.mjs",
     "test:manager-ops": "node scripts/test-manager-ops.mjs",
     "test:teacher-upgrades": "node scripts/test-teacher-upgrades.mjs",
+    "test:student-upgrades": "node scripts/test-student-upgrades.mjs",
     "test:classroom": "node scripts/test-classroom.mjs",
     "test:teacher-look": "node scripts/test-teacher-look.mjs",
     "test:messenger": "node scripts/test-messenger.mjs",

@@ -1345,6 +1345,32 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
       CREATE INDEX IF NOT EXISTS ix_att_date ON attendance(date);
     `);
   },
+  // نسخه ۵۱: توجیه غیبت و پیش‌نویس پاسخ آزمون
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS attendance_excuses (
+        id INTEGER PRIMARY KEY,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        class_id INTEGER REFERENCES classes(id) ON DELETE SET NULL,
+        date TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        file_path TEXT,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+        teacher_comment TEXT,
+        reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        reviewed_at TEXT,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS ix_excuses_student ON attendance_excuses(student_id, date);
+      CREATE TABLE IF NOT EXISTS exam_drafts (
+        exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        answers_json TEXT NOT NULL,
+        updated_at TEXT DEFAULT (datetime('now')),
+        PRIMARY KEY (exam_id, student_id)
+      );
+    `);
+  },
 ];
 
 export function migrate(database = db) {

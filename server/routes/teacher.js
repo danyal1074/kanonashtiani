@@ -7,6 +7,7 @@ import { fail, ymd, addDays, weekStart, faWeekday, clampStr, saveUpload, hashPas
 import { addPoints, totalPoints, levelOf, gradeRanking, saveExamResult, ensureLearningPath, generateLearningPath, subjectScores, markExamAbsence, examPoints } from '../logic.js';
 import { studentResults, studyWeek } from './student.js';
 import { syncStudentsLater } from '../classroom.js';
+import { ensureOnlineTable, listTeacherOnlineClasses, startOnlineClass } from '../online-classes.js';
 import { sendSms, smsProvider } from '../sms.js';
 import { generateExamQuestions, extractTextExamFromBookPages } from '../exam-ai.js';
 
@@ -250,6 +251,19 @@ export function examWithResults(e) {
 }
 
 export default function register(r) {
+  // کلاس‌های آنلاینی که مدیر برای این معلم تعریف کرده (از سامانهٔ کلاس مجازی)
+  r.get('/api/teacher/online-classes', T, (ctx) => {
+    ensureOnlineTable();
+    return { classes: listTeacherOnlineClasses(ctx.user.id) };
+  });
+  // شروع/ورود به کلاس در سامانهٔ کلاس مجازی کانون (بدون لاگین دوم)
+  r.post('/api/teacher/online-classes/:id/start', T, async (ctx) => {
+    try { return await startOnlineClass(ctx.user.center_id, ctx.params.id, ctx.user.id); }
+    catch (e) {
+      console.warn('[online-classes] start:', e.message);
+      fail(502, 'ارتباط با سامانهٔ کلاس مجازی برقرار نشد؛ چند دقیقه بعد دوباره تلاش کنید');
+    }
+  });
   r.get('/api/teacher/overview', T, (ctx) => {
     const t = ctx.user, today = ymd();
     const classes = teacherClasses(t.id);
@@ -662,6 +676,24 @@ export default function register(r) {
       exams: all(`SELECT id, title FROM exams WHERE created_by=? AND title LIKE ? ORDER BY id DESC LIMIT 8`, ctx.user.id, like),
       materials: all(`SELECT id, title, kind FROM materials WHERE center_id=? AND title LIKE ? ORDER BY id DESC LIMIT 8`, ctx.user.center_id, like),
     };
+  });
+
+  // ---------- توجیه غیبت: بررسی توسط معلم ----------
+  r.get('/api/teacher/excuses', T, (ctx) => {
+    const ids = teacherClasses(ctx.user.id).map((c) => c.id);
+    if (!ids.length) return [];
+    const status = ['pending', 'approved', 'rejected'].includes(ctx.query.status) ? ctx.query.status : 'pending';
+    return all(`SELECT x.*, u.full_name, c.name class_name FROM attendance_excuses x JOIN users u ON u.id=x.student_id
+      LEFT JOIN classes c ON c.id=x.class_id WHERE x.class_id IN (${ids.map(() => '?').join(',')}) AND x.status=?
+      ORDER BY x.id DESC LIMIT 100`, ...ids, status);
+  });
+  r.post('/api/teacher/excuses/:id/review', T, (ctx) => {
+    const x = get('SELECT * FROM attendance_excuses WHERE id=?', Number(ctx.params.id));
+    if (!x || !teacherClasses(ctx.user.id).some((c) => c.id === x.class_id)) fail(404, 'درخواست پیدا نشد');
+    const status = ['approved', 'rejected'].includes(ctx.body?.status) ? ctx.body.status : null;
+    if (!status) fail(400, 'وضعیت معتبر نیست');
+    run("UPDATE attendance_excuses SET status=?, teacher_comment=?, reviewed_by=?, reviewed_at=datetime('now') WHERE id=?", status, clampStr(ctx.body?.comment, 500), ctx.user.id, x.id);
+    return { ok: true };
   });
 
   // ---------- آزمون ----------

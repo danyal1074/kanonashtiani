@@ -596,6 +596,27 @@ function openClassScoreModal(sid, sname, onDone) {
 }
 
 // ================= کلاس آنلاین معلم =================
+// کلاس‌های آنلاین تعریف‌شده توسط مدیر — همه‌چیز در سامانهٔ کلاس مجازی کانون (class.kanonashtiani.ir)
+async function teacherOnlineClassesView(el) {
+  const d = await api('/api/teacher/online-classes');
+  const rows = d.classes || [];
+  setHead('کلاس‌های آنلاین', 'کلاس‌هایی که مدیر برای شما تعریف کرده است — ورود مستقیم به کلاس مجازی کانون');
+  el.innerHTML = rows.length
+    ? `<div class="stack" style="gap:10px">${rows.map((x) => `<div class="card"><div class="row between wrap" style="gap:10px">
+        <div class="grow"><b>${esc(x.title || x.class_name)}</b>
+          <div class="tiny muted">${gradeName(x.grade)} ${esc(x.class_name)} · ${x.starts_at ? `${jdate(x.starts_at)} ساعت ${jtime(x.starts_at)}` : 'زمان آزاد'} · ${fa(x.duration_min)} دقیقه · ${fa(x.students)} دانش‌آموز</div></div>
+        <button class="btn sm green" type="button" data-start-class="${x.id}">${icon('video', { size: 16 })} ورود به کلاس</button>
+      </div></div>`).join('')}</div>`
+    : `<div class="card">${empty('video', 'هنوز کلاس آنلاینی برای شما تعریف نشده است. مدیر کانون آن را از پنل تعریف می‌کند.')}</div>`;
+  on(el, 'click', '[data-start-class]', (e, b) => busy(b, async () => {
+    try {
+      const r = await post(`/api/teacher/online-classes/${b.dataset.startClass}/start`);
+      if (r && r.url) location.assign(r.url);
+      else toast('لینک ورود دریافت نشد', 'err');
+    } catch (err) { toast(err.message, 'err'); }
+  }));
+}
+
 async function teacherOnlineView(el) {
   const d = await api('/api/teacher/online-sessions');
   const classes = d.classes || [];
@@ -1119,7 +1140,7 @@ export const routes = [
   { path: '/textbook-papers', view: papersView },
   { path: '/textbook-papers/:id', view: paperView },
   { path: '/announcements', view: teacherAnnouncements },
-  { path: '/online', view: teacherOnlineView },
+  { path: '/online', view: teacherOnlineClassesView },
   { path: '/search', view: teacherSearch },
   { path: '/classes/split', view: classSplitView },
   { path: '/classes', view: UI.classes },

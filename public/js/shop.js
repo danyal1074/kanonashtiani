@@ -88,10 +88,25 @@ export async function panelShop(el, _p, me) {
   const slug = me.center.slug;
   const data = await api(`/api/public/center/${slug}`);
   const orders = await api('/api/shop/orders').catch(() => []);
-  setHead('فروشگاه کانون', 'دوره‌های ویدیویی و جزوه‌های تخصصی', `<a class="btn ghost sm" href="#/c/${esc(slug)}" target="_blank">${icon('globe', { size: 16 })} صفحه عمومی کانون</a>`);
+  const rewards = await api('/api/student/rewards').catch(() => null);
+  setHead('فروشگاه کانون', 'دوره‌های ویدیویی، جزوه‌ها و پاداش امتیازی', `<a class="btn ghost sm" href="#/c/${esc(slug)}" target="_blank">${icon('globe', { size: 16 })} صفحه عمومی کانون</a>`);
   el.innerHTML = `<div class="grid c3"><div class="span2"><div class="products" id="plist">${data.products.map(productCard).join('')}</div></div>
     <div class="stack" style="gap:18px"><div class="card" style="position:sticky;top:12px"><div class="card-title"><span class="ib">${icon('bag', { size: 18 })}</span>سبد خرید</div><div id="cartBox"></div></div>
     <div class="card"><div class="card-title"><span class="ib green">${icon('receipt', { size: 18 })}</span>خریدهای من</div><div class="list">${orders.map((o) => `<div class="list-item"><div class="grow"><div class="small bold">${o.items.map((i) => esc(i.title)).join('، ')}</div><div class="tiny muted">${jdate(o.created_at)} • کد پیگیری: <b>${esc(o.tracking_code)}</b></div></div>${o.items[0]?.download_url ? `<a class="btn sm soft" href="${esc(o.items[0].download_url)}" download>${icon('download', { size: 16 })}</a>` : ''}</div>`).join('') || empty('bag', 'هنوز خریدی نداشته‌ای')}</div></div></div></div>`;
+  const rewardsHtml = rewards ? `<div class="card" style="margin-top:12px"><div class="card-title">${icon('star', { size: 18 })} پاداش امتیازی <span class="badge yellow">${fa(rewards.points)} امتیاز</span></div>
+    <div class="stack" style="gap:8px;margin-top:6px">${rewards.items.map((r) => `<div class="row between" style="gap:8px"><span class="small">${esc(r.title)}</span><button class="btn sm ${rewards.points >= r.points ? 'green' : 'ghost'}" data-redeem="${r.key}" ${rewards.points >= r.points ? '' : 'disabled'}>${fa(r.points)} امتیاز</button></div>`).join('')}</div>
+    <p class="tiny muted" style="margin:8px 0 0">امتیازها از حضور، تکالیف و آزمون‌ها به دست می‌آیند.</p></div>` : '';
+  el.insertAdjacentHTML('beforeend', rewardsHtml);
+  on(el, 'click', '[data-redeem]', async (e, b) => {
+    if (!(await confirmBox('این پاداش را با امتیازهایت دریافت می‌کنی؟', 'دریافت پاداش', 'green'))) return;
+    busy(b, async () => {
+      try {
+        const r = await post('/api/student/rewards/redeem', { key: b.dataset.redeem });
+        modal({ title: 'پاداش شما', body: `<p>کد تخفیف: <b class="ltr">${esc(r.code)}</b> (${fa(r.percent)}٪ تخفیف)</p><p class="small muted">در خرید بعدی از فروشگاه قابل استفاده است. امتیاز باقی‌مانده: ${fa(r.remaining)}</p>` });
+        panelShop(el, _p, me);
+      } catch (err) { toast(err.message || 'دریافت پاداش ناموفق بود', 'err'); }
+    });
+  });
   const cartBox = $('#cartBox', el);
   bindCart(cartBox, slug, data.products, () => panelShop(el, _p, me));
   on(el, 'click', '[data-add]', (e, b) => { e.stopPropagation(); addToCart(slug, Number(b.dataset.add)); bindCart(cartBox, slug, data.products, () => panelShop(el, _p, me)); });

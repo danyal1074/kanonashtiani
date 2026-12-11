@@ -8,6 +8,7 @@ import { feeStatus, announcementAudience, saveExamResult, recalcInvoice, markFee
 export { recalcInvoice };
 import { importStudents } from '../importer.js';
 import { syncStudentsLater, removeStudentsLater, classroomEnabled, pendingRemovals, fullSync, ClassroomError } from '../classroom.js';
+import { ensureOnlineTable, listOnlineClasses, createOnlineClass, updateOnlineClass, archiveOnlineClass } from '../online-classes.js';
 import { sendSms, smsProvider } from '../sms.js';
 import { extractScheduleFromImage } from '../schedule-ocr.js';
 import { counselorScope, validateCounselorClasses, saveCounselorClasses, validateCounselorGrades } from '../counselor-access.js';
@@ -71,6 +72,28 @@ function prevUnpaidSql() {
 
 export default function register(r) {
   // شمارنده‌های سبک برای نشانهٔ اعلان در نوار بالا (فقط خواندنی)
+  // ---------- کلاس‌های آنلاین: مدیر تعریف می‌کند، در سامانهٔ کلاس مجازی ساخته می‌شود ----------
+  r.get('/api/manager/online-classes', M, (ctx) => {
+    ensureOnlineTable();
+    return {
+      enabled: classroomEnabled(),
+      classes: listOnlineClasses(ctx.user.center_id),
+      teachers: all("SELECT id, full_name FROM users WHERE role='teacher' AND center_id=? AND active=1 ORDER BY full_name", ctx.user.center_id),
+      panel_classes: all('SELECT id, name, grade FROM classes WHERE center_id=? ORDER BY grade, name', ctx.user.center_id),
+    };
+  });
+  r.post('/api/manager/online-classes', M, async (ctx) => {
+    try { return await createOnlineClass(ctx.user.center_id, ctx.body); }
+    catch (e) { fail(400, e.message || 'ساخت کلاس آنلاین ناموفق بود'); }
+  });
+  r.put('/api/manager/online-classes/:id', M, async (ctx) => {
+    try { return await updateOnlineClass(ctx.user.center_id, ctx.params.id, ctx.body); }
+    catch (e) { fail(400, e.message || 'ویرایش کلاس آنلاین ناموفق بود'); }
+  });
+  r.del('/api/manager/online-classes/:id', M, async (ctx) => {
+    try { return await archiveOnlineClass(ctx.user.center_id, ctx.params.id); }
+    catch (e) { fail(400, e.message || 'حذف کلاس آنلاین ناموفق بود'); }
+  });
   r.get('/api/manager/badges', M, (ctx) => ({
     pending_receipts: get(`SELECT COUNT(*) n FROM payments p JOIN users u ON u.id=p.student_id WHERE u.center_id=? AND p.status='pending'`, ctx.user.center_id).n,
   }));
