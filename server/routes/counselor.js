@@ -3,6 +3,7 @@
 import { all, get, run, tx } from '../db.js';
 import { fail, clampStr, toEnDigits, normalizeIranianMobile, hashPasswordAsync, ymd, addDays, weekStart } from '../util.js';
 import { sendSms, smsProvider } from '../sms.js';
+import { topicsFor } from '../topics.js';
 import { counselorScope, withinCounselorScope, validateCounselorClasses, saveCounselorClasses, validateCounselorGrades } from '../counselor-access.js';
 
 const C = { roles: ['counselor', 'teacher'] };
@@ -368,12 +369,18 @@ export default function register(r) {
     const planRows = all(`SELECT student_id FROM counselor_plans WHERE counselor_id=? AND week_start=?`, ctx.user.id, week);
     const planned = new Set(planRows.map((r) => r.student_id));
     const students = studentRows(ctx);
+    const todays = sessions.filter((s) => s.status === 'scheduled' && String(s.starts_at).slice(0, 10) === today);
+    const overdue = sessions.filter((s) => s.next_action_at && String(s.next_action_at).slice(0, 10) < today && s.status !== 'completed');
+    const noPlan = students.filter((s) => !planned.has(s.id));
     return {
-      sessions_today: sessions.filter((s) => s.status === 'scheduled' && String(s.starts_at).slice(0, 10) === today).length,
+      sessions_today: todays.length,
       sessions_week: sessions.filter((s) => s.status === 'scheduled' && String(s.starts_at).slice(0, 10) >= today && String(s.starts_at).slice(0, 10) <= addDays(today, 7)).length,
       requested: sessions.filter((s) => s.status === 'requested').length,
-      overdue_followups: sessions.filter((s) => s.next_action_at && String(s.next_action_at).slice(0, 10) < today && s.status !== 'completed').length,
-      students_without_plan: students.filter((s) => !planned.has(s.id)).length,
+      overdue_followups: overdue.length,
+      students_without_plan: noPlan.length,
+      list_sessions_today: todays.slice(0, 8).map((s) => ({ id: s.id, title: s.title, student_id: s.student_id, full_name: s.full_name, starts_at: s.starts_at })),
+      list_overdue: overdue.slice(0, 8).map((s) => ({ id: s.id, title: s.title, student_id: s.student_id, full_name: s.full_name, next_action: s.next_action, next_action_at: s.next_action_at })),
+      list_without_plan: noPlan.slice(0, 8).map((s) => ({ id: s.id, full_name: s.full_name, grade: s.grade, class_name: s.class_name })),
     };
   });
 
@@ -492,6 +499,127 @@ export default function register(r) {
     return all(`SELECT x.*, u.full_name, s.grade, c.name class_name FROM attendance_excuses x
       JOIN users u ON u.id=x.student_id JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id
       ORDER BY x.id DESC LIMIT 200`).filter((x) => ids.has(x.student_id));
+  });
+
+  // بانک مباحث
+  r.get('/api/counselor/topics', C, (ctx) => {
+    ensureCounselor(ctx);
+    const grade = Number(ctx.query.grade);
+    return { grade: Number.isInteger(grade) ? grade : null, subjects: topicsFor(grade) };
+  });
+
+  // ردیاب اجرای برنامه در برابر پومودورو
+  r.get('/api/counselor/plans/execution', C, (ctx) => {
+    const student = ownStudent(ctx, ctx.query.student_id);
+    const week = dateOnly(ctx.query.week_start, 'شروع هفته');
+    const plan = get('SELECT * FROM counselor_plans WHERE student_id=? AND week_start=?', student.id, week);
+    const tasks = plan ? safeJson(plan.tasks_json) : [];
+    const from = week, to = addDays(week, 6);
+    const pomos = all('SELECT date, subject, SUM(minutes) minutes FROM pomodoros WHERE student_id=? AND date>=? AND date<=? GROUP BY date, subject', student.id, from, to);
+    const byDay = {};
+    for (let i = 0; i < 7; i++) byDay[addDays(week, i)] = { planned: 0, actual: 0, done: 0, missed: 0, pending: 0, outside: 0, subjects: {} };
+    for (const p of pomos) {
+      const day = byDay[String(p.date).slice(0, 10)];
+      if (!day) continue;
+      day.actual += Number(p.minutes) || 0;
+      day.subjects[p.subject] = (day.subjects[p.subject] || 0) + (Number(p.minutes) || 0);
+    }
+    const today = ymd();
+    const rows = tasks.map((t, index) => {
+      const date = addDays(week, t.weekday);
+      const day = byDay[date];
+      const planned = Math.max(1, Number(t.target) || 1) * 25;
+      if (day) day.planned += planned;
+      const status = t.done ? 'done' : (date < today ? 'missed' : 'pending');
+      if (day) day[status]++;
+      return { index, date, weekday: t.weekday, subject: t.subject, title: t.title, target: t.target, planned_minutes: planned, done: !!t.done, status };
+    });
+    const learnedSubjects = new Set(tasks.map((t) => t.subject));
+    for (const [date, day] of Object.entries(byDay)) {
+      for (const [subject, minutes] of Object.entries(day.subjects)) if (!learnedSubjects.has(subject)) day.outside += minutes;
+      day.actual_pct = day.planned ? Math.min(100, Math.round((day.actual / day.planned) * 100)) : (day.actual ? 100 : 0);
+    }
+    return { week_start: week, tasks: rows, days: byDay, totals: { planned: rows.reduce((a, r) => a + r.planned_minutes, 0), done: rows.filter((r) => r.status === 'done').length, missed: rows.filter((r) => r.status === 'missed').length, pending: rows.filter((r) => r.status === 'pending').length } };
+  });
+
+  // تحلیل آزمون: ضعف مبحثی + مقایسه با هدف + پیشنهاد اقدام
+  r.get('/api/counselor/students/:id/analysis', C, (ctx) => {
+    const student = ownStudent(ctx, ctx.params.id);
+    const goal = get('SELECT target_percent FROM counselor_goals WHERE student_id=?', student.id);
+    const target = Number(goal?.target_percent) || 65;
+    const results = all(`SELECT e.id, e.title, e.subject, e.questions, r.answers, r.percent, r.created_at
+      FROM exam_results r JOIN exams e ON e.id=r.exam_id WHERE r.student_id=? ORDER BY r.created_at DESC LIMIT 5`, student.id);
+    const subjects = {};
+    const weak = [];
+    for (const r of results) {
+      let questions = [], answers = [];
+      try { questions = JSON.parse(r.questions || '[]'); } catch { questions = []; }
+      try { answers = JSON.parse(r.answers || '[]'); } catch { answers = []; }
+      questions.forEach((q, i) => {
+        const s = q.subject || r.subject || 'عمومی';
+        const entry = subjects[s] || (subjects[s] = { subject: s, total: 0, correct: 0 });
+        entry.total++;
+        const right = Number(answers[i]) === Number(q.answer);
+        if (right) entry.correct++;
+        else weak.push({ subject: s, text: String(q.text || '').slice(0, 120), exam: r.title, date: r.created_at });
+      });
+    }
+    const subjectRows = Object.values(subjects).map((s) => ({ ...s, pct: s.total ? Math.round((s.correct / s.total) * 100) : 0 })).sort((a, b) => a.pct - b.pct);
+    const avg = results.length ? Math.round((results.reduce((a, r) => a + Number(r.percent || 0), 0) / results.length) * 10) / 10 : null;
+    const suggestions = [];
+    for (const s of subjectRows.filter((x) => x.pct < 60).slice(0, 3)) suggestions.push(`تمرین هدفمند ${s.subject} با تمرکز بر مباحث ضعیف (${s.pct}٪)`);
+    if (results.length && avg != null && avg < target) suggestions.push(`فاصله با هدف: ${Math.round(target - avg)} واحد — افزایش ساعت مطالعه و مرور آزمون‌های قبل`);
+    if (!results.length) suggestions.push('هنوز نتیجهٔ آزمونی ثبت نشده؛ با یک آزمون تشخیصی شروع کنید');
+    return { exams: results.length, avg, target, gap: avg == null ? null : Math.round((avg - target) * 10) / 10, subjects: subjectRows, weak: weak.slice(0, 8), suggestions };
+  });
+  r.put('/api/counselor/students/:id/goal', C, (ctx) => {
+    const student = ownStudent(ctx, ctx.params.id);
+    const target = Math.max(0, Math.min(100, Number(ctx.body?.target_percent) || 0));
+    if (!target) fail(400, 'هدف درصدی معتبر نیست');
+    run(`INSERT INTO counselor_goals (student_id, target_percent, note, updated_at) VALUES (?,?,?,datetime('now'))
+      ON CONFLICT(student_id) DO UPDATE SET target_percent=excluded.target_percent, note=excluded.note, updated_at=datetime('now')`, student.id, target, clampStr(ctx.body?.note, 300));
+    return { ok: true, target };
+  });
+
+  // دستیار هوشمند تحلیل و پیشنهاد برنامه (قاعده‌محور؛ بدون ارسال دادهٔ دانش‌آموز به بیرون)
+  r.get('/api/counselor/students/:id/ai-insight', C, (ctx) => {
+    const student = ownStudent(ctx, ctx.params.id);
+    const analysis = (() => {
+      const results = all(`SELECT e.subject, e.questions, r.answers, r.percent FROM exam_results r JOIN exams e ON e.id=r.exam_id WHERE r.student_id=? ORDER BY r.created_at DESC LIMIT 5`, student.id);
+      const subjects = {};
+      for (const r of results) {
+        let qs = [], ans = [];
+        try { qs = JSON.parse(r.questions || '[]'); } catch { qs = []; }
+        try { ans = JSON.parse(r.answers || '[]'); } catch { ans = []; }
+        qs.forEach((q, i) => { const s = q.subject || r.subject || 'عمومی'; const e = subjects[s] || (subjects[s] = { total: 0, correct: 0 }); e.total++; if (Number(ans[i]) === Number(q.answer)) e.correct++; });
+      }
+      return Object.entries(subjects).map(([s, v]) => ({ subject: s, pct: v.total ? Math.round((v.correct / v.total) * 100) : 0 })).sort((a, b) => a.pct - b.pct);
+    })();
+    const study = get('SELECT COALESCE(SUM(minutes),0) m FROM pomodoros WHERE student_id=? AND date>=?', student.id, addDays(ymd(), -7)).m;
+    const bullets = [];
+    if (analysis.length) bullets.push(`ضعیف‌ترین درس: ${analysis[0].subject} (${analysis[0].pct}٪)`);
+    bullets.push(study < 120 ? `مطالعهٔ هفتهٔ گذشته ${Math.round(study)} دقیقه است؛ کمتر از حد انتظار` : `مطالعهٔ هفتهٔ گذشته ${Math.round(study)} دقیقه است`);
+    bullets.push('پیشنهاد: ۳ جلسه تمرین هدفمند برای درس ضعیف + یک مرور آزمون قبلی در برنامهٔ هفته');
+    const order = analysis.slice(0, 2).map((a) => a.subject);
+    const pool = order.length ? order : ['ریاضی', 'علوم'];
+    const tasks = Array.from({ length: 4 }, (_, i) => ({ weekday: (i + 1) % 7, subject: pool[i % pool.length], title: `تمرین هدفمند ${pool[i % pool.length]}`, target: 2, done: false }));
+    return { source: 'rules', generated_at: new Date().toISOString(), bullets, suggested_tasks: tasks, subjects: analysis, study_minutes_week: Math.round(study) };
+  });
+  r.post('/api/counselor/students/:id/ai-plan', C, (ctx) => {
+    const student = ownStudent(ctx, ctx.params.id);
+    if (ctx.body?.confirm !== true) fail(400, 'تأیید مشاور لازم است');
+    const week = dateOnly(ctx.body?.week_start, 'شروع هفته');
+    const raw = Array.isArray(ctx.body?.tasks) ? ctx.body.tasks : [];
+    if (!raw.length || raw.length > 50) fail(400, 'فهرست فعالیت معتبر نیست');
+    const tasks = raw.map((t) => {
+      const weekday = Number(t.weekday), target = Number(t.target) || 1;
+      if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) fail(400, 'روز فعالیت نامعتبر است');
+      return { weekday, subject: clampStr(t.subject, 80) || 'مرور', title: clampStr(t.title, 120) || 'تمرین', target: Math.max(1, Math.min(20, target)), done: false };
+    });
+    run(`INSERT INTO counselor_plans (student_id,counselor_id,week_start,tasks_json) VALUES (?,?,?,?)
+      ON CONFLICT(student_id,week_start) DO UPDATE SET counselor_id=excluded.counselor_id,tasks_json=excluded.tasks_json,updated_at=datetime('now')`,
+      student.id, ctx.user.id, week, JSON.stringify(tasks));
+    return { ok: true, count: tasks.length };
   });
 
   // Managers can provision counselors & section leads in their own center. Admins must select one.

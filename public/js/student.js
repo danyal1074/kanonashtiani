@@ -50,6 +50,7 @@ export const nav = (me) => [
   { path: '/assignments', icon: 'clipboard', label: 'تکالیف' },
   { path: '/exams', icon: 'file-check', label: 'آزمون‌ها' },
   { path: '/qb-builder', icon: 'sparkles', label: 'ساخت آزمون' },
+  { path: '/plan', icon: 'clipboard', label: 'برنامهٔ مشاور' },
   { path: '/agenda', icon: 'calendar', label: 'برنامهٔ من' },
   { path: '/results', icon: 'award', label: 'کارنامه و نتایج' },
   { path: '/search', icon: 'search', label: 'جست‌وجو' },
@@ -378,6 +379,17 @@ async function resultDetail(el, { id }) {
 const jdatetime_ = (s) => `${jdate(s)} - ساعت ${jtime(s)}`;
 
 // ================= جست‌وجو، برنامهٔ من و کارنامهٔ چاپی دانش‌آموز =================
+async function studentCounselorPlan(el){
+  const d=await api('/api/student/plan');
+  const days=['شنبه','یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه'];
+  setHead('برنامهٔ مشاور', 'برنامهٔ هفتهٔ جاری', '<a class="btn ghost sm" href="#/agenda">تقویم من</a>');
+  const draw=()=>{
+   el.innerHTML = d.tasks.length ? `<div class="stack" style="gap:10px">${days.map((label,wd)=>{const list=d.tasks.filter(t=>t.weekday===wd);return list.length?`<div class="card"><div class="card-title">${label}</div><div class="list">${list.map(t=>`<label class="list-item"><input type="checkbox" data-task="${t.index}" ${t.done?'checked':''} style="margin-inline-end:8px"><div class="grow"><b class="small">${esc(t.subject)} — ${esc(t.title)}</b><div class="tiny muted">هدف: ${fa(t.target)} پومودورو</div></div></label>`).join('')}</div></div>`:'';}).join('')}</div>` : `<div class="card">${empty('calendar','برنامه‌ای برای این هفته ثبت نشده است.')}</div>`;
+   on(el,'change','[data-task]',async (e,b)=>{try{await post('/api/student/plan/task',{index:Number(b.dataset.task),done:b.checked});d.tasks[Number(b.dataset.task)].done=b.checked;toast(b.checked?'آفرین! انجام شد':'علامت برداشته شد','ok');}catch(err){toast(err.message,'err');}});
+  };
+  draw();
+}
+
 async function studentSearch(el) {
   const q = new URLSearchParams(location.hash.split('?')[1] || '').get('q') || '';
   setHead('جست‌وجو', 'آزمون، تکلیف، فایل یا کتاب');
@@ -803,6 +815,7 @@ const baseRoutes = [
   { path: '/qb-report/:id', view: qbReportView },
   { path: '/qb-pages', view: qbPagesView },
   { path: '/search', view: studentSearch },
+  { path: '/plan', view: studentCounselorPlan },
   { path: '/agenda', view: studentAgenda },
   { path: '/practice/:id', view: practiceWrong },
   { path: '/results', view: results },

@@ -121,7 +121,17 @@ export async function startOnlineClass(centerId, id, teacherId) {
   const row = get('SELECT * FROM online_classes WHERE id=? AND center_id=? AND archived=0', Number(id), centerId);
   if (!row) throw new Error('کلاس آنلاین پیدا نشد');
   if (row.teacher_id !== teacherId) throw new Error('این کلاس متعلق به شما نیست');
-  return classroomCall('POST', '/integrations/kanoon/panel/classes/start', { externalId: row.ext_id });
+  const start = (ext) => classroomCall('POST', '/integrations/kanoon/panel/classes/start', { externalId: ext });
+  try {
+    return await start(row.ext_id);
+  } catch (e) {
+    // اگر کلاس در سامانهٔ کلاس مجازی نبود (مثلاً ارسال اولیه ناموفق بوده) یک‌بار بساز و دوباره تلاش کن
+    if (e instanceof ClassroomError && e.status === 404) {
+      await pushOnlineClass(row);
+      return start(row.ext_id);
+    }
+    throw e;
+  }
 }
 
 export async function archiveOnlineClass(centerId, id) {  ensureOnlineTable();

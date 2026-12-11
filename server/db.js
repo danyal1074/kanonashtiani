@@ -1383,6 +1383,15 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
     add('next_action_at', 'TEXT');
     add('reminded_at', 'TEXT');
   },
+  // نسخه ۵۳: هدف درصدی دانش‌آموز برای مشاور
+  (database) => {
+    database.exec(`CREATE TABLE IF NOT EXISTS counselor_goals (
+      student_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      target_percent REAL NOT NULL DEFAULT 65,
+      note TEXT,
+      updated_at TEXT DEFAULT (datetime('now'))
+    )`);
+  },
 ];
 
 export function migrate(database = db) {

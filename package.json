@@ -40,6 +40,7 @@
     "test:student-upgrades": "node scripts/test-student-upgrades.mjs",
     "test:counselor-upgrades": "node scripts/test-counselor-upgrades.mjs",
     "test:counselor-mid": "node scripts/test-counselor-mid.mjs",
+    "test:counselor-full": "node scripts/test-counselor-full.mjs",
     "test:classroom": "node scripts/test-classroom.mjs",
     "test:teacher-look": "node scripts/test-teacher-look.mjs",
     "test:messenger": "node scripts/test-messenger.mjs",

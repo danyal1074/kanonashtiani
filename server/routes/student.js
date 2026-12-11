@@ -104,6 +104,27 @@ export default function register(r) {
     if (!classroomEnabled()) return { enabled: true, classes: local };
     try { return { enabled: true, classes: [...local, ...(await listClasses(ctx.user.id))] }; } catch (e) { classroomFail(e); }
   });
+  // ---------- برنامهٔ هفتگی مشاور ----------
+  r.get('/api/student/plan', S, (ctx) => {
+    const week = weekStart();
+    const plan = get('SELECT tasks_json FROM counselor_plans WHERE student_id=? AND week_start=?', ctx.user.id, week);
+    let tasks = [];
+    try { tasks = plan ? JSON.parse(plan.tasks_json || '[]') : []; } catch { tasks = []; }
+    return { week_start: week, tasks: tasks.map((t, index) => ({ index, weekday: t.weekday, subject: t.subject, title: t.title, target: t.target, done: !!t.done })) };
+  });
+  r.post('/api/student/plan/task', S, (ctx) => {
+    const week = weekStart();
+    const plan = get('SELECT tasks_json FROM counselor_plans WHERE student_id=? AND week_start=?', ctx.user.id, week);
+    if (!plan) fail(404, 'برنامه‌ای برای این هفته ثبت نشده است');
+    let tasks = [];
+    try { tasks = JSON.parse(plan.tasks_json || '[]'); } catch { tasks = []; }
+    const index = Number(ctx.body?.index);
+    if (!Number.isInteger(index) || !tasks[index]) fail(400, 'فعالیت پیدا نشد');
+    tasks[index] = { ...tasks[index], done: ctx.body?.done !== false };
+    run("UPDATE counselor_plans SET tasks_json=?, updated_at=datetime('now') WHERE student_id=? AND week_start=?", JSON.stringify(tasks), ctx.user.id, week);
+    return { ok: true, done: tasks[index].done };
+  });
+
   // ---------- درخواست توجیه غیبت ----------
   r.get('/api/student/excuses', S, (ctx) => all(`SELECT e.*, c.name class_name FROM attendance_excuses e LEFT JOIN classes c ON c.id=e.class_id
     WHERE e.student_id=? ORDER BY e.id DESC LIMIT 50`, ctx.user.id));
