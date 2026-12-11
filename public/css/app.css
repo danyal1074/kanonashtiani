@@ -374,6 +374,8 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
 .option:hover { border-color: var(--teal-400); }
 .option.sel { border-color: var(--teal-600); background: var(--teal-50); }
 .option.sel .k { background: var(--teal-700); color: var(--white); }
+.option:has(input[type=radio]:checked) { border-color: var(--teal-600); background: var(--teal-50); box-shadow: 0 0 0 1px var(--teal-400) inset; }
+.option:has(input[type=radio]:checked) .k { background: var(--teal-700); color: var(--white); }
 .option.right { border-color: var(--green-500); background: #F3FAF5; }
 .option.wrong { border-color: var(--red-600); background: var(--red-100); }
 .q-dots { display: flex; flex-wrap: wrap; gap: 6px; }

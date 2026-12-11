@@ -260,7 +260,7 @@ export async function studentHooshExamView(el, { id }) {
     const qid = inp.name.slice(2);
     answers[qid] = Number(inp.value);
     const card = inp.closest('.card');
-    $$('.option', card).forEach((o) => o.classList.toggle('selected', o.contains(inp)));
+    $$('.option', card).forEach((o) => { const on = o.contains(inp); o.classList.toggle('sel', on); o.setAttribute('aria-checked', String(on)); });
   });
   on(el, 'click', '[data-hz-page]', (_e, btn) => {
     const box = btn.closest('.card').querySelector('.hz-page-box');
