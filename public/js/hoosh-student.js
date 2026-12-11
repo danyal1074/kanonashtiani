@@ -256,11 +256,45 @@ export async function studentHooshExamView(el, { id }) {
     </div>
   </form>`;
 
+  const paintOption = (card, inp) => {
+    $$('.option', card).forEach((o) => {
+      const on = o.contains(inp);
+      o.classList.toggle('sel', on);
+      o.setAttribute('aria-checked', String(on));
+      // رنگ‌آمیزی مستقیم تا مستقل از قالب/کش CSS همیشه دیده شود
+      if (on) {
+        o.style.setProperty('background-image', 'none', 'important');
+        o.style.setProperty('background-color', '#d9f2f2', 'important');
+        o.style.setProperty('border-color', '#0b5f66', 'important');
+        o.style.setProperty('outline', '2px solid #0b5f66', 'important');
+        o.style.setProperty('outline-offset', '-2px', 'important');
+        const k = o.querySelector('.k');
+        if (k) { k.style.setProperty('background', '#0b5f66', 'important'); k.style.setProperty('color', '#fff', 'important'); }
+        if (!o.querySelector('.hz-sel-badge')) {
+          const b = document.createElement('span');
+          b.className = 'hz-sel-badge';
+          b.textContent = '✓ انتخاب شد';
+          b.style.cssText = 'margin-inline-start:auto;font-size:11px;font-weight:700;color:#fff;background:#0b5f66;border-radius:999px;padding:2px 8px;white-space:nowrap';
+          o.appendChild(b);
+        }
+      } else {
+        for (const p of ['background-image', 'background-color', 'border-color', 'outline', 'outline-offset']) o.style.removeProperty(p);
+        o.querySelector('.hz-sel-badge')?.remove();
+        const k = o.querySelector('.k');
+        if (k) { k.style.removeProperty('background'); k.style.removeProperty('color'); }
+      }
+    });
+  };
+  on(el, 'click', '.option', (_e, lab) => {
+    const inp = lab.querySelector('input[type=radio]');
+    if (!inp) return;
+    inp.checked = true;
+    answers[inp.name.slice(2)] = Number(inp.value);
+    paintOption(inp.closest('.card'), inp);
+  });
   on(el, 'change', 'input[type=radio]', (_e, inp) => {
-    const qid = inp.name.slice(2);
-    answers[qid] = Number(inp.value);
-    const card = inp.closest('.card');
-    $$('.option', card).forEach((o) => { const on = o.contains(inp); o.classList.toggle('sel', on); o.setAttribute('aria-checked', String(on)); });
+    answers[inp.name.slice(2)] = Number(inp.value);
+    paintOption(inp.closest('.card'), inp);
   });
   on(el, 'click', '[data-hz-page]', (_e, btn) => {
     const box = btn.closest('.card').querySelector('.hz-page-box');

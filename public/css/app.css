@@ -376,6 +376,13 @@ table.table { width: 100%; border-collapse: separate; border-spacing: 0; font-si
 .option.sel .k { background: var(--teal-700); color: var(--white); }
 .option:has(input[type=radio]:checked) { border-color: var(--teal-600); background: var(--teal-50); box-shadow: 0 0 0 1px var(--teal-400) inset; }
 .option:has(input[type=radio]:checked) .k { background: var(--teal-700); color: var(--white); }
+
+/* گزینهٔ انتخاب‌شده — مستقل از قالب/تم */
+body .option.sel { border-color: #0b5f66 !important; background: #e6f4f4 !important; box-shadow: 0 0 0 2px rgba(11,95,102,.3) !important; }
+body .option.sel .k { background: #0b5f66 !important; color: #fff !important; }
+body .option.sel::after { content: "✓"; margin-inline-start: auto; font-weight: 700; color: #0b5f66; }
+body.student-elementary .option.sel { border-color: #0b5f66; background: #e6f4f4; }
+body.student-elementary .option.sel .k { background: #0b5f66; color: #fff; }
 .option.right { border-color: var(--green-500); background: #F3FAF5; }
 .option.wrong { border-color: var(--red-600); background: var(--red-100); }
 .q-dots { display: flex; flex-wrap: wrap; gap: 6px; }
