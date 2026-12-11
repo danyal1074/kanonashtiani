@@ -307,6 +307,7 @@ export default function register(r) {
     const attendee = ['student', 'parent', 'both'].includes(ctx.body.attendee) ? ctx.body.attendee : 'student';
     const duration = Math.max(10, Math.min(180, Number(ctx.body.duration_min) || 30));
     const nextAt = ctx.body.next_action_at ? counselorSessionStart(ctx.body.next_action_at) : null;
+    assertNoConflict(ctx, start, duration);
     const result = run(`INSERT INTO counselor_sessions (student_id,counselor_id,title,starts_at,notes,kind,duration_min,attendee,next_action,next_action_at)
       VALUES (?,?,?,?,?,?,?,?,?,?)`, student.id, ctx.user.id, title, start, clampStr(ctx.body.notes, 3000), kind, duration, attendee,
       clampStr(ctx.body.next_action, 500) || null, nextAt);
@@ -322,6 +323,7 @@ export default function register(r) {
     const attendee = ['student', 'parent', 'both'].includes(b.attendee) ? b.attendee : (session.attendee || 'student');
     const duration = b.duration_min == null ? (session.duration_min || 30) : Math.max(10, Math.min(180, Number(b.duration_min) || 30));
     const nextAt = b.next_action_at === null ? null : (b.next_action_at == null ? session.next_action_at : counselorSessionStart(b.next_action_at));
+    assertNoConflict(ctx, start, duration, session.id);
     run(`UPDATE counselor_sessions SET status=?,title=?,starts_at=?,notes=?,kind=?,duration_min=?,attendee=?,outcome=?,next_action=?,next_action_at=? WHERE id=? AND counselor_id=?`,
       status, title, start, b.notes == null ? session.notes : clampStr(b.notes, 3000), kind, duration, attendee,
       b.outcome == null ? session.outcome : clampStr(b.outcome, 1000), b.next_action == null ? session.next_action : clampStr(b.next_action, 500), nextAt,
@@ -412,6 +414,84 @@ export default function register(r) {
     const r2 = run('INSERT INTO announcements (center_id, title, body, target_type, target_value, author_id) VALUES (?,?,?,?,?,?)',
       ctx.user.center_id, title, body, type, value, ctx.user.id);
     return { ok: true, id: Number(r2.lastInsertRowid) };
+  });
+
+  // بررسی تداخل زمانی جلسات
+  const assertNoConflict = (ctx, startsAt, duration, excludeId = 0) => {
+    const start = new Date(startsAt).getTime(), end = start + Math.max(10, Number(duration) || 30) * 60000;
+    const clash = sessionRows(ctx).find((s) => s.id !== excludeId && s.status !== 'cancelled'
+      && start < new Date(s.starts_at).getTime() + (Number(s.duration_min) || 30) * 60000
+      && new Date(s.starts_at).getTime() < end);
+    if (clash) fail(400, `این زمان با جلسهٔ «${clash.title}» (${clash.full_name}) تداخل دارد`);
+  };
+
+  // هشدار ریسک با دلیل
+  r.get('/api/counselor/risk', C, (ctx) => {
+    ensureCounselor(ctx);
+    const week = weekStart();
+    const planned = new Set(all('SELECT student_id FROM counselor_plans WHERE week_start=?', week).map((r) => r.student_id));
+    return studentRows(ctx).map((s) => {
+      const reasons = [];
+      if (s.avg_percent != null && Number(s.avg_percent) < 50) reasons.push(`میانگین آزمون ${Math.round(s.avg_percent)}٪`);
+      if (Number(s.absences) >= 2) reasons.push(`${faNum(s.absences)} غیبت در ۳۰ روز`);
+      if (Number(s.week_minutes) < 60) reasons.push('مطالعهٔ کمتر از ۱ ساعت در هفته');
+      if (!planned.has(s.id)) reasons.push('بدون برنامهٔ این هفته');
+      return { id: s.id, full_name: s.full_name, grade: s.grade, class_name: s.class_name, avatar: s.avatar, status: s.status, reasons };
+    }).filter((s) => s.reasons.length).sort((a, b) => b.reasons.length - a.reasons.length);
+  });
+
+  // قالب‌های آمادهٔ برنامهٔ هفتگی
+  const PLAN_TEMPLATES = {
+    review: { title: 'هفتهٔ مرور و تست', tasks: [
+      { weekday: 0, subject: 'ریاضی', title: 'مرور فصل و ۲۰ تست', target: 2 },
+      { weekday: 1, subject: 'علوم', title: 'مرور درس و خلاصه‌نویسی', target: 2 },
+      { weekday: 2, subject: 'ریاضی', title: 'حل تمرین‌های سخت', target: 2 },
+      { weekday: 3, subject: 'ادبیات', title: 'قرابت و آرایه', target: 1 },
+      { weekday: 4, subject: 'علوم', title: 'تست و رفع اشکال', target: 2 },
+      { weekday: 5, subject: 'مرور کل', title: 'جمع‌بندی هفته', target: 1 },
+    ] },
+    recover: { title: 'هفتهٔ جبران عقب‌افتادگی', tasks: [
+      { weekday: 0, subject: 'ریاضی', title: 'جبران مباحث جامانده', target: 3 },
+      { weekday: 1, subject: 'علوم', title: 'جبران مباحث جامانده', target: 3 },
+      { weekday: 2, subject: 'ریاضی', title: 'تمرین هدفمند', target: 2 },
+      { weekday: 3, subject: 'ادبیات', title: 'مطالعهٔ عمیق', target: 2 },
+      { weekday: 4, subject: 'علوم', title: 'آزمون کوچک', target: 2 },
+    ] },
+    exam: { title: 'آمادگی آزمون', tasks: [
+      { weekday: 0, subject: 'ریاضی', title: 'حل آزمون شبیه‌ساز', target: 3 },
+      { weekday: 1, subject: 'علوم', title: 'مرور نکات کلیدی', target: 2 },
+      { weekday: 2, subject: 'ریاضی', title: 'تحلیل غلط‌ها', target: 2 },
+      { weekday: 3, subject: 'ادبیات', title: 'مرور سریع', target: 1 },
+      { weekday: 4, subject: 'مرور کل', title: 'جمع‌بندی نهایی', target: 2 },
+    ] },
+  };
+  r.get('/api/counselor/plan-templates', C, (ctx) => { ensureCounselor(ctx); return PLAN_TEMPLATES; });
+
+  // کپی برنامهٔ هفتهٔ قبل (یا قالب آماده) برای یک دانش‌آموز
+  r.post('/api/counselor/plans/:student_id/copy', C, (ctx) => {
+    const student = ownStudent(ctx, ctx.params.student_id);
+    const week = dateOnly(ctx.body?.week_start, 'شروع هفته');
+    let tasks = null;
+    if (ctx.body?.template && PLAN_TEMPLATES[ctx.body.template]) tasks = PLAN_TEMPLATES[ctx.body.template].tasks;
+    if (!tasks) {
+      const from = dateOnly(ctx.body?.from_week, 'هفتهٔ مبدأ');
+      const prev = get('SELECT tasks_json FROM counselor_plans WHERE student_id=? AND week_start=?', student.id, from);
+      if (!prev) fail(404, 'برنامه‌ای برای هفتهٔ مبدأ پیدا نشد');
+      tasks = safeJson(prev.tasks_json).map((t) => ({ ...t, done: false }));
+    }
+    run(`INSERT INTO counselor_plans (student_id,counselor_id,week_start,tasks_json) VALUES (?,?,?,?)
+      ON CONFLICT(student_id,week_start) DO UPDATE SET counselor_id=excluded.counselor_id,tasks_json=excluded.tasks_json,updated_at=datetime('now')`,
+      student.id, ctx.user.id, week, JSON.stringify(tasks));
+    return { ok: true, count: tasks.length };
+  });
+
+  // درخواست‌های توجیه غیبت در محدودهٔ مشاور
+  r.get('/api/counselor/excuses', C, (ctx) => {
+    ensureCounselor(ctx);
+    const ids = new Set(studentRows(ctx).map((s) => s.id));
+    return all(`SELECT x.*, u.full_name, s.grade, c.name class_name FROM attendance_excuses x
+      JOIN users u ON u.id=x.student_id JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id
+      ORDER BY x.id DESC LIMIT 200`).filter((x) => ids.has(x.student_id));
   });
 
   // Managers can provision counselors & section leads in their own center. Admins must select one.
