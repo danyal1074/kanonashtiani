@@ -1234,17 +1234,46 @@ async function shopAdmin(el, _p, me) {
 }
 
 // حساب‌های مستقل مشاور؛ تنها مدیر کانون به ساخت و ویرایش دسترسی دارد.
-function counselorClassFields(classes,selected,prefix) {
+// حساب‌های مستقل مشاور؛ تنها مدیر کانون به ساخت و ویرایش دسترسی دارد.
+function counselorClassFields(classes, selected, prefix) {
   const chosen = new Set(selected || []);
-  return `<fieldset class="card flat"><legend>کلاس‌های مجاز مشاوره</legend><label for="${prefix}Mode">محدودهٔ کلاس‌ها</label><select class="input" id="${prefix}Mode"><option value="all" ${selected === null ? 'selected' : ''}>همهٔ کلاس‌های پایه‌های مجاز</option><option value="selected" ${selected !== null ? 'selected' : ''}>فقط کلاس‌های انتخاب‌شده</option></select><div id="${prefix}Classes" class="row wrap" style="gap:8px;margin-top:8px">${classes.map(c=>`<label class="chip"><input type="checkbox" data-counselor-class="${prefix}" value="${c.id}" ${chosen.has(c.id)?'checked':''}>پایه ${gradeName(c.grade)} ـ ${esc(c.name)}</label>`).join('') || '<span class="muted">هنوز کلاسی ثبت نشده است.</span>'}</div><p class="tiny muted">محدودهٔ پایه و کلاس هم‌زمان اعمال می‌شوند. در حالت «فقط کلاس‌های انتخاب‌شده»، انتخاب خالی یعنی نداشتن دسترسی به دانش‌آموزان.</p></fieldset>`;
+  const byGrade = new Map();
+  for (const c of classes || []) {
+    const g = Number(c.grade);
+    if (!byGrade.has(g)) byGrade.set(g, []);
+    byGrade.get(g).push(c);
+  }
+  const groups = [...byGrade.entries()].sort((a, b) => a[0] - b[0]).map(([g, list]) => `
+    <div style="margin-top:8px;width:100%">
+      <div class="tiny muted" style="margin-bottom:4px">پایه ${gradeName(g)}</div>
+      <div class="row wrap" style="gap:8px">${list.map((c) => `<label class="chip"><input type="checkbox" data-counselor-class="${prefix}" value="${c.id}" ${chosen.has(c.id) ? 'checked' : ''}>${esc(c.name)} <span class="tiny muted">(${fa(c.students || 0)} نفر)</span></label>`).join('')}</div>
+    </div>`).join('');
+  return `<fieldset class="card flat"><legend>کلاس‌های مجاز مشاوره</legend>
+    <label for="${prefix}Mode">محدودهٔ کلاس‌ها</label>
+    <select class="input" id="${prefix}Mode">
+      <option value="all" ${selected === null ? 'selected' : ''}>همهٔ کلاس‌های پایه‌های مجاز</option>
+      <option value="selected" ${selected !== null ? 'selected' : ''}>فقط کلاس‌های انتخاب‌شده</option>
+    </select>
+    <div id="${prefix}Classes" class="row wrap" style="gap:8px;margin-top:8px">${groups || '<span class="muted">هنوز کلاسی ثبت نشده است.</span>'}</div>
+    <p class="tiny muted">برای محدودکردن مشاور به یک کلاس خاص (مثلاً کلاس دختران یا پسران)، همان کلاس را تیک بزنید؛ لازم نیست «محدوده» را دستی تغییر دهید.</p></fieldset>`;
 }
-function bindCounselorClassFields(root,prefix) {
-  const select=$(`#${prefix}Mode`,root), box=$(`#${prefix}Classes`,root);
-  const update=()=>{box.hidden=select.value==='all';$$('input',box).forEach(c=>c.disabled=select.value==='all');};
-  select.onchange=update;update();
+function bindCounselorClassFields(root, prefix) {
+  const select = $(`#${prefix}Mode`, root);
+  const box = $(`#${prefix}Classes`, root);
+  if (!select || !box) return;
+  const chips = $$(`[data-counselor-class="${prefix}"]`, root);
+  const sync = () => {
+    const any = chips.some((c) => c.checked);
+    if (any) select.value = 'selected';
+    else if (select.value === 'selected') select.value = 'all';
+  };
+  chips.forEach((c) => { c.disabled = false; c.onchange = sync; });
+  select.onchange = () => { /* انتخاب دستی «همه» یعنی پاک‌کردن تیک‌ها */ if (select.value === 'all') chips.forEach((c) => { c.checked = false; }); };
+  sync();
 }
-function readCounselorClassFields(root,prefix) {
-  return $(`#${prefix}Mode`,root).value==='all' ? null : $$(`[data-counselor-class="${prefix}"]:checked`,root).map(c=>Number(c.value));
+function readCounselorClassFields(root, prefix) {
+  const checked = $$(`[data-counselor-class="${prefix}"]:checked`, root).map((c) => Number(c.value));
+  return checked.length ? checked : null;
 }
 async function counselors(el, params, me) {
   setHead('مدیریت مشاوران و مسئولان مقطع', 'ساخت حساب مشاور، مسئول مقطع ابتدایی و مسئول مقطع متوسطه اول', '<button class="btn sm soft" id="newElemLead">+ مسئول مقطع ابتدایی</button> <button class="btn sm soft" id="newMidLead">+ مسئول مقطع متوسطه اول</button> <button class="btn sm" id="newCounselor">مشاور جدید</button> <details class="ad-dd"><summary class="btn ghost sm" aria-label="امکانات بیشتر">' + icon('more', { size: 17 }) + '</summary><div class="ad-dd-menu"><button type="button" id="delAllCo" class="danger">' + icon('trash', { size: 16 }) + ' حذف همهٔ مشاوران…</button></div></details>');
