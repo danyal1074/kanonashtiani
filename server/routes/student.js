@@ -12,6 +12,7 @@ import { classroomEnabled, listClasses, joinTicket, ClassroomError } from '../cl
 import { loadHooshTopics, buildHooshPdfForPages, generateHooshQuestions } from '../hoosh-studio.js';
 import { resolveBookPage } from '../book-pages.js';
 import { serveFile } from '../http.js';
+import { progressAnalysis } from '../progress.js';
 
 const S = { roles: ['student'] };
 
@@ -104,6 +105,14 @@ export default function register(r) {
     if (!classroomEnabled()) return { enabled: true, classes: local };
     try { return { enabled: true, classes: [...local, ...(await listClasses(ctx.user.id))] }; } catch (e) { classroomFail(e); }
   });
+  
+  // تحلیل توصیفی جامع پیشرفت (دانش‌آموز)
+  r.get('/api/student/progress', S, (ctx) => {
+    const out = progressAnalysis(ctx.user.center_id, ctx.user.id);
+    if (!out) fail(404, 'تحلیل در دسترس نیست');
+    return out;
+  });
+
   // ---------- برنامهٔ هفتگی مشاور ----------
   r.get('/api/student/plan', S, (ctx) => {
     const week = weekStart();

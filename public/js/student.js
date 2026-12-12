@@ -31,6 +31,7 @@ import { openPhotoPicker } from './profile-photo.js';
 // پنل دانش‌آموز
 import { api, post, put, del, esc, fa, hasIcon, AVATAR_ICONS, sgn, num, money, pct, $, $$, on, toast, busy, modal, confirmBox, setHead, avatar, isProfilePhoto, progress, ring, empty, cdHtml, countdown,
   jdate, jtime, jshort, subjIcon, subjTint, SOFT, SUBJ_COLOR, gradeName, icon, fileToData, beep, confetti, WEEKDAYS, faWeekday, ymdOf, dateField, readDate, lineChart, barChart, printOverlay, state } from './core.js';
+import { progressReportHtml } from './progress-ui.js';
 import { messagesView, announcementsView, passwordCard, bindPassword } from './common.js';
 import { gamesHub, mathRush, storyView } from './games.js';
 import { panelShop } from './shop.js';
@@ -50,6 +51,7 @@ export const nav = (me) => [
   { path: '/assignments', icon: 'clipboard', label: 'تکالیف' },
   { path: '/exams', icon: 'file-check', label: 'آزمون‌ها' },
   { path: '/qb-builder', icon: 'sparkles', label: 'ساخت آزمون' },
+  { path: '/progress', icon: 'trend', label: 'تحلیل پیشرفت' },
   { path: '/plan', icon: 'clipboard', label: 'برنامهٔ مشاور' },
   { path: '/agenda', icon: 'calendar', label: 'برنامهٔ من' },
   { path: '/results', icon: 'award', label: 'کارنامه و نتایج' },
@@ -388,6 +390,12 @@ async function studentCounselorPlan(el){
    on(el,'change','[data-task]',async (e,b)=>{try{await post('/api/student/plan/task',{index:Number(b.dataset.task),done:b.checked});d.tasks[Number(b.dataset.task)].done=b.checked;toast(b.checked?'آفرین! انجام شد':'علامت برداشته شد','ok');}catch(err){toast(err.message,'err');}});
   };
   draw();
+}
+
+async function studentProgressView(el){
+ const d=await api('/api/student/progress');
+ setHead('تحلیل پیشرفت','تحلیل توصیفی و جامع مسیر تحصیلی شما');
+ el.innerHTML=progressReportHtml(d);
 }
 
 async function studentSearch(el) {
@@ -815,6 +823,7 @@ const baseRoutes = [
   { path: '/qb-report/:id', view: qbReportView },
   { path: '/qb-pages', view: qbPagesView },
   { path: '/search', view: studentSearch },
+  { path: '/progress', view: studentProgressView },
   { path: '/plan', view: studentCounselorPlan },
   { path: '/agenda', view: studentAgenda },
   { path: '/practice/:id', view: practiceWrong },

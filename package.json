@@ -42,6 +42,7 @@
     "test:counselor-mid": "node scripts/test-counselor-mid.mjs",
     "test:counselor-full": "node scripts/test-counselor-full.mjs",
     "test:counselor-reports": "node scripts/test-counselor-reports.mjs",
+    "test:progress": "node scripts/test-progress.mjs",
     "test:classroom": "node scripts/test-classroom.mjs",
     "test:teacher-look": "node scripts/test-teacher-look.mjs",
     "test:messenger": "node scripts/test-messenger.mjs",

@@ -8,6 +8,7 @@ import { classSplitView } from './class-split.js';
 import { api, post, put, del, esc, fa, num, pct, $, $$, on, toast, busy, modal, confirmBox, setHead, avatar, progress, ring, empty, cdHtml, jdate, jtime, jshort,
   timeAgo, subjIcon, gradeName, dateField, readDate, tehranIso, fileToData, barChart, lineChart, WEEKDAYS, addDays, formData, state, en, icon, kpiCard, nameAvatar, JMONTHS, jparts, printOverlay } from './core.js';
 import { messagesView, announcementsView, accountView } from './common.js';
+import { progressReportHtml } from './progress-ui.js';
 import { openScanner, printSheet, MAX_Q } from './omr.js';
 import * as UI from './teacher-ui.js';
 import { lookModules } from './look.js';
@@ -914,7 +915,7 @@ export function studentDetailHtml(d) {
 
 async function studentDetail(el, { id }) {
   const d = await api(`/api/teacher/students/${id}`);
-  setHead(esc(d.info.full_name), 'پرونده عملکرد، مسیر یادگیری و یادداشت مشاوره', `<a class="btn ghost sm" href="#/students">→ دانش‌آموزان</a> <button class="btn soft sm" id="tDetailMove">${icon('arrow-right-left', { size: 14 })} انتقال کلاس</button> <a class="btn soft sm" href="#/messages/${id}">${icon('message', { size: 16 })} پیام</a> <button class="btn sm" id="givePts">${icon('star', { size: 16 })} امتیاز کلاسی</button>`);
+  setHead(esc(d.info.full_name), 'پرونده عملکرد، مسیر یادگیری و یادداشت مشاوره', `<button class="btn soft sm" id="tProgBtn">تحلیل جامع پیشرفت</button> <a class="btn ghost sm" href="#/students">→ دانش‌آموزان</a> <button class="btn soft sm" id="tDetailMove">${icon('arrow-right-left', { size: 14 })} انتقال کلاس</button> <a class="btn soft sm" href="#/messages/${id}">${icon('message', { size: 16 })} پیام</a> <button class="btn sm" id="givePts">${icon('star', { size: 16 })} امتیاز کلاسی</button>`);
   let steps = d.path.steps.map((s) => ({ ...s }));
   let summary = d.path.summary || '';
   el.innerHTML = studentDetailHtml(d) + `
@@ -930,6 +931,10 @@ async function studentDetail(el, { id }) {
       <textarea class="input" data-st="${i},detail" style="min-height:44px;margin-top:6px">${esc(s.detail || '')}</textarea>${s.done ? '<span class="badge green" style="margin-top:4px">انجام‌شده توسط دانش‌آموز</span>' : ''}</div>`).join('');
   };
   drawSteps();
+  $('#tProgBtn')?.addEventListener('click',()=>busy($('#tProgBtn'),async()=>{
+    try{ const pr=await api(`/api/teacher/students/${id}/progress`); modal({title:'تحلیل جامع پیشرفت',wide:true,body:progressReportHtml(pr)}); }
+    catch(err){ toast(err.message,'err'); }
+  }));
   on(el, 'input', '[data-st]', (e, t) => { const [i, k] = t.dataset.st.split(','); steps[i][k] = t.value; });
   on(el, 'change', 'select[data-st]', (e, t) => { const [i, k] = t.dataset.st.split(','); steps[i][k] = t.value; });
   on(el, 'click', '[data-rm]', (e, b) => { steps.splice(Number(b.dataset.rm), 1); drawSteps(); });

@@ -1,5 +1,6 @@
 // پنل مشاور کانون؛ تمام شاخص‌ها از اطلاعات واقعی دانش‌آموزان همین کانون محاسبه می‌شوند.
 import { api, post, put, esc, fa, num, $, $$, on, busy, toast, modal, setHead, avatar, nameAvatar, empty, jdate, jtime, jdatetime, gradeName, dateField, readDate, ymdOf, addDays, faWeekday, WEEKDAYS, tehranIso, printOverlay, state } from './core.js';
+import { progressReportHtml } from './progress-ui.js';
 import { messagesView, accountView, announcementsView } from './common.js';
 
 const LINES = {
@@ -143,7 +144,7 @@ async function profileView(el,params) {
  setHead(esc(s.full_name),`پایه ${gradeName(s.grade)}`,`<a class="btn ghost sm" href="#/students">بازگشت به دانش‌آموزان</a>`);
  let tab='overview';
  const draw=()=>{
-  el.innerHTML=`<div class="co-profile"><div class="co-profile-head">${avatar(s.avatar,'lg')}<div><h2>${esc(s.full_name)}</h2><p>پایه ${gradeName(s.grade)}${s.class_name?' • '+esc(s.class_name):''}</p></div><a class="co-detail" href="#/messages/${s.id}">${coIcon('message',18)} پیام</a></div>${tabs([['overview','نمای کلی'],['study','مطالعه'],['submissions','ارسالی به معلم و مشاور'],['exams','آزمون‌ها'],['subjects','وضعیت درسی']],[tab],'co-profile-tabs')}<div id="coProfileContent">${profileContent(d,tab)}</div></div>`;
+  el.innerHTML=`<div class="co-profile"><div class="co-profile-head">${avatar(s.avatar,'lg')}<div><h2>${esc(s.full_name)}</h2><p>پایه ${gradeName(s.grade)}${s.class_name?' • '+esc(s.class_name):''}</p></div><a class="co-detail" href="#/messages/${s.id}">${coIcon('message',18)} پیام</a></div>${tabs([['overview','نمای کلی'],['analysis','تحلیل جامع'],['study','مطالعه'],['submissions','ارسالی به معلم و مشاور'],['exams','آزمون‌ها'],['subjects','وضعیت درسی']],[tab],'co-profile-tabs')}<div id="coProfileContent">${profileContent(d,tab)}</div></div>`;
   if(tab==='overview') analysisCard(s).then(h=>{
    if(!h) return; el.insertAdjacentHTML('beforeend',h);
    $('#coGoalSave',el)?.addEventListener('click',async()=>{const v=Number($('#coGoal',el).value);try{await put(`${END}/students/${s.id}/goal`,{target_percent:v});toast('هدف ثبت شد','ok');draw();}catch(err){toast(err.message,'err');}});
@@ -156,6 +157,12 @@ async function profileView(el,params) {
     }catch(err){toast(err.message,'err');}
    });
   });
+  if(tab==='analysis'){
+   const box=$('#coProfileContent',el);
+   if(box){ box.innerHTML='<div class="co-empty">در حال تهیهٔ تحلیل جامع…</div>';
+     api(`${END}/students/${s.id}/progress`).then(pr=>{box.innerHTML=progressReportHtml(pr);}).catch(err=>{box.innerHTML='<div class="co-empty">'+esc(err.message||'تحلیل در دسترس نیست')+'</div>';});
+   }
+  }
   on(el,'click','.co-profile-tabs [data-tab]',(_e,b)=>{tab=b.dataset.tab;draw();});
   $('#coAddNote',el)?.addEventListener('click',()=>modal({title:'یادداشت پیگیری',body:'<div class="field"><label>یادداشت مشاور</label><textarea class="input" name="body" maxlength="2000" rows="5" placeholder="موضوع پیگیری و اقدام بعدی…" required></textarea></div>',actions:[{label:'ذخیره یادداشت',onClick:async m=>{const body=$('[name=body]',m).value.trim();if(!body)throw Error('یادداشت را وارد کنید');await post(`${END}/students/${s.id}/notes`,{body});const fresh=await api(`${END}/students/${s.id}`);d.notes=fresh.notes;draw();toast('یادداشت ذخیره شد','ok');}}]}));
  };

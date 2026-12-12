@@ -5,6 +5,7 @@ import { api, post, put, del, esc, fa, num, money, pct, $, $$, on, toast, busy, 
   subjIcon, gradeName, dateField, readDate, fileToData, barChart, lineChart, donut, WEEKDAYS, addDays, formData, state, en, logoHtml, timeAgo, printOverlay, icon, hasIcon, JMONTHS } from './core.js';
 import { messagesView, accountView } from './common.js';
 import { studentDetailHtml } from './teacher.js';
+import { progressReportHtml } from './progress-ui.js';
 import { managerTimetable, KINDS, kindOf } from './timetable.js';
 import { openScanner, printSheet, MAX_Q } from './omr.js';
 import { questionBankView, qbBookDetailView } from './qb-teacher.js';
@@ -1709,7 +1710,8 @@ async function studentsClassic(el) {
   });
   on(el, 'click', '[data-view]', async (e, td) => {
     const d = await api(`/api/manager/students/${td.dataset.view}`);
-    modal({ title: `${esc(d.info.avatar)} ${esc(d.info.full_name)}`, wide: true, body: studentDetailHtml(d) });
+    modal({ title: `${esc(d.info.avatar)} ${esc(d.info.full_name)}`, wide: true, body: studentDetailHtml(d) + '<div id="mgrProgress" style="margin-top:16px"></div>',
+      onOpen: (m) => { api(`/api/manager/students/${td.dataset.view}/progress`).then(pr=>{ const box=$('#mgrProgress',m); if(box) box.innerHTML=progressReportHtml(pr); }).catch(()=>{}); } });
   });
   on(el, 'click', '[data-sms]', async (e, b) => {
     const s = rows.find((x) => x.id === Number(b.dataset.sms));

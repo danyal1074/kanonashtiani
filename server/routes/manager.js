@@ -15,6 +15,7 @@ import { counselorScope, validateCounselorClasses, saveCounselorClasses, validat
 import { setSession } from './common.js';
 import { parseQuestions, examWithResults, performanceList, studentDetail } from './teacher.js';
 import { buildXlsx } from '../qb-xlsx.js';
+import { progressAnalysis } from '../progress.js';
 
 const M = { roles: ['manager'] };
 const GRADES = [4, 5, 6, 7, 8, 9];
@@ -645,6 +646,16 @@ export default function register(r) {
     if (!t) fail(404, 'حساب پیدا نشد');
     run('UPDATE users SET active=1, archived_at=NULL, archived_by=NULL WHERE id=?', t.id);
     return { ok: true, name: t.full_name };
+  });
+
+
+  // تحلیل توصیفی جامع پیشرفت (مدیر)
+  r.get('/api/manager/students/:id/progress', M, (ctx) => {
+    const st = ownStudent(ctx, Number(ctx.params.id));
+    if (!st) fail(404, 'دانش‌آموز پیدا نشد');
+    const out = progressAnalysis(ctx.user.center_id, st.id ?? Number(ctx.params.id));
+    if (!out) fail(404, 'تحلیل برای این دانش‌آموز در دسترس نیست');
+    return out;
   });
 
   // بایگانی: دانش‌آموزان حذف‌شده

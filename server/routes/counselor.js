@@ -4,6 +4,7 @@ import { all, get, run, tx } from '../db.js';
 import { fail, clampStr, toEnDigits, normalizeIranianMobile, hashPasswordAsync, ymd, addDays, weekStart } from '../util.js';
 import { sendSms, smsProvider } from '../sms.js';
 import { topicsFor } from '../topics.js';
+import { progressAnalysis } from '../progress.js';
 import { counselorScope, withinCounselorScope, validateCounselorClasses, saveCounselorClasses, validateCounselorGrades } from '../counselor-access.js';
 
 const C = { roles: ['counselor', 'teacher'] };
@@ -499,6 +500,16 @@ export default function register(r) {
     return all(`SELECT x.*, u.full_name, s.grade, c.name class_name FROM attendance_excuses x
       JOIN users u ON u.id=x.student_id JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id
       ORDER BY x.id DESC LIMIT 200`).filter((x) => ids.has(x.student_id));
+  });
+
+
+  // تحلیل توصیفی جامع پیشرفت
+  r.get('/api/counselor/students/:id/progress', C, (ctx) => {
+    const st = ownStudent(ctx, ctx.params.id);
+    ensureCounselor(ctx);
+    const out = progressAnalysis(ctx.user.center_id, st.id);
+    if (!out) fail(404, 'تحلیل برای این دانش‌آموز در دسترس نیست');
+    return out;
   });
 
   // بانک مباحث

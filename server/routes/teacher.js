@@ -7,6 +7,7 @@ import { fail, ymd, addDays, weekStart, faWeekday, clampStr, saveUpload, hashPas
 import { addPoints, totalPoints, levelOf, gradeRanking, saveExamResult, ensureLearningPath, generateLearningPath, subjectScores, markExamAbsence, examPoints } from '../logic.js';
 import { studentResults, studyWeek } from './student.js';
 import { syncStudentsLater } from '../classroom.js';
+import { progressAnalysis } from '../progress.js';
 import { ensureOnlineTable, listTeacherOnlineClasses, startOnlineClass } from '../online-classes.js';
 import { sendSms, smsProvider } from '../sms.js';
 import { generateExamQuestions, extractTextExamFromBookPages } from '../exam-ai.js';
@@ -570,6 +571,15 @@ export default function register(r) {
       FROM students s JOIN users u ON u.id=s.user_id JOIN classes c ON c.id=s.class_id WHERE s.class_id IN (${ids.map(() => '?').join(',')}) AND u.active=1
       ORDER BY c.grade, c.name, u.full_name`, ...ids) : [];
     return { classes, students: students.map((s) => ({ ...s, rate: s.total ? Math.round(((s.on_time + s.late) / s.total) * 100) : 0 })) };
+  });
+
+
+  // تحلیل توصیفی جامع پیشرفت (معلم)
+  r.get('/api/teacher/students/:id/progress', T, (ctx) => {
+    const st = ownStudent(ctx.user.id, ctx.params.id);
+    const out = progressAnalysis(ctx.user.center_id, st.id);
+    if (!out) fail(404, 'تحلیل برای این دانش‌آموز در دسترس نیست');
+    return out;
   });
 
   // ویرایش تکلیف (عنوان، توضیح، مهلت، امتیاز و پیوست)
