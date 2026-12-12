@@ -106,3 +106,61 @@ body.counselor-ui {
 @media(max-width:980px){.counselor-ui .co-header{grid-template-columns:minmax(0,1fr) auto}.counselor-ui .co-brand{min-width:0;max-width:100%;justify-self:stretch}.counselor-ui .co-brand>span:last-child{min-width:0}.counselor-ui .co-brand b{white-space:normal;overflow-wrap:anywhere;font-size:12px}.counselor-ui .co-user>span{max-width:90px;min-width:0;overflow-wrap:anywhere}}
 @media(prefers-reduced-motion:reduce){.counselor-ui *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 @media print{.counselor-ui .co-header,.counselor-ui .co-utility,.counselor-ui .bottom-nav,.counselor-ui .sidebar{display:none!important}.counselor-ui .app{padding:0;display:block}.counselor-ui .co-card{break-inside:avoid;box-shadow:none;background:#fff;border:1px solid #ccc}.counselor-ui .co-table{font-size:10px}.counselor-ui .co-table-wrap{overflow:visible}.counselor-ui .co-table td,.counselor-ui .co-table th{white-space:normal}}
+
+/* ---------- لایه‌های تازه: صف کار، ریسک، جست‌وجو، جلسات، کارنامه‌ها ---------- */
+.counselor-ui .co-muted{color:var(--muted)}
+.counselor-ui .co-page{display:flex;flex-direction:column;gap:12px}
+.counselor-ui .co-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.counselor-ui .co-grid>.co-kpi{min-height:88px;justify-content:center;padding:9px 7px}
+.counselor-ui .co-focus{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:12px}
+.counselor-ui .co-focus-card{padding:13px}
+.counselor-ui .co-focus-card .co-card-title{margin-bottom:10px;font-size:13px;gap:6px}
+.counselor-ui .co-focus-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.counselor-ui .co-focus-kpis .co-kpi{border-radius:16px;min-height:84px;padding:8px 5px;text-align:center;align-items:center;justify-content:center}
+.counselor-ui .co-focus-kpis .co-kpi strong{font-size:19px;line-height:1.3}
+.counselor-ui .co-focus-kpis .co-kpi small{font-size:9.5px;line-height:1.5}
+.counselor-ui .co-student-list{display:flex;flex-direction:column;gap:0}
+.counselor-ui .co-student-row{display:flex;align-items:center;gap:9px;padding:8px 3px;border-bottom:1px dashed var(--line);font-size:11.5px;line-height:1.6;color:var(--ink);text-decoration:none;min-width:0}
+.counselor-ui .co-student-row:last-child{border-bottom:0}
+.counselor-ui .co-student-row>span,.counselor-ui .co-student-row>.grow{min-width:0;flex:1}
+.counselor-ui .co-student-row b{font-weight:700}
+.counselor-ui .co-student-row .co-muted{font-size:10px;color:var(--muted)}
+.counselor-ui .co-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:7px}
+.counselor-ui .co-card-head b{font-size:12.5px}
+.counselor-ui .co-meta{display:flex;flex-wrap:wrap;gap:5px 11px;color:var(--muted);font-size:10.5px;margin:5px 0 7px}
+.counselor-ui .co-note{font-size:11.5px;line-height:1.9;color:var(--ink-2);margin:6px 0 0;padding:7px 9px;border-radius:12px;background:#eef5ffb5}
+.counselor-ui .co-row-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.counselor-ui .co-check{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--ink-2);padding:4px 0}
+.counselor-ui .co-report-page{display:flex;flex-direction:column;gap:12px}
+.counselor-ui .co-plan-chip{border-radius:12px}
+.counselor-ui .co-student-row .badge,.counselor-ui .co-card-head .badge{flex:none}
+@media(max-width:1250px){
+  .counselor-ui .co-focus{grid-template-columns:1fr}
+  .counselor-ui .co-focus-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:700px){
+  .counselor-ui .co-focus-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .counselor-ui .co-grid{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+}
+
+/* ---------- پالایش چیدمان: نوار بالا، جدول‌ها، ردیف‌ها ---------- */
+.counselor-ui .sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;white-space:nowrap!important;border:0!important}
+.counselor-ui .sr-only:focus{position:fixed!important;top:10px;right:10px;width:auto!important;height:auto!important;clip:auto!important;padding:8px 16px!important;background:#fff;border-radius:12px;z-index:999;box-shadow:0 6px 20px #1a3d6e33}
+.counselor-ui .topbar{background:none!important;box-shadow:none!important;border:0!important;border-radius:0!important;padding:2px 4px 10px!important;margin:0 0 10px!important}
+.counselor-ui .topbar::before,.counselor-ui .topbar::after{display:none!important}
+.counselor-ui .topbar .title h1{font-size:22px;letter-spacing:-.2px}
+.counselor-ui .co-focus{align-items:start}
+.counselor-ui .co-focus-card{height:100%}
+.counselor-ui .co-student-row .co-badge{flex:none!important;width:auto!important;white-space:nowrap;align-self:center;font-size:10px;padding:2px 8px}
+.counselor-ui .co-student-row .btn{min-height:30px!important;height:30px;padding:2px 11px!important;font-size:11px!important;width:auto!important;flex:none}
+.counselor-ui .co-table-wrap{background:#fff;border:1.5px solid #fff;border-radius:18px;box-shadow:var(--shadow);padding:6px 4px}
+.counselor-ui .co-plans-page .btn{width:auto!important;align-self:flex-start}
+.counselor-ui .co-tabs button{white-space:nowrap}
+.counselor-ui .co-filters{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.counselor-ui .co-filters .co-select{flex:0 1 220px}
+@media(max-width:600px){.counselor-ui .co-filters .co-select{flex:1 1 100%}}
+
+.counselor-ui .co-focus-card{height:auto!important}
+
+.counselor-ui #coEditPlan{width:auto!important;min-width:190px;align-self:flex-start}
+.counselor-ui .co-tabs{justify-content:flex-start}
