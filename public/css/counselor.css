@@ -213,3 +213,16 @@ body.counselor-ui {
   .counselor-ui .co-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))!important}
   .counselor-ui .co-shortcuts a:last-child:nth-child(odd){grid-column:1/-1}
 }
+
+/* انتخاب کلاس‌ها و فرم آزمون مشاور */
+.co-check{display:inline-flex;align-items:center;gap:6px;background:#F5F9FF;border:1px solid #DBE8F6;border-radius:99px;padding:7px 11px;font-size:11.5px;font-weight:700;color:#24486A;cursor:pointer;user-select:none}
+.co-check:hover{background:#EAF4FF;border-color:#BBD8F2}
+.co-check input{width:15px;height:15px;accent-color:#0B6FA4;margin:0}
+.co-q .form-grid{gap:8px}
+.co-q .input{min-height:38px}
+.co-q textarea.input{min-height:38px}
+.co-q{border:1px solid #E3EEF9;background:#FBFDFF}
+
+.co-hero-actions{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px}
+.co-hero-actions .btn{font-size:11.5px}
+

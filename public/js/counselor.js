@@ -1,5 +1,5 @@
 // پنل مشاور کانون؛ تمام شاخص‌ها از اطلاعات واقعی دانش‌آموزان همین کانون محاسبه می‌شوند.
-import { api, post, put, esc, fa, num, $, $$, on, busy, toast, modal, setHead, avatar, nameAvatar, empty, jdate, jtime, jdatetime, gradeName, dateField, readDate, ymdOf, addDays, faWeekday, WEEKDAYS, tehranIso, printOverlay, state } from './core.js';
+import { api, post, put, esc, fa, num, $, $$, on, busy, toast, modal, setHead, avatar, nameAvatar, empty, jdate, jtime, jdatetime, gradeName, dateField, readDate, ymdOf, addDays, faWeekday, WEEKDAYS, tehranIso, printOverlay, fileToData, state } from './core.js';
 import { progressReportHtml } from './progress-ui.js';
 import { messagesView, accountView, announcementsView } from './common.js';
 
@@ -27,7 +27,7 @@ const LINES = {
 };
 export const coIcon = (name, size = 22) => `<svg class="co-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LINES[name] || LINES.chart}</svg>`;
 const NAV = [
- ['/home','home','داشبورد'], ['/students','users','دانش‌آموزان'], ['/submissions','book','گزارش‌های معلم و مشاور'], ['/study','timer','پومودورو و مطالعه'], ['/exams','exam','آزمون‌ها'], ['/progress','chart','وضعیت تحصیلی'], ['/plans','calendar','برنامه‌ریزی و پیگیری'], ['/reports','chart','گزارش‌های تحلیلی'], ['/report-cards','book','کارنامه‌ها و تحلیل'], ['/sessions','message','جلسات مشاوره'], ['/search','search','جست‌وجو'], ['/excuses','book','توجیه غیبت‌ها'], ['/calendar','calendar','تقویم جلسات'], ['/announcements','bell','پیام گروهی'], ['/messages','mail','پیام‌ها'], ['/account','settings','تنظیمات'],
+ ['/home','home','داشبورد'], ['/students','users','دانش‌آموزان'], ['/submissions','book','گزارش‌های معلم و مشاور'], ['/study','timer','پومودورو و مطالعه'], ['/exams','exam','آزمون‌ها'], ['/progress','chart','وضعیت تحصیلی'], ['/plans','calendar','برنامه‌ریزی و پیگیری'], ['/exam-builder','exam','طراحی آزمون'], ['/assignments','book','ارسال تکلیف'], ['/reports','chart','گزارش‌های تحلیلی'], ['/report-cards','book','کارنامه‌ها و تحلیل'], ['/sessions','message','جلسات مشاوره'], ['/search','search','جست‌وجو'], ['/excuses','book','توجیه غیبت‌ها'], ['/calendar','calendar','تقویم جلسات'], ['/announcements','bell','پیام گروهی'], ['/messages','mail','پیام‌ها'], ['/account','settings','تنظیمات'],
 ];
 const sectionLabel = (me) => me?.counselor_section === 'elementary' ? 'پنل اختصاصی مسئول مقطع ابتدایی (پایه‌های ۴ تا ۶)' : me?.counselor_section === 'middle' ? 'پنل اختصاصی مسئول مقطع متوسطه اول (پایه‌های ۷ تا ۹)' : 'پنل مشاور';
 export const nav = me => NAV.map(([path, icon, label]) => ({path, icon, label, ...(path === '/messages' ? {badge:me.unread} : {})}));
@@ -157,7 +157,12 @@ async function profileView(el,params) {
  setHead(esc(s.full_name),`پایه ${gradeName(s.grade)}`,`<a class="btn ghost sm" href="#/students">بازگشت به دانش‌آموزان</a>`);
  let tab='overview';
  const draw=()=>{
-  el.innerHTML=`<div class="co-profile"><div class="co-profile-head">${avatar(s.avatar,'lg')}<div><h2>${esc(s.full_name)}</h2><p>پایه ${gradeName(s.grade)}${s.class_name?' • '+esc(s.class_name):''}</p></div><a class="co-detail" href="#/messages/${s.id}">${coIcon('message',18)} پیام</a></div><div class="co-hero-meta">${badge(s.status)}<span class="co-hero-chip">میانگین آزمون: ${percent(s.percent ?? s.exam_average)}</span><span class="co-hero-chip">رتبهٔ پایه: ${s.rank ? fa(s.rank) : '—'}</span><span class="co-hero-chip">غیبت ۳۰ روز: ${fa(s.absences || 0)}</span><span class="co-hero-chip">امتیاز: ${fa(s.points || 0)}</span></div>${tabs([['overview','نمای کلی'],['analysis','تحلیل جامع'],['study','مطالعه'],['submissions','ارسالی به معلم و مشاور'],['exams','آزمون‌ها'],['subjects','وضعیت درسی']],[tab],'co-profile-tabs')}<div id="coProfileContent">${profileContent(d,tab)}</div></div>`;
+  el.innerHTML=`<div class="co-profile"><div class="co-profile-head">${avatar(s.avatar,'lg')}<div><h2>${esc(s.full_name)}</h2><p>پایه ${gradeName(s.grade)}${s.class_name?' • '+esc(s.class_name):''}</p></div><a class="co-detail" href="#/messages/${s.id}">${coIcon('message',18)} پیام</a></div><div class="co-hero-meta">${badge(s.status)}<span class="co-hero-chip">میانگین آزمون: ${percent(s.percent ?? s.exam_average)}</span><span class="co-hero-chip">رتبهٔ پایه: ${s.rank ? fa(s.rank) : '—'}</span><span class="co-hero-chip">غیبت ۳۰ روز: ${fa(s.absences || 0)}</span><span class="co-hero-chip">امتیاز: ${fa(s.points || 0)}</span></div><div class="co-hero-actions"><button class="btn sm" id="coWeakPlan">برنامهٔ جبرانی از نقاط ضعف</button><a class="btn ghost sm" href="#/assignments">ارسال تکلیف</a><a class="btn ghost sm" href="#/exam-builder">طراحی آزمون</a></div>${tabs([['overview','نمای کلی'],['analysis','تحلیل جامع'],['study','مطالعه'],['submissions','ارسالی به معلم و مشاور'],['exams','آزمون‌ها'],['subjects','وضعیت درسی']],[tab],'co-profile-tabs')}<div id="coProfileContent">${profileContent(d,tab)}</div></div>`;
+  $('#coWeakPlan',el)?.addEventListener('click',async()=>{
+   if(!(await confirmBox('برنامهٔ جبرانی بر اساس دروس ضعیف این هفته ساخته/تکمیل شود؟','ساخت برنامه','green'))) return;
+   try{ const r=await post(`${END}/students/${s.id}/plan-from-weakness`,{}); toast(`${fa(r.added)} فعالیت به برنامه اضافه شد`,'ok'); location.hash='#/plans'; }
+   catch(err){ toast(err.message,'err'); }
+  });
   if(tab==='overview') analysisCard(s).then(h=>{
    if(!h) return; el.insertAdjacentHTML('beforeend',h);
    $('#coGoalSave',el)?.addEventListener('click',async()=>{const v=Number($('#coGoal',el).value);try{await put(`${END}/students/${s.id}/goal`,{target_percent:v});toast('هدف ثبت شد','ok');draw();}catch(err){toast(err.message,'err');}});
@@ -466,7 +471,7 @@ async function analysisCard(student) {
     ${a.weak.length ? `<div class="co-muted" style="margin-top:8px"><b>مباحث ضعیف:</b> ${a.weak.map((w) => esc(w.subject + ': ' + w.text)).join(' · ')}</div>` : ''}
     <div class="co-muted" style="margin-top:8px"><b>پیشنهاد اقدام:</b> ${a.suggestions.map((s) => esc(s)).join(' · ') || '—'}</div>
     <div class="row" style="gap:6px;margin-top:10px"><input class="input ltr" id="coGoal" type="number" min="0" max="100" value="${a.target}" style="width:90px" aria-label="هدف درصدی"><button class="btn sm" id="coGoalSave">ثبت هدف</button></div>
-    ${ai ? `<div class="co-card" style="margin-top:10px;background:var(--bg)"><b class="small">دستیار هوشمند (قاعده‌محور)</b><ul class="small" style="margin:6px 0">${ai.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul><button class="btn sm soft" id="coAiPlan">ساخت پیشنهاد برنامه (با تأیید)</button></div>` : ''}`, 'chart');
+    ${ai ? `<div class="co-card" style="margin-top:10px;background:var(--bg)"><b class="small">دستیار هوشمند (قاعده‌محور)</b><ul class="small" style="margin:6px 0">${ai.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul><button class="btn sm soft" id="coAiPlan">ساخت پیشنهاد برنامه (با تأیید)</button></div>` : ''}${card('برنامهٔ جبرانی از نقاط ضعف', '<p class="small" style="margin:0 0 8px">بر اساس دروس زیر ۶۰٪، یک برنامهٔ تمرین هدفمند برای هفتهٔ جاری ساخته می‌شود.</p><button class="btn sm" id="coWeakPlan">ساخت برنامهٔ جبرانی</button>', 'target')}`, 'chart');
 }
 
 async function reportCardsView(el){
@@ -527,6 +532,91 @@ async function reportCardsView(el){
  await draw();
 }
 
+async function counselorExamBuilder(el){
+  setHead('طراحی آزمون','ساخت آزمون آنلاین برای کلاس‌های تحت پوشش شما');
+  const classes = await api(`${END}/classes`).catch(()=>[]);
+  const created = await api(`${END}/exams/created`).catch(()=>[]);
+  if (!classes.length) { el.innerHTML = noData('کلاسی در محدودهٔ شما تعریف نشده است'); return; }
+  el.innerHTML = `<div class="co-page">
+    <div class="co-card">
+      <div class="co-card-title">${coIcon('exam',22)}<span>آزمون جدید</span><small class="co-muted">سؤالات تستی چهارگزینه‌ای</small></div>
+      <form id="coExamForm" class="stack">
+        <div class="form-grid">
+          <div class="field"><label>عنوان آزمون</label><input class="input" name="title" required placeholder="مثلاً آزمون جبرانی ریاضی"></div>
+          <div class="field"><label>درس</label><input class="input" name="subject" placeholder="ریاضی" list="coSubjList"><datalist id="coSubjList"><option>ریاضی</option><option>علوم</option><option>فارسی</option><option>عربی</option><option>مطالعات اجتماعی</option></datalist></div>
+          <div class="field"><label>کلاس</label><select class="input" name="class_id">${classes.map(c=>`<option value="${c.id}">${gradeName(c.grade)} — ${esc(c.name)}</option>`).join('')}</select></div>
+          <div class="field"><label>مدت (دقیقه)</label><input class="input ltr" type="number" name="duration_min" min="1" max="180" value="20"></div>
+        </div>
+        <div id="coExamQs" class="stack"></div>
+        <div class="row" style="gap:8px;justify-content:flex-end"><button type="button" class="btn ghost sm" id="coAddQ">+ افزودن سؤال</button><button class="btn sm">ذخیرهٔ آزمون</button></div>
+      </form>
+    </div>
+    <div class="co-card">
+      <div class="co-card-title">${coIcon('file-check',22)}<span>آزمون‌های ساخته‌شده</span><small class="co-muted">${fa(created.length)} آزمون</small></div>
+      ${created.length?`<div class="co-table-wrap"><table class="co-table"><thead><tr><th>عنوان</th><th>کلاس</th><th>سؤال</th><th>شرکت‌کننده</th><th>میانگین</th><th>تاریخ</th></tr></thead><tbody>${created.map(e=>`<tr><td>${esc(e.title)}</td><td>${gradeName(e.grade)} — ${esc(e.class_name||'')}</td><td>${fa(e.qcount||0)}</td><td>${fa(e.results||0)}</td><td>${e.avg==null?'—':fa(Math.round(e.avg))+'٪'}</td><td>${jdate(e.created_at)}</td></tr>`).join('')}</tbody></table></div>`:noData('هنوز آزمونی نساخته‌اید')}
+    </div>
+  </div>`;
+  const qs = $('#coExamQs', el);
+  const row = (n) => `<div class="co-q card tight" data-q><div class="row between" style="margin-bottom:6px"><b class="small">سؤال ${fa(n)}</b><button type="button" class="icon-btn" data-rmq aria-label="حذف سؤال">×</button></div>
+    <input class="input" name="qtext" placeholder="متن سؤال" required>
+    <div class="form-grid" style="margin-top:6px">${[0,1,2,3].map(i=>`<input class="input" name="opt" placeholder="گزینهٔ ${fa(i+1)}" required>`).join('')}</div>
+    <div class="field" style="margin-top:6px"><label>پاسخ درست</label><select class="input" name="answer">${[0,1,2,3].map(i=>`<option value="${i}">گزینهٔ ${fa(i+1)}</option>`).join('')}</select></div></div>`;
+  const renumber = () => $('.co-q', qs).forEach((r,i)=>{ const b=$('b',r); if(b) b.textContent=`سؤال ${fa(i+1)}`; });
+  qs.innerHTML = row(1);
+  $('#coAddQ').onclick = () => { qs.insertAdjacentHTML('beforeend', row($('[data-q]',qs).length+1)); renumber(); };
+  on(el,'click','[data-rmq]',(_e,b)=>{ const r=b.closest('[data-q]'); if(r && $('[data-q]',qs).length>1){ r.remove(); renumber(); } });
+  $('#coExamForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = formData(e.target);
+    const questions = $('[data-q]', qs).map(r=>({
+      text: $('[name=qtext]',r).value.trim(),
+      options: $('[name=opt]',r).map(i=>i.value.trim()),
+      answer: Number($('[name=answer]',r).value),
+    }));
+    if(questions.some(q=>!q.text||q.options.some(o=>!o))) return toast('متن سؤال و هر چهار گزینه را کامل کنید','err');
+    const btn=e.target.querySelector('button[type=submit],button:not([type])'); if(btn) btn.disabled=true;
+    try{ const r=await post(`${END}/exams`,{title:f.title,subject:f.subject,class_id:Number(f.class_id),duration_min:Number(f.duration_min),questions}); toast(`آزمون با ${fa(r.count)} سؤال ساخته شد`,'ok'); counselorExamBuilder(el); }
+    catch(err){ toast(err.message,'err'); if(btn) btn.disabled=false; }
+  };
+}
+
+async function counselorAssignments(el){
+  setHead('ارسال تکلیف','تعیین تکلیف برای کلاس‌ها و پیگیری تحویل');
+  const classes = await api(`${END}/classes`).catch(()=>[]);
+  const list = await api(`${END}/assignments`).catch(()=>[]);
+  if (!classes.length) { el.innerHTML = noData('کلاسی در محدودهٔ شما تعریف نشده است'); return; }
+  el.innerHTML = `<div class="co-page">
+    <div class="co-card">
+      <div class="co-card-title">${coIcon('book',22)}<span>تکلیف جدید</span><small class="co-muted">برای یک یا چند کلاس</small></div>
+      <form id="coAsgForm" class="stack">
+        <div class="field"><label>عنوان</label><input class="input" name="title" required placeholder="مثلاً تمرین فصل ۳ ریاضی"></div>
+        <div class="form-grid"><div class="field"><label>درس</label><input class="input" name="subject" placeholder="ریاضی" list="coSubjList2"><datalist id="coSubjList2"><option>ریاضی</option><option>علوم</option><option>فارسی</option><option>عربی</option></datalist></div>
+          <div class="field"><label>امتیاز</label><input class="input ltr" type="number" name="reward_points" min="0" max="50" value="0"></div></div>
+        <div class="field"><label>کلاس‌ها</label><div class="row wrap" style="gap:8px">${classes.map(c=>`<label class="co-check"><input type="checkbox" name="class_ids" value="${c.id}"> ${gradeName(c.grade)} — ${esc(c.name)}</label>`).join('')}</div></div>
+        <div class="field"><label>توضیحات</label><textarea class="input" name="description" rows="3" placeholder="شرح تکلیف و انتظار از دانش‌آموز"></textarea></div>
+        <div class="form-grid"><div class="field"><label>تاریخ مهلت</label>${dateField('coAsgDay', ymdOf(new Date()), { minYear: 1404, maxYear: 1406 })}</div><div class="field"><label>ساعت</label><input class="input ltr" type="time" name="time" value="20:00"></div></div>
+        <div class="field"><label>پیوست (اختیاری)</label><input class="input" type="file" id="coAsgFile"></div>
+        <div class="row" style="justify-content:flex-end"><button class="btn sm">ارسال تکلیف</button></div>
+      </form>
+    </div>
+    <div class="co-card">
+      <div class="co-card-title">${coIcon('clipboard',22)}<span>تکالیف ارسالی</span><small class="co-muted">${fa(list.length)} تکلیف</small></div>
+      ${list.length?`<div class="co-table-wrap"><table class="co-table"><thead><tr><th>عنوان</th><th>کلاس</th><th>مهلت</th><th>ارسال</th></tr></thead><tbody>${list.map(a=>`<tr><td>${esc(a.title)}</td><td>${gradeName(a.grade)} — ${esc(a.class_name||'')}</td><td>${jdate(a.deadline)} ${jtime(a.deadline)}</td><td>${fa(a.submitted||0)} از ${fa(a.total||0)}</td></tr>`).join('')}</tbody></table></div>`:noData('هنوز تکلیفی ارسال نکرده‌اید')}
+    </div>
+  </div>`;
+  let file=null;
+  on(el,'change','#coAsgFile',async (_e,inp)=>{ const f=inp.files?.[0]; if(f){ try{ file=await fileToData(f,20); }catch(err){ toast(err.message,'err'); inp.value=''; } } });
+  $('#coAsgForm').onsubmit = async (e) => {
+    e.preventDefault(); const f=formData(e.target);
+    const classIds=$('[name=class_ids]:checked',e.target).map(i=>Number(i.value));
+    if(!classIds.length) return toast('حداقل یک کلاس انتخاب کنید','err');
+    const day=readDate(e.target,'coAsgDay'); if(!day) return toast('تاریخ را کامل کنید','err');
+    const deadline=new Date(`${day}T${f.time||'20:00'}:00+03:30`).toISOString();
+    const btn=e.target.querySelector('button'); if(btn) btn.disabled=true;
+    try{ await post(`${END}/assignments`,{class_ids:classIds,title:f.title,subject:f.subject,description:f.description,deadline,reward_points:Number(f.reward_points)||0,file:file?.data,file_name:file?.name}); toast('تکلیف ارسال شد','ok'); counselorAssignments(el); }
+    catch(err){ toast(err.message,'err'); if(btn) btn.disabled=false; }
+  };
+}
 async function reportsView(el,_p,_me,progressOnly=false){
  setHead(progressOnly?'وضعیت تحصیلی':'گزارش‌ها و تحلیل','نمای کلی از پیشرفت آموزشی کانون');
  const d=await api(`${END}/reports`);let compare=false,groupReport=false;
@@ -572,7 +662,7 @@ async function submissionsView(el,_p,me){
 export const counselorViews = { dashboard, studentsView, profileView, studyView, examsView, plansView, sessionsView, reportsView, submissionsView };
 export const routes = [
  {path:'/home',view:dashboard}, {path:'/students',view:studentsView}, {path:'/students/:id',view:profileView},
- {path:'/submissions',view:submissionsView}, {path:'/study',view:studyView}, {path:'/exams',view:examsView}, {path:'/plans',view:plansView},
+ {path:'/submissions',view:submissionsView}, {path:'/study',view:studyView}, {path:'/exams',view:examsView}, {path:'/plans',view:plansView}, {path:'/exam-builder',view:counselorExamBuilder}, {path:'/assignments',view:counselorAssignments},
  {path:'/sessions',view:sessionsView}, {path:'/search',view:counselorSearch}, {path:'/announcements',view:counselorAnnounce}, {path:'/excuses',view:counselorExcuses}, {path:'/calendar',view:counselorCalendar}, {path:'/report-cards',view:reportCardsView}, {path:'/reports',view:reportsView}, {path:'/progress',view:(el,p,me)=>reportsView(el,p,me,true)},
  {path:'/messages',view:messagesView}, {path:'/messages/:id',view:messagesView}, {path:'/account',view:accountView}, {path:'/announcements',view:announcementsView}, {path:'/more',view:moreView},
 ];

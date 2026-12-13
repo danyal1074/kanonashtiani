@@ -1,7 +1,7 @@
 // Independent counselor panel. Every read/write is scoped to an active student
 // in the signed-in counselor's center; meetings and private notes also to their author.
 import { all, get, run, tx } from '../db.js';
-import { fail, clampStr, toEnDigits, normalizeIranianMobile, hashPasswordAsync, ymd, addDays, weekStart } from '../util.js';
+import { fail, clampStr, toEnDigits, normalizeIranianMobile, hashPasswordAsync, ymd, addDays, weekStart, saveUpload } from '../util.js';
 import { sendSms, smsProvider } from '../sms.js';
 import { topicsFor } from '../topics.js';
 import { progressAnalysis } from '../progress.js';
@@ -723,6 +723,133 @@ export default function register(r) {
       participants: rows.length, avg, median, max: pcts.length ? pcts[pcts.length - 1] : null, min: pcts.length ? pcts[0] : null,
       rows, subjects: subjectRows, questions: questionRows, weak_students: weakStudents, suggestions,
     };
+  });
+
+  // ---------- کلاس‌های محدودهٔ مشاور (برای آزمون و تکلیف) ----------
+  const scopedClasses = (ctx) => {
+    const map = new Map();
+    for (const s of studentRows(ctx)) if (s.class_id && !map.has(s.class_id)) map.set(s.class_id, { id: s.class_id, name: s.class_name, grade: s.grade });
+    return [...map.values()].sort((a, b) => a.grade - b.grade || String(a.name).localeCompare(String(b.name)));
+  };
+  const scopedClass = (ctx, id) => {
+    const c = scopedClasses(ctx).find((x) => x.id === Number(id));
+    if (!c) fail(403, 'این کلاس در محدودهٔ نظارت شما نیست');
+    return c;
+  };
+  r.get('/api/counselor/classes', C, (ctx) => { ensureCounselor(ctx); return scopedClasses(ctx); });
+
+  // ---------- طراحی آزمون توسط مشاور ----------
+  r.get('/api/counselor/exams/created', C, (ctx) => {
+    ensureCounselor(ctx);
+    return all(`SELECT e.id, e.title, e.subject, e.grade, e.class_id, e.duration_min, e.deadline, e.created_at, c.name class_name,
+        json_array_length(e.questions) qcount,
+        (SELECT COUNT(*) FROM exam_results r WHERE r.exam_id=e.id) results,
+        (SELECT AVG(percent) FROM exam_results r WHERE r.exam_id=e.id) avg
+      FROM exams e LEFT JOIN classes c ON c.id=e.class_id
+      WHERE e.created_by=? AND e.center_id=? ORDER BY e.id DESC LIMIT 100`, ctx.user.id, ctx.user.center_id);
+  });
+  r.post('/api/counselor/exams', C, (ctx) => {
+    ensureCounselor(ctx);
+    const b = ctx.body || {};
+    const title = clampStr(b.title, 150);
+    if (!title) fail(400, 'عنوان آزمون را وارد کنید');
+    const cls = scopedClass(ctx, b.class_id);
+    const subject = clampStr(b.subject, 40) || 'عمومی';
+    const duration = Math.max(1, Math.min(180, Number(b.duration_min) || 15));
+    const raw = Array.isArray(b.questions) ? b.questions : [];
+    if (!raw.length || raw.length > 100) fail(400, 'آزمون باید بین ۱ تا ۱۰۰ سؤال داشته باشد');
+    const questions = raw.map((q, i) => {
+      const text = clampStr(q.text, 1000);
+      if (!text) fail(400, `متن سؤال ${i + 1} خالی است`);
+      const options = (Array.isArray(q.options) ? q.options : []).map((o) => clampStr(o, 300));
+      if (options.length !== 4 || options.some((o) => !o)) fail(400, `گزینه‌های سؤال ${i + 1} کامل نیست`);
+      const answer = Number(q.answer);
+      if (!Number.isInteger(answer) || answer < 0 || answer > 3) fail(400, `پاسخ سؤال ${i + 1} معتبر نیست`);
+      return { text, options, answer, subject: clampStr(q.subject, 40) || subject };
+    });
+    const deadline = b.deadline ? String(b.deadline).trim().slice(0, 32) : null;
+    const r = run(`INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, pdf_paths, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      ctx.user.center_id, title, 'online', subject, cls.grade, cls.id, duration, new Date().toISOString(), deadline,
+      null, '[]', 0, JSON.stringify(questions), ctx.user.id, 0, 0, 1, 0, 0, 'full');
+    return { ok: true, id: Number(r.lastInsertRowid), count: questions.length };
+  });
+
+  // ---------- ارسال تکلیف توسط مشاور ----------
+  r.get('/api/counselor/assignments', C, (ctx) => {
+    ensureCounselor(ctx);
+    return all(`SELECT a.*, c.name class_name, c.grade,
+        (SELECT COUNT(*) FROM students s JOIN users u ON u.id=s.user_id WHERE s.class_id=a.class_id AND u.active=1) total,
+        (SELECT COUNT(*) FROM submissions sb WHERE sb.assignment_id=a.id) submitted
+      FROM assignments a JOIN classes c ON c.id=a.class_id WHERE a.teacher_id=? AND a.center_id=? ORDER BY a.id DESC LIMIT 100`, ctx.user.id, ctx.user.center_id);
+  });
+  r.post('/api/counselor/assignments', C, (ctx) => {
+    ensureCounselor(ctx);
+    const b = ctx.body || {};
+    const classIds = Array.isArray(b.class_ids) && b.class_ids.length ? [...new Set(b.class_ids.map(Number).filter(Number.isInteger))] : [Number(b.class_id)].filter(Boolean);
+    if (!classIds.length) fail(400, 'حداقل یک کلاس انتخاب کنید');
+    const title = clampStr(b.title, 150);
+    if (!title) fail(400, 'عنوان تکلیف را وارد کنید');
+    const deadline = new Date(b.deadline);
+    if (Number.isNaN(deadline.getTime())) fail(400, 'مهلت نامعتبر است');
+    if (deadline < new Date()) fail(400, 'مهلت باید در آینده باشد');
+    const reward = Math.max(0, Math.min(50, Number(b.reward_points) || 0));
+    let attachmentPath = null, attachmentName = null;
+    const fileData = typeof b.file === 'string' ? b.file : b.file?.data;
+    if (fileData) { attachmentPath = saveUpload({ data: fileData }, 20); attachmentName = clampStr(b.file_name, 120) || 'پیوست تکلیف'; }
+    tx(() => {
+      for (const id of classIds) {
+        scopedClass(ctx, id);
+        run('INSERT INTO assignments (center_id, class_id, teacher_id, subject, title, description, deadline, reward_points, attachment_path, attachment_name) VALUES (?,?,?,?,?,?,?,?,?,?)',
+          ctx.user.center_id, id, ctx.user.id, clampStr(b.subject, 40), title, clampStr(b.description, 3000), deadline.toISOString(), reward, attachmentPath, attachmentName);
+      }
+    });
+    return { ok: true, count: classIds.length };
+  });
+
+  // ---------- برنامهٔ جبرانی بر اساس نقاط ضعف ----------
+  r.get('/api/counselor/students/:id/plan-suggestion', C, (ctx) => {
+    const st = ownStudent(ctx, ctx.params.id);
+    ensureCounselor(ctx);
+    const out = progressAnalysis(ctx.user.center_id, st.id);
+    if (!out) fail(404, 'تحلیل در دسترس نیست');
+    const subjects = (out.metrics.subjects || []).filter((s) => s.pct < 60).slice(-3).reverse();
+    const chosen = subjects.length ? subjects : (out.metrics.subjects || []).slice(-1);
+    const tasks = [];
+    let i = 0;
+    for (const s of chosen) {
+      for (let n = 0; n < 2; n++) {
+        tasks.push({ weekday: (i + n) % 7, subject: s.name, title: `تمرین هدفمند ${s.name}`, target: 2, done: false });
+      }
+      i += 2;
+    }
+    return { subjects: chosen.map((s) => ({ name: s.name, pct: s.pct })), tasks, week_start: weekStart() };
+  });
+  r.post('/api/counselor/students/:id/plan-from-weakness', C, (ctx) => {
+    const st = ownStudent(ctx, ctx.params.id);
+    ensureCounselor(ctx);
+    const out = progressAnalysis(ctx.user.center_id, st.id);
+    const subjects = (out?.metrics.subjects || []).filter((s) => s.pct < 60).slice(-3).reverse();
+    const chosen = subjects.length ? subjects : (out?.metrics.subjects || []).slice(-1);
+    if (!chosen.length) fail(400, 'برای ساخت برنامه، حداقل یک درس در تحلیل لازم است');
+    const week = weekStart();
+    const existing = get('SELECT tasks_json FROM counselor_plans WHERE student_id=? AND week_start=?', st.id, week);
+    let tasks = [];
+    try { tasks = existing ? JSON.parse(existing.tasks_json || '[]') : []; } catch { tasks = []; }
+    const seen = new Set(tasks.map((t) => `${t.weekday}|${t.subject}|${t.title}`));
+    let added = 0, i = 0;
+    for (const s of chosen) {
+      for (let n = 0; n < 2; n++) {
+        const task = { weekday: (i + n) % 7, subject: s.name, title: `تمرین هدفمند ${s.name}`, target: 2, done: false };
+        const key = `${task.weekday}|${task.subject}|${task.title}`;
+        if (!seen.has(key)) { tasks.push(task); seen.add(key); added++; }
+      }
+      i += 2;
+    }
+    run(`INSERT INTO counselor_plans (student_id,counselor_id,week_start,tasks_json) VALUES (?,?,?,?)
+      ON CONFLICT(student_id,week_start) DO UPDATE SET counselor_id=excluded.counselor_id, tasks_json=excluded.tasks_json, updated_at=datetime('now')`,
+      st.id, ctx.user.id, week, JSON.stringify(tasks));
+    return { ok: true, added, subjects: chosen.map((s) => s.name) };
   });
 
   // Managers can provision counselors & section leads in their own center. Admins must select one.

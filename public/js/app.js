@@ -70,7 +70,12 @@ function shell(me) {
       </main>
     </div>
     ${bottom ? `<nav class="bottom-nav no-print" aria-label="منوی پایین">${bottom}${['student', 'counselor'].includes(me.user.role) ? '' : `<a href="#" id="moreBtn" role="button" aria-controls="sidebar"><span class="bi">${icon('more', { size: 22 })}</span>بیشتر</a>`}</nav>` : ''}`;
-  root.insertAdjacentHTML('afterbegin', '<button type="button" class="rs-skip-link no-print">پرش به محتوای اصلی</button>');
+  root.insertAdjacentHTML('afterbegin', '<button type="button" class="rs-skip-link no-print" style="position:fixed;top:12px;left:12px;z-index:90;clip-path:inset(50%);pointer-events:none">پرش به محتوای اصلی</button>');
+  const skipBtn = root.querySelector('.rs-skip-link');
+  if (skipBtn) {
+    skipBtn.addEventListener('focus', () => { skipBtn.style.clipPath = 'none'; skipBtn.style.pointerEvents = 'auto'; });
+    skipBtn.addEventListener('blur', () => { skipBtn.style.clipPath = 'inset(50%)'; skipBtn.style.pointerEvents = 'none'; });
+  }
   $('.rs-skip-link').onclick = () => $('#view')?.focus();
   const sb = $('#sidebar');
   let menuTrigger;
