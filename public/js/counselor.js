@@ -33,7 +33,7 @@ const NAV = [
 const sectionLabel = (me) => me?.counselor_section === 'elementary' ? 'پنل اختصاصی مسئول مقطع ابتدایی (پایه‌های ۴ تا ۶)' : me?.counselor_section === 'middle' ? 'پنل اختصاصی مسئول مقطع متوسطه اول (پایه‌های ۷ تا ۹)' : 'پنل مشاور';
 export const nav = me => NAV.map(([path, icon, label]) => ({path, icon, label, ...(path === '/messages' ? {badge:me.unread} : {})}));
 export const bottomNav = () => [
- {path:'/plans',icon:'calendar',label:'برنامه‌ها'}, {path:'/students',icon:'users',label:'دانش‌آموزان'}, {path:'/home',icon:'home',label:'خانه'}, {path:'/reports',icon:'chart',label:'گزارش‌ها'}, {path:'/more',icon:'more',label:'بیشتر'},
+ {path:'/plans',icon:'calendar',label:'برنامه‌ها'}, {path:'/students',icon:'users',label:'دانش‌آموزان'}, {path:'/home',icon:'home',label:'خانه'}, {path:'/insights',icon:'chart',label:'تحلیل'}, {path:'/more',icon:'more',label:'بیشتر'},
 ];
 export function prepareCounselor(me, path) {
  document.body.classList.toggle('counselor-home', path === '/home');
@@ -666,39 +666,100 @@ async function submissionsView(el,_p,me){
 
 export const counselorViews = { dashboard, studentsView, profileView, studyView, examsView, plansView, sessionsView, reportsView, submissionsView };
 async function insightsView(el) {
-  setHead('دستیار تحلیل', 'سه وضعیت خودکار: در مسیر، نیاز به پیگیری، افت فاحش');
+  setHead('دستیار تحلیل', 'تحلیل هوشمند فردی و کلاسی: در مسیر، نیاز به پیگیری، افت فاحش');
   const d = await api(`${END}/insights`);
-  const counts = d.counts || {};
-  const tierBox = (n, label, color) => `<div class="co-kpi" style="border-top:3px solid ${color}"><small>${label}</small><strong>${fa(n || 0)}</strong><small>دانش‌آموز</small></div>`;
-  const classes = d.classes || [];
   const students = d.students || [];
-  let clsId = '';
+  const classes = d.classes || [];
+  const counts = d.counts || {};
+  const total = students.length || 1;
+  const pct = (n) => Math.round((n / total) * 100);
+  const colors = { decline: '#d64545', followup: '#d9912b', onTrack: '#1f8a5b' };
+  const labels = { decline: 'افت فاحش', followup: 'نیاز به پیگیری', onTrack: 'در مسیر' };
+  const tierOf = (t) => labels[t] || '—';
+  const spark = (arr) => {
+    if (!arr || !arr.length) return '<span class="ia-nodata">دادهٔ کافی نیست</span>';
+    const w = 132, h = 40, n = arr.length;
+    const pts = arr.map((v, i) => `${n === 1 ? w / 2 : (i * w) / (n - 1)},${h - (Math.max(0, Math.min(100, v)) / 100) * h}`).join(' ');
+    return `<svg class="ia-spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="روند آزمون‌های اخیر"><polyline points="${pts}" fill="none" stroke="#2f78c4" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${pts.split(' ').pop().split(',')[0]}" cy="${pts.split(' ').pop().split(',')[1]}" r="3" fill="#2f78c4"/></svg>`;
+  };
+  const donutStyle = `background:conic-gradient(${colors.onTrack} 0 ${pct(counts.onTrack || 0)}%, ${colors.followup} ${pct(counts.onTrack || 0)}% ${(pct(counts.onTrack || 0) + pct(counts.followup || 0))}%, ${colors.decline} ${(pct(counts.onTrack || 0) + pct(counts.followup || 0))}% 100%)`;
+  let tier = '', cls = '', q = '';
   const render = () => {
-    const list = students.filter((s) => !clsId || Number(s.class_id) === Number(clsId));
-    const groups = ['decline', 'followup', 'onTrack'];
-    const labels = { decline: 'افت فاحش', followup: 'نیاز به پیگیری', onTrack: 'در مسیر' };
-    const colors = { decline: '#c23d3d', followup: '#b5711f', onTrack: '#1c7a52' };
-    el.innerHTML = `<div class="co-page">
-      <div class="co-insight">
-        <div class="co-insight-text"><span class="co-insight-k">دستیار تحلیل</span><b>مقایسهٔ هوشمند با روند خود دانش‌آموز و میانگین کلاسش</b></div>
-        <div class="co-quick-actions"><a class="co-qa" href="#/databank">بانک دانش‌آموزان</a><a class="co-qa" href="#/students">فهرست دانش‌آموزان</a></div>
+    const list = students.filter((s) => (!tier || s.tier === tier) && (!cls || Number(s.class_id) === Number(cls)) && (!q || String(s.full_name).includes(q) || String(s.national_code || '').includes(q)));
+    const badClasses = classes.filter((c) => c.tier === 'decline');
+    const topClass = classes.filter((c) => c.tier !== 'onTrack').slice(0, 3).map((c) => `${c.name} پایه ${fa(c.grade)}`).join('، ');
+    const maxAvg = Math.max(1, ...classes.map((c) => c.avg || 0));
+    const heroText = badClasses.length
+      ? `${fa(counts.decline || 0)} دانش‌آموز در وضعیت افت فاحش و ${fa(counts.followup || 0)} نفر در صف پیگیری هستند. ${badClasses.length === 1 ? 'یک کلاس' : fa(badClasses.length) + ' کلاس'} وضعیت قرمز دارد${topClass ? ` (${topClass})` : ''}. پیشنهاد دستیار: شروع با کلاس‌های قرمز، یک جلسهٔ فردی برای هر دانش‌آموز افت‌فاحش، و اقدام سریع در سطح کلاس.`
+      : (counts.followup ? `${fa(counts.followup || 0)} دانش‌آموز نیاز به پیگیری دارند؛ وضعیت عمومی کلاس‌ها پایدار است.` : 'همهٔ دانش‌آموزان در مسیر هستند؛ روند فعلی را حفظ کنید.');
+    el.innerHTML = `<div class="ia-page">
+      <section class="ia-hero">
+        <div class="ia-hero-txt">
+          <span class="ia-kicker">دستیار تحلیل مشاور</span>
+          <h2>تصویر دقیق، تصمیم سریع</h2>
+          <p>${esc(heroText)}</p>
+          <div class="ia-hero-actions"><a class="ia-cta primary" href="#/databank">بانک دانش‌آموزان</a><a class="ia-cta" href="#/students">فهرست و پرونده‌ها</a><a class="ia-cta" href="#/report-cards">کارنامه‌ها</a></div>
+        </div>
+        <div class="ia-hero-chart">
+          <div class="ia-donut" style="${donutStyle}"><div class="ia-donut-in"><b>${fa(total)}</b><small>دانش‌آموز</small></div></div>
+          <div class="ia-legend">
+            <span><i style="background:${colors.onTrack}"></i>در مسیر <b>${fa(counts.onTrack || 0)}</b></span>
+            <span><i style="background:${colors.followup}"></i>نیاز به پیگیری <b>${fa(counts.followup || 0)}</b></span>
+            <span><i style="background:${colors.decline}"></i>افت فاحش <b>${fa(counts.decline || 0)}</b></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="ia-kpis">
+        <button class="ia-kpi ${tier === 'onTrack' ? 'on' : ''}" data-tier="onTrack"><span>در مسیر</span><b>${fa(counts.onTrack || 0)}</b><small>${fa(pct(counts.onTrack || 0))}٪ از دانش‌آموزان</small></button>
+        <button class="ia-kpi orange ${tier === 'followup' ? 'on' : ''}" data-tier="followup"><span>نیاز به پیگیری</span><b>${fa(counts.followup || 0)}</b><small>${fa(pct(counts.followup || 0))}٪ از دانش‌آموزان</small></button>
+        <button class="ia-kpi red ${tier === 'decline' ? 'on' : ''}" data-tier="decline"><span>افت فاحش</span><b>${fa(counts.decline || 0)}</b><small>${fa(pct(counts.decline || 0))}٪ از دانش‌آموزان</small></button>
+        <button class="ia-kpi blue ${tier === '' ? 'on' : ''}" data-tier=""><span>کل دانش‌آموزان</span><b>${fa(students.length)}</b><small>در ${fa(classes.length)} کلاس</small></button>
+      </section>
+
+      <div class="ia-grid">
+        <section class="ia-panel">
+          <header><h3>نقشهٔ کلاس‌ها</h3><span>میانگین و روند هر کلاس</span></header>
+          <div class="ia-classbars">${classes.map((c) => `<button class="ia-classbar ${Number(cls) === Number(c.id) ? 'on' : ''}" data-cls="${c.id}"><span class="ia-cb-name">${esc(c.name)} <small>پایه ${fa(c.grade)}</small></span><span class="ia-cb-track"><i style="width:${Math.max(4, Math.round(((c.avg || 0) / maxAvg) * 100))}%;background:${colors[c.tier]}"></i></span><span class="ia-cb-val">${c.avg == null ? '—' : fa(c.avg) + '٪'}</span><span class="ia-cb-trend">${c.trend == null ? '' : (c.trend < 0 ? '↓ ' + fa(Math.abs(c.trend)) : c.trend > 0 ? '↑ ' + fa(c.trend) : '—')}</span><span class="ia-dot" style="background:${colors[c.tier]}"></span></button>`).join('') || empty('users', 'کلاسی برای تحلیل نیست')}</div>
+        </section>
+        <section class="ia-panel">
+          <header><h3>خوانش دستیار</h3><span>چه چیزی بیشترین اثر را دارد؟</span></header>
+          <ul class="ia-read">
+            <li><b>${fa(badClasses.length)}</b> کلاس در وضعیت قرمز است${topClass ? `: ${esc(topClass)}` : ''}.</li>
+            <li><b>${fa(classes.filter((c) => c.tier === 'followup').length)}</b> کلاس نیاز به پیگیری منظم دارد.</li>
+            <li>بیشترین دلیل هشدار: ${esc(topReason(students))}.</li>
+            <li>پیشنهاد: جلسهٔ کوتاه با دانش‌آموزان قرمز + برنامهٔ جبرانی درس‌های زیر میانگین.</li>
+          </ul>
+          <div class="ia-note">این تحلیل با مقایسهٔ روند خود دانش‌آموز، میانگین کلاس، حضور، مطالعه، برنامه و تکالیف ساخته می‌شود؛ سطح دانش‌آموزان با هم مقایسهٔ مطلق نمی‌شود.</div>
+        </section>
       </div>
-      <div class="co-focus-kpis" style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px">${tierBox(counts.onTrack, 'در مسیر', '#1c7a52')}${tierBox(counts.followup, 'نیاز به پیگیری', '#b5711f')}${tierBox(counts.decline, 'افت فاحش', '#c23d3d')}${tierBox(students.length, 'کل دانش‌آموزان', '#0b6fa4')}</div>
-      <div class="co-card" style="margin-top:12px"><div class="co-card-title">${coIcon('chart', 20)}<span>وضعیت کلاس‌ها</span><small class="co-muted">میانگین، روند و شمار هر سه گروه</small></div>
-        <div class="co-table-wrap"><table class="co-table"><thead><tr><th>کلاس</th><th>میانگین</th><th>روند</th><th>افت فاحش</th><th>نیاز به پیگیری</th><th>در مسیر</th><th>وضعیت کلاس</th></tr></thead><tbody>${classes.map((c) => `<tr><td><b>${esc(c.name)}</b> <small class="co-muted">پایه ${fa(c.grade)}</small></td><td>${c.avg == null ? '—' : fa(c.avg) + '٪'}</td><td>${c.trend == null ? '—' : (c.trend > 0 ? '↑ ' : c.trend < 0 ? '↓ ' : '') + fa(Math.abs(c.trend))}</td><td>${fa(c.decline)}</td><td>${fa(c.followup)}</td><td>${fa(c.onTrack)}</td><td>${tierBadge(c.tier)}</td></tr>`).join('')}</tbody></table></div>
-      </div>
-      <div class="co-card" style="margin-top:12px"><div class="co-card-title">${coIcon('users', 20)}<span>دانش‌آموزان به‌تفکیک وضعیت</span>
-        <select class="input" id="insCls" aria-label="فیلتر کلاس" style="margin-inline-start:auto;max-width:210px"><option value="">همهٔ کلاس‌ها</option>${classes.map((c) => `<option value="${c.id}">${esc(c.name)} — پایه ${fa(c.grade)}</option>`).join('')}</select></div>
-        ${groups.map((g) => {
-          const arr = list.filter((s) => s.tier === g);
-          return `<div style="margin-top:12px"><div class="row" style="gap:8px;margin-bottom:6px"><b style="color:${colors[g]}">${labels[g]}</b><span class="co-muted">${fa(arr.length)} نفر</span></div>
-            <div class="co-student-list">${arr.slice(0, 40).map((s) => `<a class="co-student-row" href="#/students/${s.id}"><span><b>${esc(s.full_name)}</b> <small class="co-muted">${esc(s.class_name || '')}</small><br><span class="co-muted" style="font-size:10.5px">${s.reasons?.length ? s.reasons.map((r) => esc(r)).join(' · ') : 'شاخص‌ها در محدودهٔ سالم'}</span></span><span class="co-hero-chip">${s.avg == null ? '—' : fa(s.avg) + '٪'}</span></a>`).join('') || `<div class="co-muted small">کسی در این گروه نیست</div>`}</div></div>`;
-        }).join('')}
-      </div>
-      <p class="tiny co-muted" style="margin:10px 4px;line-height:2">روش: مقایسهٔ میانگین و روند خود دانش‌آموز با سه آزمون قبل، فاصله از میانگین کلاس، حضور ۳۰ روز، مطالعهٔ ۱۴ روز، برنامهٔ هفته و تحویل تکالیف. وضعیت کلاس از ترکیب میانگین، روند و سهم دانش‌آموزان در خطر تعیین می‌شود.</p>
+
+      <section class="ia-panel ia-explorer">
+        <header><h3>دانش‌آموزان، دقیق و قابل اقدام</h3><span>${fa(list.length)} نفر در فیلتر فعلی</span></header>
+        <div class="ia-filters">
+          <input class="input" id="iaSearch" placeholder="جستجوی نام یا کد ملی…" value="${esc(q)}" aria-label="جستجو">
+          <select class="input" id="iaCls" aria-label="کلاس"><option value="">همهٔ کلاس‌ها</option>${classes.map((c) => `<option value="${c.id}" ${Number(cls) === Number(c.id) ? 'selected' : ''}>${esc(c.name)} — پایه ${fa(c.grade)}</option>`).join('')}</select>
+          <div class="ia-tabs"><button data-tier="" class="${tier === '' ? 'on' : ''}">همه</button><button data-tier="decline" class="${tier === 'decline' ? 'on' : ''}">افت فاحش</button><button data-tier="followup" class="${tier === 'followup' ? 'on' : ''}">نیاز به پیگیری</button><button data-tier="onTrack" class="${tier === 'onTrack' ? 'on' : ''}">در مسیر</button></div>
+        </div>
+        <div class="ia-cards">${list.slice(0, 80).map((s) => `<article class="ia-card ${s.tier}">
+          <div class="ia-card-head"><a href="#/students/${s.id}">${avatar(s.avatar, 'sm')}<span><b>${esc(s.full_name)}</b><small>${esc(s.class_name || '')} · پایه ${fa(s.grade)}</small></span></a>${tierBadge(s.tier)}</div>
+          <div class="ia-card-chart">${spark(s.series)}<div class="ia-chart-meta"><span>میانگین <b>${s.avg == null ? '—' : fa(s.avg) + '٪'}</b></span><span>کلاس <b>${s.class_avg == null ? '—' : fa(s.class_avg) + '٪'}</b></span><span>روند <b>${s.trend == null ? '—' : (s.trend < 0 ? '↓ ' : s.trend > 0 ? '↑ ' : '') + fa(Math.abs(s.trend))}</b></span></div></div>
+          <p class="ia-narr">${esc(s.narrative || '')}</p>
+          <div class="ia-metrics"><span>حضور ${s.attendance_rate == null ? '—' : fa(s.attendance_rate) + '٪'}</span><span>مطالعه ${fa(s.study_min)} دقیقه</span><span>${s.plan_active ? 'برنامه دارد' : 'بدون برنامه'}</span><span>تحویل تکلیف ${s.submission_rate == null ? '—' : fa(s.submission_rate) + '٪'}</span></div>
+          <div class="ia-actions">${(s.suggestions || []).map((x) => `<span>${esc(x)}</span>`).join('')}<a class="ia-open" href="#/students/${s.id}">پرونده و اقدام ←</a></div>
+        </article>`).join('') || empty('search', 'در این فیلتر دانش‌آموزی نیست')}</div>
+      </section>
     </div>`;
-    $('#insCls', el).value = clsId;
-    $('#insCls', el).onchange = (e) => { clsId = e.target.value; render(); };
+    $('#iaSearch', el).oninput = (e) => { q = e.target.value.trim(); render(); };
+    $('#iaCls', el).onchange = (e) => { cls = e.target.value; render(); };
+    on(el, 'click', '[data-tier]', (_e, b) => { tier = b.dataset.tier; render(); });
+    on(el, 'click', '[data-cls]', (_e, b) => { cls = Number(b.dataset.cls); render(); });
+  };
+  const topReason = (arr) => {
+    const map = {};
+    for (const s of arr) for (const r of s.reasons || []) { const k = r.replace(/[0-9۰-۹]+/g, '…'); map[k] = (map[k] || 0) + 1; }
+    const best = Object.entries(map).sort((a, b) => b[1] - a[1])[0];
+    return best ? `${best[0]} (${fa(best[1])} نفر)` : 'دادهٔ کافی نیست';
   };
   render();
 }

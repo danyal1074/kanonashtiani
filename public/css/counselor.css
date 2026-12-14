@@ -226,3 +226,73 @@ body.counselor-ui {
 .co-hero-actions{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px}
 .co-hero-actions .btn{font-size:11.5px}
 
+
+/* ===== دستیار تحلیل مشاور (نسخهٔ نموداری) ===== */
+.ia-page{display:flex;flex-direction:column;gap:14px;padding-bottom:20px}
+.ia-hero{display:grid;grid-template-columns:1.35fr .65fr;gap:16px;align-items:center;background:radial-gradient(120% 150% at 0% 0%,#1d6fa5 0%,#0b3f63 45%,#082b47 100%);border-radius:24px;padding:22px 24px;color:#eaf7ff;box-shadow:0 18px 40px -24px #0b3f63}
+.ia-kicker{font-size:9.5px;font-weight:800;letter-spacing:.16em;color:#9bd7f5}
+.ia-hero h2{margin:5px 0 6px;font-size:24px;font-weight:900;letter-spacing:-.5px;color:#fff}
+.ia-hero p{margin:0;font-size:12.5px;line-height:2;color:#cfe7f5;max-width:640px}
+.ia-hero-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.ia-cta{font-size:11px;font-weight:700;color:#0b3f63;background:#f2fbff;border-radius:99px;padding:7px 13px;text-decoration:none}
+.ia-cta.primary{background:#ffcb36;color:#3b2a00}
+.ia-hero-chart{display:flex;flex-direction:column;align-items:center;gap:12px}
+.ia-donut{width:132px;height:132px;border-radius:50%;padding:12px;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 0 0 1px #ffffff22}
+.ia-donut-in{width:100%;height:100%;border-radius:50%;background:#0a3554;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.3}
+.ia-donut-in b{font-size:22px;font-weight:900;color:#fff}
+.ia-donut-in small{font-size:9px;color:#9ec9e2}
+.ia-legend{display:flex;flex-direction:column;gap:4px;font-size:10.5px;color:#d7eefb}
+.ia-legend span{display:flex;align-items:center;gap:6px}
+.ia-legend i{width:8px;height:8px;border-radius:50%;flex:none}
+.ia-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.ia-kpi{display:flex;flex-direction:column;gap:2px;align-items:flex-start;padding:13px 15px;border-radius:18px;border:1px solid #fff;background:#fff;box-shadow:0 8px 22px -18px #123;cursor:pointer;text-align:right}
+.ia-kpi span{font-size:10.5px;color:#5c7492;font-weight:700}
+.ia-kpi b{font-size:24px;font-weight:900;color:#1f8a5b;line-height:1.2}
+.ia-kpi small{font-size:9.5px;color:#8a9bb2}
+.ia-kpi.orange b{color:#c07a16}.ia-kpi.red b{color:#d64545}.ia-kpi.blue b{color:#1f6fa8}
+.ia-kpi.on{outline:2px solid #2f78c4;outline-offset:-2px}
+.ia-grid{display:grid;grid-template-columns:1.25fr .75fr;gap:14px;align-items:start}
+.ia-panel{background:#fff;border:1px solid #fff;border-radius:22px;padding:16px 18px;box-shadow:0 10px 28px -22px #123}
+.ia-panel>header{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:10px}
+.ia-panel h3{margin:0;font-size:14px;font-weight:900;color:#16324b}
+.ia-panel>header span{font-size:10px;color:#7c8fa5}
+.ia-classbars{display:flex;flex-direction:column;gap:6px}
+.ia-classbar{display:grid;grid-template-columns:1.25fr 1fr 52px 46px 10px;align-items:center;gap:8px;width:100%;padding:6px 8px;border:0;border-radius:11px;background:transparent;cursor:pointer;font:inherit}
+.ia-classbar:hover{background:#f3f9ff}
+.ia-classbar.on{background:#eaf5ff;box-shadow:inset 0 0 0 1px #bfdff7}
+.ia-cb-name{font-size:11px;font-weight:700;color:#23405c;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ia-cb-name small{color:#8a9bb2;font-weight:600}
+.ia-cb-track{height:8px;border-radius:99px;background:#edf3f9;overflow:hidden}
+.ia-cb-track i{display:block;height:100%;border-radius:99px}
+.ia-cb-val{font-size:10.5px;font-weight:800;color:#2c4a66;text-align:left}
+.ia-cb-trend{font-size:9.5px;color:#7c8fa5;text-align:left}
+.ia-dot{width:7px;height:7px;border-radius:50%}
+.ia-read{margin:0;padding:0 14px 0 0;display:flex;flex-direction:column;gap:8px;font-size:11.5px;line-height:1.9;color:#3d536b}
+.ia-read b{color:#16324b}
+.ia-note{margin-top:10px;font-size:10px;line-height:1.9;color:#6c7f95;background:#f4f9ff;border:1px solid #e2effc;border-radius:12px;padding:9px 11px}
+.ia-explorer{margin-top:2px}
+.ia-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.ia-filters .input{max-width:220px}
+.ia-tabs{display:flex;gap:4px;background:#f1f7fd;border-radius:99px;padding:4px;margin-inline-start:auto}
+.ia-tabs button{border:0;background:transparent;font:inherit;font-size:10.5px;font-weight:700;color:#4a6480;padding:6px 11px;border-radius:99px;cursor:pointer}
+.ia-tabs button.on{background:#fff;color:#0b3f63;box-shadow:0 4px 12px -8px #123}
+.ia-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.ia-card{border:1px solid #e7eff7;border-radius:18px;padding:12px;background:#fff;border-top:3px solid #1f8a5b;display:flex;flex-direction:column;gap:8px}
+.ia-card.followup{border-top-color:#d9912b}.ia-card.decline{border-top-color:#d64545}
+.ia-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ia-card-head a{display:flex;align-items:center;gap:8px;text-decoration:none;color:inherit;min-width:0}
+.ia-card-head b{font-size:12px;color:#16324b;display:block}
+.ia-card-head small{font-size:9.5px;color:#7c8fa5}
+.ia-card-chart{display:flex;flex-direction:column;gap:5px;background:#f8fbff;border-radius:12px;padding:7px 9px}
+.ia-spark{width:100%;height:40px}
+.ia-nodata{font-size:9.5px;color:#8a9bb2}
+.ia-chart-meta{display:flex;gap:10px;flex-wrap:wrap;font-size:9px;color:#7c8fa5}
+.ia-chart-meta b{color:#23405c}
+.ia-narr{margin:0;font-size:10.5px;line-height:1.9;color:#3d536b}
+.ia-metrics{display:flex;flex-wrap:wrap;gap:5px}
+.ia-metrics span{font-size:9px;font-weight:700;color:#425c75;background:#f1f7fd;border-radius:99px;padding:4px 8px}
+.ia-actions{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.ia-actions span{font-size:9.5px;color:#7a5a18;background:#fff6e4;border:1px solid #f4e3bd;border-radius:99px;padding:4px 8px}
+.ia-open{margin-inline-start:auto;font-size:10px;font-weight:800;color:#0b6fa4;text-decoration:none}
+@media(max-width:900px){.ia-hero{grid-template-columns:1fr}.ia-grid{grid-template-columns:1fr}.ia-kpis{grid-template-columns:repeat(2,1fr)}.ia-hero-chart{flex-direction:row;justify-content:flex-start}}
+@media(max-width:560px){.ia-hero{padding:16px}.ia-hero h2{font-size:19px}.ia-classbar{grid-template-columns:1fr 1fr 44px 10px}.ia-cb-trend{display:none}.ia-tabs{margin-inline-start:0;width:100%;overflow:auto}.ia-filters .input{max-width:none;width:100%}}

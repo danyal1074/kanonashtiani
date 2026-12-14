@@ -84,7 +84,30 @@ export function buildInsights(centerId) {
     if (!planActive) { soft.push('برنامهٔ هفته ندارد'); score += 1; }
 
     const tier = hard.length ? 'decline' : (soft.length >= 2 ? 'followup' : 'onTrack');
-    rows.push({ ...s, tier, score: Math.round(score * 10) / 10, reasons: tier === 'onTrack' ? [] : [...hard, ...soft].slice(0, 4), avg, class_avg: cAvg == null ? null : Math.round(cAvg), trend,
+    const series = arr.slice(-6).map((v) => Math.round(v));
+    const bits = [];
+    if (avg != null) bits.push(`میانگین ${faN(avg)}٪${cAvg != null ? ` (میانگین کلاس ${faN(Math.round(cAvg))}٪)` : ''}`);
+    if (trend != null) bits.push(trend < 0 ? `روند آزمون ${faN(Math.abs(trend))} واحد نزولی` : trend > 0 ? `روند آزمون ${faN(trend)} واحد رو به بهبود` : 'روند آزمون تقریباً ثابت');
+    else bits.push('برای دقت بیشتر روند، آزمون‌های بیشتری لازم است');
+    if (attR != null) bits.push(`حضور ${faN(attR)}٪ در ۳۰ روز`);
+    if (studyMin) bits.push(`مطالعه ${faN(studyMin)} دقیقه در ۱۴ روز`);
+    const suggestions = [];
+    if (tier === 'decline') {
+      if (trend != null && trend <= -10) suggestions.push('مرور سه آزمون آخر و تمرین هدفمند روی مباحث غلط');
+      if (rel != null && rel <= -15) suggestions.push('برنامهٔ جبرانی در درس‌های زیر میانگین کلاس');
+      if (attR != null && attR < 85) suggestions.push('تماس با خانواده و پیگیری حضور در کلاس‌ها');
+      if (studyMin < 60) suggestions.push('سه جلسهٔ پومودورو در هفته با هدف افزایش تدریجی');
+      if (suggestions.length === 0) suggestions.push('جلسهٔ فردی این هفته و بازتعریف هدف کوتاه‌مدت');
+    } else if (tier === 'followup') {
+      if (!planActive) suggestions.push('ساخت برنامهٔ هفته از بانک مباحث');
+      if (trend != null && trend < 0) suggestions.push('مرور اشتباه‌های آزمون اخیر');
+      if (rel != null && rel < 0) suggestions.push('تمرین درس‌های نزدیک به میانگین کلاس');
+      if (studyMin < 90) suggestions.push('ثبت مطالعهٔ روزانه با پومودورو');
+      if (suggestions.length === 0) suggestions.push('پیگیری هفتگی و ثبت هدف کوچک');
+    } else {
+      suggestions.push('ادامهٔ روند فعلی و مرور دوره‌ای');
+    }
+    rows.push({ ...s, tier, score: Math.round(score * 10) / 10, reasons: tier === 'onTrack' ? [] : [...hard, ...soft].slice(0, 4), series, narrative: bits.join(' · '), suggestions, avg, class_avg: cAvg == null ? null : Math.round(cAvg), trend,
       study_min: studyMin, attendance_rate: attR, plan_active: planActive, submission_rate: subR == null ? null : Math.round(subR * 100),
       assignments: aCount });
   }
