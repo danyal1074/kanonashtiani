@@ -13,7 +13,7 @@ const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 export function buildInsights(centerId) {
   const today = ymd();
   const students = all(`SELECT u.id, u.full_name, u.gender, u.national_code, s.grade, s.class_id, c.name class_name,
-      s.school, s.avatar, s.parent_phone
+      s.school, s.avatar, s.parent_phone, s.phone2
     FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id
     WHERE u.center_id=? AND u.role='student' AND u.active=1 AND u.archived_at IS NULL
     ORDER BY s.grade, c.name, u.full_name`, centerId);
