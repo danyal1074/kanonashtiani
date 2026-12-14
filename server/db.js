@@ -1392,6 +1392,11 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
       updated_at TEXT DEFAULT (datetime('now'))
     )`);
   },
+  // نسخه ۵۴: هدف‌گیری فردی تکلیف
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(assignments)').all().map((c) => c.name);
+    if (!cols.includes('target_students')) database.exec('ALTER TABLE assignments ADD COLUMN target_students TEXT');
+  },
 ];
 
 export function migrate(database = db) {

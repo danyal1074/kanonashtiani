@@ -52,11 +52,11 @@ function weeklyTopByGrade(centerId, today) {
 }
 
 export function classAssignments(classId, sid) {
-  return all(`SELECT a.id, a.title, a.description, a.subject, a.deadline, a.reward_points, a.created_at, a.attachment_path, a.attachment_name, a.class_id, u.full_name teacher,
+  return all(`SELECT a.id, a.title, a.description, a.subject, a.deadline, a.reward_points, a.created_at, a.attachment_path, a.attachment_name, a.class_id, a.target_students, u.full_name teacher,
     sb.id sub_id, sb.submitted_at, sb.late, sb.note, sb.file_path, sb.file_name,
     sb.review_status, sb.teacher_comment, sb.reviewed_at
     FROM assignments a LEFT JOIN users u ON u.id=a.teacher_id LEFT JOIN submissions sb ON sb.assignment_id=a.id AND sb.student_id=?
-    WHERE a.class_id=? ORDER BY a.deadline DESC`, sid, classId);
+    WHERE a.class_id=? ORDER BY a.deadline DESC`, sid, classId).filter((a) => { if (!a.target_students) return true; try { return JSON.parse(a.target_students).includes(sid); } catch { return false; } });
 }
 
 export function studyWeek(sid, classId) {
@@ -342,6 +342,7 @@ export default function register(r) {
   r.post('/api/student/assignments/:id/submit', S, (ctx) => {
     const s = studentInfo(ctx.user.id);
     const a = get('SELECT * FROM assignments WHERE id=? AND class_id=?', Number(ctx.params.id), s.class_id);
+    if (a?.target_students) { let ids = []; try { ids = JSON.parse(a.target_students); } catch { ids = []; } if (!ids.includes(ctx.user.id)) fail(404, 'تکلیف یافت نشد'); }
     if (!a) fail(404, 'تکلیف یافت نشد');
     const note = clampStr(ctx.body.note, 2000);
     if (!note && !ctx.body.file) fail(400, 'یادداشت یا فایل تکلیف را وارد کنید');

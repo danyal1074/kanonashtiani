@@ -11,6 +11,7 @@ import { progressAnalysis } from '../progress.js';
 import { ensureOnlineTable, listTeacherOnlineClasses, startOnlineClass } from '../online-classes.js';
 import { sendSms, smsProvider } from '../sms.js';
 import { generateExamQuestions, extractTextExamFromBookPages } from '../exam-ai.js';
+import { buildInsights, filterInsights } from '../student-db.js';
 
 const T = { roles: ['teacher'] };
 const STAFF = { roles: ['teacher', 'manager', 'admin'] };
@@ -479,7 +480,7 @@ export default function register(r) {
   r.post('/api/teacher/assignments', T, (ctx) => {
     const b = ctx.body;
     const classIds = (b.class_ids || []).map(Number);
-    if (!classIds.length) fail(400, 'حداقل یک کلاس انتخاب کنید');
+    if (!classIds.length && !(Array.isArray(b.student_ids) && b.student_ids.length)) fail(400, 'حداقل یک کلاس یا دانش‌آموز انتخاب کنید');
     const title = clampStr(b.title, 150);
     if (!title) fail(400, 'عنوان تکلیف را وارد کنید');
     const deadline = new Date(b.deadline);
@@ -491,6 +492,20 @@ export default function register(r) {
     if (fileData) {
       attachmentPath = saveUpload({ data: fileData }, 20);
       attachmentName = clampStr(b.file_name, 120) || 'پیوست تکلیف';
+    }
+    const targetIds = Array.isArray(b.student_ids) ? b.student_ids.map(Number).filter(Boolean) : [];
+    if (targetIds.length) {
+      const targets = all(`SELECT u.id, s.class_id FROM users u JOIN students s ON s.user_id=u.id WHERE u.id IN (${targetIds.map(() => '?').join(',')}) AND u.center_id=? AND u.active=1`, ...targetIds, ctx.user.center_id);
+      if (!targets.length) fail(400, 'دانش‌آموز انتخابی در دسترس نیست');
+      const byClass = new Map();
+      for (const t of targets) { ownClass(ctx.user.id, t.class_id); if (!byClass.has(t.class_id)) byClass.set(t.class_id, []); byClass.get(t.class_id).push(t.id); }
+      tx(() => {
+        for (const [cid, ids] of byClass) {
+          run('INSERT INTO assignments (center_id, class_id, teacher_id, subject, title, description, deadline, reward_points, attachment_path, attachment_name, target_students) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+            ctx.user.center_id, cid, ctx.user.id, clampStr(b.subject, 40), title, clampStr(b.description, 3000), deadline.toISOString(), reward, attachmentPath, attachmentName, JSON.stringify(ids));
+        }
+      });
+      return { ok: true, count: byClass.size, individual: targets.length };
     }
     tx(() => {
       for (const id of classIds) {
@@ -774,6 +789,24 @@ export default function register(r) {
       if (pdfPaths.length && !pdfPath) pdfPath = pdfPaths[0].path;
     }
 
+    // هدف‌گیری فردی: آزمون فقط برای دانش‌آموزان انتخاب‌شده باز می‌شود
+    const targetIds = Array.isArray(b.student_ids) ? b.student_ids.map(Number).filter(Boolean) : [];
+    if (targetIds.length) {
+      if (descriptive) fail(400, 'آزمون تشریحی فعلاً فقط برای کلاس است');
+      const targets = all(`SELECT u.id, s.class_id, s.grade FROM users u JOIN students s ON s.user_id=u.id WHERE u.id IN (${targetIds.map(() => '?').join(',')}) AND u.center_id=? AND u.active=1`, ...targetIds, ctx.user.center_id);
+      if (!targets.length) fail(400, 'دانش‌آموز انتخابی در دسترس نیست');
+      const byClass = new Map();
+      for (const t of targets) { const cls2 = classForStaff(ctx.user, t.class_id); if (!byClass.has(cls2.id)) byClass.set(cls2.id, { grade: cls2.grade, ids: [] }); byClass.get(cls2.id).ids.push(t.id); }
+      const ids = [];
+      tx(() => {
+        for (const [cid, grp] of byClass) {
+          const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, pdf_paths, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode, makeup_students) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            ctx.user.center_id, title, kind, subject, grp.grade, cid, durationMin, startsAt, deadline, pdfPath, JSON.stringify(pdfPaths), shuffleQ, JSON.stringify(qs), ctx.user.id, negMark, singleAttempt, resumeAllowed, lateEntryMin, 0, reportMode, JSON.stringify(grp.ids));
+          ids.push(Number(res.lastInsertRowid));
+        }
+      });
+      return { ok: true, id: ids[0], ids, individual: targets.length };
+    }
     // پشتیبانی از انتخاب چند کلاس یا یک کلاس مشخص یا همهٔ کلاس‌های پایه
     const rawClassIds = Array.isArray(b.class_ids) ? b.class_ids.map(Number).filter(Boolean) : [];
     if (rawClassIds.length) {
@@ -972,6 +1005,41 @@ export default function register(r) {
   });
 
   // ---------- دانش‌آموزان و مسیر یادگیری ----------
+  // ---------- بانک دانش‌آموزان، تحلیل سه‌گانه و بایگانی (معلم) ----------
+  const teacherClassIds = (uid) => teacherClasses(uid).map((c) => c.id);
+  const teacherInsights = (ctx) => {
+    const ids = teacherClassIds(ctx.user.id);
+    const d = buildInsights(ctx.user.center_id);
+    return {
+      ...d,
+      students: d.students.filter((s) => ids.includes(Number(s.class_id))),
+      classes: d.classes.filter((c) => ids.includes(Number(c.id))),
+    };
+  };
+  r.get('/api/teacher/insights', T, (ctx) => {
+    const data = teacherInsights(ctx);
+    return { ...data, counts: { decline: data.students.filter((s) => s.tier === 'decline').length, followup: data.students.filter((s) => s.tier === 'followup').length, onTrack: data.students.filter((s) => s.tier === 'onTrack').length } };
+  });
+  r.get('/api/teacher/students-db', T, (ctx) => {
+    const data = teacherInsights(ctx);
+    const rows = filterInsights(data, ctx.query);
+    const limit = Math.min(100, Math.max(1, Number(ctx.query.limit) || 50));
+    const offset = Math.max(0, Number(ctx.query.offset) || 0);
+    return { total: rows.length, rows: rows.slice(offset, offset + limit), classes: data.classes, schools: [...new Set(data.students.map((x) => x.school).filter(Boolean))].sort(), counts: {
+      decline: data.students.filter((s) => s.tier === 'decline').length,
+      followup: data.students.filter((s) => s.tier === 'followup').length,
+      onTrack: data.students.filter((s) => s.tier === 'onTrack').length,
+    } };
+  });
+  r.get('/api/teacher/archive/students', T, (ctx) => {
+    const ids = teacherClassIds(ctx.user.id);
+    if (!ids.length) return [];
+    return all(`SELECT u.id, u.full_name, u.national_code, u.gender, u.archived_at, a.full_name archived_by_name, s.grade, s.school, s.class_id, c.name class_name, s.parent_phone
+      FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id LEFT JOIN users a ON a.id=u.archived_by
+      WHERE u.center_id=? AND u.role='student' AND u.archived_at IS NOT NULL AND s.class_id IN (${ids.map(() => '?').join(',')})
+      ORDER BY u.archived_at DESC`, ctx.user.center_id, ...ids);
+  });
+
   r.get('/api/teacher/students', T, (ctx) => performanceList(ctx.user.center_id, classFilter(ctx.user.id, ctx.query).map((c) => c.id)));
   r.post('/api/teacher/students', T, (ctx) => {
     const b = ctx.body;

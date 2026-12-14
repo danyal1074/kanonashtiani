@@ -41,6 +41,8 @@ const NAV_LINE = { '/home': 'home', '/classes': 'users', '/assignments': 'clipbo
 export const nav = (me) => [
   { path: '/home', icon: 'home', label: 'خانه' },
   { path: '/classes', icon: 'users', label: 'کلاس‌های من' },
+  { path: '/databank', icon: 'database', label: 'بانک دانش‌آموزان' },
+  { path: '/archive', icon: 'inbox', label: 'بایگانی دانش‌آموزان' },
   { path: '/online', icon: 'video', label: 'کلاس آنلاین' },
   { path: '/announcements', icon: 'megaphone', label: 'اطلاعیه‌ها' },
   { path: '/search', icon: 'search', label: 'جست‌وجو' },
@@ -205,12 +207,6 @@ export async function classes(el) {
   };
   draw();
   on(el, 'click', '[data-t]', (e, b) => { tab = b.dataset.t; draw(); });
-  $('#repCsv').onclick = () => {
-    if (tab === 'perf') csvDownload('class-performance.csv', ['کلاس', 'میانگین درصد'], perf.map((p) => [clsLabel(p.c), p.avg]));
-    else if (tab === 'asg') csvDownload('assignments-report.csv', ['کلاس', 'به‌موقع', 'با تأخیر', 'ارسال‌نشده'], report.classes.map((c) => [clsLabel(c), c.onTime || 0, c.late || 0, c.missing || 0]));
-    else if (tab === 'exam') csvDownload('exams-report.csv', ['آزمون', 'میانگین'], exams.filter((e) => e.avg != null).map((e) => [e.title, e.avg]));
-    else csvDownload('attendance-report.csv', ['کلاس', 'غیبت ۳۰ روز'], perf.map((p) => [clsLabel(p.c), p.absences]));
-  };
 }
 
 // ---------- حضور و غیاب ----------

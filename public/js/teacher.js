@@ -14,6 +14,7 @@ import * as UI from './teacher-ui.js';
 import { lookModules } from './look.js';
 import { questionBankView, qbBookDetailView } from './qb-teacher.js';
 import { counselorViews } from './counselor.js';
+import { makeStudentDbView } from './student-db-ui.js';
 
 export const { nav, bottomNav } = UI;
 
@@ -913,9 +914,26 @@ export function studentDetailHtml(d) {
     <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('award', { size: 18 })}</span>آخرین آزمون‌ها</div><div class="table-wrap"><table class="table"><thead><tr><th>آزمون</th><th>تاریخ</th><th>درصد</th><th>رتبه</th></tr></thead><tbody>${d.results.map((r) => `<tr><td>${esc(r.title)}</td><td class="tiny">${jdate(r.created_at)}</td><td><b>${pct(r.percent)}</b></td><td>${fa(r.rank)} از ${fa(r.of)}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 
+function openIndividualAsg(sid, name, onDone) {
+  let attachment = null;
+  modal({
+    title: `تکلیف فردی برای ${esc(name)}`, wide: true,
+    body: `<form class="stack" id="oneAsgForm"><div class="form-grid"><div class="field"><label>عنوان تکلیف</label><input class="input" name="title" required placeholder="مثلاً: تمرین هدفمند فصل ۳"></div><div class="field"><label>درس</label><input class="input" name="subject" placeholder="ریاضی"></div></div>
+      <div class="field"><label>توضیحات</label><textarea class="input" name="description" placeholder="انتظار از دانش‌آموز را بنویسید"></textarea></div>
+      <div class="form-grid"><div class="field"><label>تاریخ مهلت</label>${dateField('oneAsgDay', addDays(state.me.today, 3), { minYear: 1404, maxYear: 1406 })}</div><div class="field"><label>ساعت</label><input class="input ltr" type="time" name="time" value="20:00"></div><div class="field"><label>امتیاز</label><input class="input ltr" type="number" name="reward_points" value="5" min="0" max="50"></div></div>
+      <div class="field"><label>پیوست (اختیاری)</label><input class="input" type="file" id="oneAsgFile"></div></form>`,
+    onOpen: (m) => { on(m, 'change', '#oneAsgFile', async (_e, inp) => { const file = inp.files?.[0]; if (!file) { attachment = null; return; } try { attachment = await fileToData(file, 20); } catch (err) { toast(err.message, 'err'); inp.value = ''; } }); },
+    actions: [{ label: 'انصراف', cls: 'ghost', value: false }, { label: 'ارسال تکلیف', onClick: async (m) => {
+      const f = formData($('#oneAsgForm', m)); const day = readDate(m, 'oneAsgDay'); if (!day) throw new Error('تاریخ مهلت را کامل کنید');
+      await post('/api/teacher/assignments', { title: f.title, subject: f.subject, description: f.description, reward_points: Number(f.reward_points) || 0, student_ids: [sid], deadline: tehranIso(day, f.time), file: attachment?.data, file_name: attachment?.name });
+      toast('تکلیف فردی ارسال شد', 'ok'); onDone?.();
+    } }],
+  });
+}
+
 async function studentDetail(el, { id }) {
   const d = await api(`/api/teacher/students/${id}`);
-  setHead(esc(d.info.full_name), 'پرونده عملکرد، مسیر یادگیری و یادداشت مشاوره', `<button class="btn soft sm" id="tProgBtn">تحلیل جامع پیشرفت</button> <a class="btn ghost sm" href="#/students">→ دانش‌آموزان</a> <button class="btn soft sm" id="tDetailMove">${icon('arrow-right-left', { size: 14 })} انتقال کلاس</button> <a class="btn soft sm" href="#/messages/${id}">${icon('message', { size: 16 })} پیام</a> <button class="btn sm" id="givePts">${icon('star', { size: 16 })} امتیاز کلاسی</button>`);
+  setHead(esc(d.info.full_name), 'پرونده عملکرد، مسیر یادگیری و یادداشت مشاوره', `<button class="btn soft sm" id="tProgBtn">تحلیل جامع پیشرفت</button> <a class="btn soft sm" href="#/exams/new?student=${id}">آزمون فردی</a> <button class="btn soft sm" id="tAsgOne">تکلیف فردی</button> <a class="btn ghost sm" href="#/students">→ دانش‌آموزان</a> <button class="btn soft sm" id="tDetailMove">${icon('arrow-right-left', { size: 14 })} انتقال کلاس</button> <a class="btn soft sm" href="#/messages/${id}">${icon('message', { size: 16 })} پیام</a> <button class="btn sm" id="givePts">${icon('star', { size: 16 })} امتیاز کلاسی</button>`);
   let steps = d.path.steps.map((s) => ({ ...s }));
   let summary = d.path.summary || '';
   el.innerHTML = studentDetailHtml(d) + `
@@ -1133,6 +1151,25 @@ async function teacherCounselorHub(el, _p, me) {
   await renderTab();
 }
 
+async function teacherArchiveView(el) {
+  setHead('بایگانی دانش‌آموزان', 'دانش‌آموزان بایگانی‌شدهٔ کلاس‌های من');
+  const list = await api('/api/teacher/archive/students').catch(() => []);
+  el.innerHTML = `<div class="ad-dash tm-home"><section class="ad-card"><header><h3>دانش‌آموزان بایگانی‌شده (${fa(list.length)})</h3></header>
+    <div class="ad-toolbar" style="margin-bottom:10px"><label class="ad-searchbox"><span class="si">${icon('search', { size: 17 })}</span><input class="input" id="arcQ" placeholder="جستجوی نام یا کد ملی…" aria-label="جستجو"></label></div>
+    <div class="table-wrap"><table class="table"><thead><tr><th>دانش‌آموز</th><th>کد ملی</th><th>پایه و کلاس</th><th>مدرسه</th><th>موبایل والدین</th><th>تاریخ بایگانی</th><th>بایگانی‌کننده</th></tr></thead><tbody id="arcBody"></tbody></table></div>
+  </section></div>`;
+  const body = $('#arcBody');
+  const draw = () => {
+    const q = ($('#arcQ').value || '').trim();
+    const rows = list.filter((s) => !q || String(s.full_name).includes(q) || String(s.national_code || '').includes(q));
+    body.innerHTML = rows.map((s) => `<tr><td><b>${esc(s.full_name)}</b></td><td>${fa(s.national_code || '')}</td><td>پایه ${fa(s.grade || '—')}${s.class_name ? ' · ' + esc(s.class_name) : ''}</td><td>${esc(s.school || '—')}</td><td>${s.parent_phone ? fa(s.parent_phone) : '—'}</td><td>${s.archived_at ? jdate(s.archived_at) : '—'}</td><td>${esc(s.archived_by_name || '—')}</td></tr>`).join('') || `<tr><td colspan="7">${empty('inbox', 'دانش‌آموز بایگانی‌شده‌ای در کلاس‌های شما نیست')}</td></tr>`;
+  };
+  $('#arcQ').oninput = draw;
+  draw();
+}
+
+const teacherDatabank = makeStudentDbView({ base: '/api/teacher', title: 'بانک دانش‌آموزان', subtitle: 'جست‌وجو و فیلتر کامل دانش‌آموزان کلاس‌های من' });
+
 export const routes = [
   { path: '/home', view: (...args) => lookModules.look === 'new' ? lookModules.ui.home(...args) : UI.home(...args) },
   { path: '/counselor', view: teacherCounselorHub },
@@ -1163,6 +1200,8 @@ export const routes = [
   { path: '/exam-center', view: questionBankView },
   { path: '/qb-books/:id', view: qbBookDetailView },
   { path: '/hoosh-studio', view: L.hooshStudio },
+  { path: '/databank', view: teacherDatabank },
+  { path: '/archive', view: teacherArchiveView },
   { path: '/students', view: students },
   { path: '/students/:id', view: studentDetail },
   { path: '/plans', view: plans },

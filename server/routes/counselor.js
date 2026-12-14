@@ -1,6 +1,7 @@
 // Independent counselor panel. Every read/write is scoped to an active student
 // in the signed-in counselor's center; meetings and private notes also to their author.
 import { all, get, run, tx } from '../db.js';
+import { buildInsights, filterInsights, scopeMeta } from '../student-db.js';
 import { fail, clampStr, toEnDigits, normalizeIranianMobile, hashPasswordAsync, ymd, addDays, weekStart, saveUpload } from '../util.js';
 import { sendSms, smsProvider } from '../sms.js';
 import { topicsFor } from '../topics.js';
@@ -436,16 +437,10 @@ export default function register(r) {
   // هشدار ریسک با دلیل
   r.get('/api/counselor/risk', C, (ctx) => {
     ensureCounselor(ctx);
-    const week = weekStart();
-    const planned = new Set(all('SELECT student_id FROM counselor_plans WHERE week_start=?', week).map((r) => r.student_id));
-    return studentRows(ctx).map((s) => {
-      const reasons = [];
-      if (s.avg_percent != null && Number(s.avg_percent) < 50) reasons.push(`میانگین آزمون ${Math.round(s.avg_percent)}٪`);
-      if (Number(s.absences) >= 2) reasons.push(`${faNum(s.absences)} غیبت در ۳۰ روز`);
-      if (Number(s.week_minutes) < 60) reasons.push('مطالعهٔ کمتر از ۱ ساعت در هفته');
-      if (!planned.has(s.id)) reasons.push('بدون برنامهٔ این هفته');
-      return { id: s.id, full_name: s.full_name, grade: s.grade, class_name: s.class_name, avatar: s.avatar, status: s.status, reasons };
-    }).filter((s) => s.reasons.length).sort((a, b) => b.reasons.length - a.reasons.length);
+    const ids = scopedClasses(ctx).map((c) => c.id);
+    return scopeMeta(buildInsights(ctx.user.center_id), { classIds: ids }).students
+      .filter((s) => s.tier !== 'onTrack').slice(0, 40)
+      .map((s) => ({ id: s.id, full_name: s.full_name, grade: s.grade, class_name: s.class_name, avatar: s.avatar, status: s.status, tier: s.tier, reasons: s.reasons }));
   });
 
   // قالب‌های آمادهٔ برنامهٔ هفتگی
@@ -753,7 +748,8 @@ export default function register(r) {
     const b = ctx.body || {};
     const title = clampStr(b.title, 150);
     if (!title) fail(400, 'عنوان آزمون را وارد کنید');
-    const cls = scopedClass(ctx, b.class_id);
+    const earlyTids = Array.isArray(b.student_ids) ? b.student_ids.map(Number).filter(Boolean) : [];
+    const cls = earlyTids.length ? null : scopedClass(ctx, b.class_id);
     const subject = clampStr(b.subject, 40) || 'عمومی';
     const duration = Math.max(1, Math.min(180, Number(b.duration_min) || 15));
     const raw = Array.isArray(b.questions) ? b.questions : [];
@@ -768,6 +764,20 @@ export default function register(r) {
       return { text, options, answer, subject: clampStr(q.subject, 40) || subject };
     });
     const deadline = b.deadline ? String(b.deadline).trim().slice(0, 32) : null;
+    const targetIds = Array.isArray(b.student_ids) ? b.student_ids.map(Number).filter(Boolean) : [];
+    if (targetIds.length) {
+      const byClass = new Map();
+      for (const id of targetIds) { const st = ownStudent(ctx, id); const cls2 = scopedClass(ctx, st.class_id); if (!byClass.has(cls2.id)) byClass.set(cls2.id, { grade: cls2.grade, ids: [] }); byClass.get(cls2.id).ids.push(st.id); }
+      const ids = [];
+      tx(() => {
+        for (const [cid, grp] of byClass) {
+          const res = run(`INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, pdf_paths, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode, makeup_students) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            ctx.user.center_id, title, 'online', subject, grp.grade, cid, duration, new Date().toISOString(), deadline, null, '[]', 0, JSON.stringify(questions), ctx.user.id, 0, 0, 1, 0, 0, 'full', JSON.stringify(grp.ids));
+          ids.push(Number(res.lastInsertRowid));
+        }
+      });
+      return { ok: true, id: ids[0], ids, individual: targetIds.length };
+    }
     const r = run(`INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, pdf_paths, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       ctx.user.center_id, title, 'online', subject, cls.grade, cls.id, duration, new Date().toISOString(), deadline,
@@ -787,7 +797,7 @@ export default function register(r) {
     ensureCounselor(ctx);
     const b = ctx.body || {};
     const classIds = Array.isArray(b.class_ids) && b.class_ids.length ? [...new Set(b.class_ids.map(Number).filter(Number.isInteger))] : [Number(b.class_id)].filter(Boolean);
-    if (!classIds.length) fail(400, 'حداقل یک کلاس انتخاب کنید');
+    if (!classIds.length && !(Array.isArray(b.student_ids) && b.student_ids.length)) fail(400, 'حداقل یک کلاس یا دانش‌آموز انتخاب کنید');
     const title = clampStr(b.title, 150);
     if (!title) fail(400, 'عنوان تکلیف را وارد کنید');
     const deadline = new Date(b.deadline);
@@ -797,6 +807,18 @@ export default function register(r) {
     let attachmentPath = null, attachmentName = null;
     const fileData = typeof b.file === 'string' ? b.file : b.file?.data;
     if (fileData) { attachmentPath = saveUpload({ data: fileData }, 20); attachmentName = clampStr(b.file_name, 120) || 'پیوست تکلیف'; }
+    const targetIds = Array.isArray(b.student_ids) ? b.student_ids.map(Number).filter(Boolean) : [];
+    if (targetIds.length) {
+      const byClass = new Map();
+      for (const id of targetIds) { const st = ownStudent(ctx, id); const cls2 = scopedClass(ctx, st.class_id); if (!byClass.has(cls2.id)) byClass.set(cls2.id, []); byClass.get(cls2.id).push(st.id); }
+      tx(() => {
+        for (const [cid, ids] of byClass) {
+          run('INSERT INTO assignments (center_id, class_id, teacher_id, subject, title, description, deadline, reward_points, attachment_path, attachment_name, target_students) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+            ctx.user.center_id, cid, ctx.user.id, clampStr(b.subject, 40), title, clampStr(b.description, 3000), deadline.toISOString(), reward, attachmentPath, attachmentName, JSON.stringify(ids));
+        }
+      });
+      return { ok: true, count: byClass.size, individual: targetIds.length };
+    }
     tx(() => {
       for (const id of classIds) {
         scopedClass(ctx, id);
@@ -850,6 +872,26 @@ export default function register(r) {
       ON CONFLICT(student_id,week_start) DO UPDATE SET counselor_id=excluded.counselor_id, tasks_json=excluded.tasks_json, updated_at=datetime('now')`,
       st.id, ctx.user.id, week, JSON.stringify(tasks));
     return { ok: true, added, subjects: chosen.map((s) => s.name) };
+  });
+
+  r.get('/api/counselor/insights', C, (ctx) => {
+    ensureCounselor(ctx);
+    const ids = scopedClasses(ctx).map((x) => x.id);
+    const d = scopeMeta(buildInsights(ctx.user.center_id), { classIds: ids });
+    return { ...d, counts: { decline: d.students.filter((s) => s.tier === 'decline').length, followup: d.students.filter((s) => s.tier === 'followup').length, onTrack: d.students.filter((s) => s.tier === 'onTrack').length } };
+  });
+  r.get('/api/counselor/students-db', C, (ctx) => {
+    ensureCounselor(ctx);
+    const ids = scopedClasses(ctx).map((x) => x.id);
+    const d = scopeMeta(buildInsights(ctx.user.center_id), { classIds: ids });
+    const rows = filterInsights(d, ctx.query);
+    const limit = Math.min(100, Math.max(1, Number(ctx.query.limit) || 50));
+    const offset = Math.max(0, Number(ctx.query.offset) || 0);
+    return { total: rows.length, rows: rows.slice(offset, offset + limit), classes: d.classes, schools: [...new Set(d.students.map((x) => x.school).filter(Boolean))].sort(), counts: {
+      decline: d.students.filter((s) => s.tier === 'decline').length,
+      followup: d.students.filter((s) => s.tier === 'followup').length,
+      onTrack: d.students.filter((s) => s.tier === 'onTrack').length,
+    } };
   });
 
   // Managers can provision counselors & section leads in their own center. Admins must select one.

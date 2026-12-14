@@ -18,6 +18,10 @@ export async function examBuilderView(el) {
   setHead('ساخت آزمون', 'چهار مرحله: مشخصات، سؤال‌ها، زمان‌بندی و انتشار — با پیش‌نویس خودکار');
   const ov = await api('/api/teacher/overview').catch(() => null);
   const classes = ov?.classes || [];
+  const _hp = new URLSearchParams(location.hash.split('?')[1] || '');
+  const _sid = Number(_hp.get('student')) || 0;
+  let _oneStudent = null;
+  if (_sid) { const _d = await api(`/api/teacher/students/${_sid}`).catch(() => null); if (_d?.info) { _oneStudent = _d.info; } }
   if (!classes.length) {
     el.innerHTML = `<div class="card">${empty('users', 'هنوز کلاسی برای شما ثبت نشده است؛ برای ساخت آزمون باید کلاس داشته باشید.')}</div>`;
     return;
@@ -31,6 +35,8 @@ export async function examBuilderView(el) {
     title: '',
     subject: subjects[0],
     classIds: [],
+    studentIds: [],
+    studentName: '',
     questions: [blankQuestion()],
     keyCount: 10,
     key: Array(10).fill(null),
@@ -47,6 +53,7 @@ export async function examBuilderView(el) {
     _pdfFile: null,
     _pdfFiles: [],
   };
+  if (_oneStudent) { st.classIds = [_oneStudent.class_id]; st.studentIds = [st.id || _oneStudent.id]; st.studentName = _oneStudent.full_name; st.grade = _oneStudent.grade; }
   let savedAt = null;
 
   // ---------- پیش‌نویس ----------
@@ -465,7 +472,7 @@ export async function examBuilderView(el) {
       : st.key.slice(0, st.keyCount).map((a, i) => ({ text: `سؤال ${fa(i + 1)}`, options: ['گزینه ۱', 'گزینه ۲', 'گزینه ۳', 'گزینه ۴'], answer: a, subject: st.subject }));
     const body = {
       title: st.title.trim(), subject: st.subject, grade: gradeOf(), kind: st.kind,
-      class_ids: st.classIds, class_id: st.classIds.length ? st.classIds[0] : null,
+      class_ids: st.classIds, class_id: st.classIds.length ? st.classIds[0] : null, student_ids: st.studentIds,
       duration_min: st.duration, starts_at, deadline, shuffle_questions: st.shuffle ? 1 : 0,
       descriptive: st.kind === 'descriptive' ? 1 : 0, report_mode: st.reportMode || 'full',
       negative_marking: st.negativeMarking ? 1 : 0, single_attempt: st.singleAttempt ? 1 : 0,
