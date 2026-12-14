@@ -721,7 +721,7 @@ async function insightsView(el) {
   const render = () => {
     const list = students.filter((s) => (!tier || s.tier === tier) && (!cls || Number(s.class_id) === Number(cls)) && (!q || String(s.full_name).includes(q) || String(s.national_code || '').includes(q)));
     const badClasses = classes.filter((c) => c.tier === 'decline');
-    const topClass = classes.filter((c) => c.tier !== 'onTrack').slice(0, 3).map((c) => `${c.name} پایه ${fa(c.grade)}`).join('، ');
+    const topClass = classes.filter((c) => c.tier === 'decline').slice(0, 3).map((c) => `${c.name} پایه ${fa(c.grade)}`).join('، ');
     const maxAvg = Math.max(1, ...classes.map((c) => c.avg || 0));
     const heroText = badClasses.length
       ? `${fa(counts.decline || 0)} دانش‌آموز در وضعیت افت فاحش و ${fa(counts.followup || 0)} نفر در صف پیگیری هستند. ${badClasses.length === 1 ? 'یک کلاس' : fa(badClasses.length) + ' کلاس'} وضعیت قرمز دارد${topClass ? ` (${topClass})` : ''}. پیشنهاد دستیار: شروع با کلاس‌های قرمز، یک جلسهٔ فردی برای هر دانش‌آموز افت‌فاحش، و اقدام سریع در سطح کلاس.`

@@ -42,6 +42,7 @@ export const nav = (me) => [
   { path: '/home', icon: 'home', label: 'خانه' },
   { path: '/classes', icon: 'users', label: 'کلاس‌های من' },
   { path: '/databank', icon: 'database', label: 'بانک دانش‌آموزان' },
+  { path: '/insights', icon: 'chart', label: 'دستیار تحلیل' },
   { path: '/archive', icon: 'inbox', label: 'بایگانی دانش‌آموزان' },
   { path: '/online', icon: 'video', label: 'کلاس آنلاین' },
   { path: '/announcements', icon: 'megaphone', label: 'اطلاعیه‌ها' },

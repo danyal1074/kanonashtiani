@@ -15,6 +15,7 @@ import { lookModules } from './look.js';
 import { questionBankView, qbBookDetailView } from './qb-teacher.js';
 import { counselorViews } from './counselor.js';
 import { makeStudentDbView } from './student-db-ui.js';
+import { teacherInsightsView } from './teacher-insights.js';
 
 export const { nav, bottomNav } = UI;
 
@@ -1236,6 +1237,7 @@ export const routes = [
   { path: '/qb-books/:id', view: qbBookDetailView },
   { path: '/hoosh-studio', view: L.hooshStudio },
   { path: '/databank', view: teacherDatabank },
+  { path: '/insights', view: teacherInsightsView },
   { path: '/archive', view: teacherArchiveView },
   { path: '/students', view: students },
   { path: '/students/:id', view: studentDetail },
