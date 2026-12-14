@@ -1,5 +1,5 @@
 // پنل مشاور کانون؛ تمام شاخص‌ها از اطلاعات واقعی دانش‌آموزان همین کانون محاسبه می‌شوند.
-import { api, post, put, esc, fa, num, $, $$, on, busy, toast, modal, setHead, avatar, nameAvatar, empty, jdate, jtime, jdatetime, gradeName, dateField, readDate, ymdOf, addDays, faWeekday, WEEKDAYS, tehranIso, printOverlay, fileToData, state } from './core.js';
+import { api, post, put, del, esc, fa, num, $, $$, on, busy, toast, modal, setHead, avatar, nameAvatar, empty, jdate, jtime, jdatetime, gradeName, dateField, readDate, ymdOf, addDays, faWeekday, WEEKDAYS, tehranIso, printOverlay, fileToData, state } from './core.js';
 import { makeStudentDbView, tierBadge } from './student-db-ui.js';
 import { progressReportHtml } from './progress-ui.js';
 import { messagesView, accountView, announcementsView } from './common.js';
@@ -28,7 +28,7 @@ const LINES = {
 };
 export const coIcon = (name, size = 22) => `<svg class="co-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LINES[name] || LINES.chart}</svg>`;
 const NAV = [
- ['/home','home','داشبورد'], ['/students','users','دانش‌آموزان'], ['/databank','book','بانک دانش‌آموزان'], ['/insights','chart','دستیار تحلیل'], ['/submissions','book','گزارش‌های معلم و مشاور'], ['/study','timer','پومودورو و مطالعه'], ['/exams','exam','آزمون‌ها'], ['/progress','chart','وضعیت تحصیلی'], ['/plans','calendar','برنامه‌ریزی و پیگیری'], ['/exam-builder','exam','طراحی آزمون'], ['/assignments','book','ارسال تکلیف'], ['/reports','chart','گزارش‌های تحلیلی'], ['/report-cards','book','کارنامه‌ها و تحلیل'], ['/sessions','message','جلسات مشاوره'], ['/search','search','جست‌وجو'], ['/excuses','book','توجیه غیبت‌ها'], ['/calendar','calendar','تقویم جلسات'], ['/announcements','bell','پیام گروهی'], ['/messages','mail','پیام‌ها'], ['/account','settings','تنظیمات'],
+ ['/home','home','داشبورد'], ['/students','users','دانش‌آموزان'], ['/databank','book','بانک دانش‌آموزان'], ['/insights','chart','دستیار تحلیل'], ['/submissions','book','گزارش‌های معلم و مشاور'], ['/study','timer','پومودورو و مطالعه'], ['/exams','exam','آزمون‌ها'], ['/progress','chart','وضعیت تحصیلی'], ['/plans','calendar','برنامه‌ریزی و پیگیری'], ['/exam-builder','exam','طراحی آزمون'], ['/assignments','book','ارسال تکلیف'], ['/reports','chart','گزارش‌های تحلیلی'], ['/report-cards','book','کارنامه‌ها و تحلیل'], ['/sessions','message','جلسات مشاوره'], ['/search','search','جست‌وجو'], ['/excuses','book','توجیه غیبت‌ها'], ['/calendar','calendar','تقویم جلسات'], ['/announcements','bell','پیام گروهی'], ['/online','video','جلسهٔ آنلاین'], ['/messages','mail','پیام‌ها'], ['/account','settings','تنظیمات'],
 ];
 const sectionLabel = (me) => me?.counselor_section === 'elementary' ? 'پنل اختصاصی مسئول مقطع ابتدایی (پایه‌های ۴ تا ۶)' : me?.counselor_section === 'middle' ? 'پنل اختصاصی مسئول مقطع متوسطه اول (پایه‌های ۷ تا ۹)' : 'پنل مشاور';
 export const nav = me => NAV.map(([path, icon, label]) => ({path, icon, label, ...(path === '/messages' ? {badge:me.unread} : {})}));
@@ -764,11 +764,43 @@ async function insightsView(el) {
   render();
 }
 
+async function counselorOnlineView(el) {
+  setHead('جلسهٔ آنلاین', 'ساخت اتاق جلسه، لینک ورود و پایان جلسه', `<button class="btn sm green" id="coNewOnline">${coIcon('video',18)} شروع جلسهٔ آنلاین</button>`);
+  const d = await api(`${END}/online-sessions`);
+  const classes = d.classes || [];
+  const draw = (list) => {
+    el.innerHTML = list.length ? `<div class="co-page"><div class="co-card"><div class="co-card-title">${coIcon('video',22)}<span>جلسه‌های آنلاین</span><small class="co-muted">${fa(list.length)} جلسه</small></div><div class="co-student-list">${list.map((x) => {
+      const start = Date.parse(x.starts_at), end = start + (Number(x.duration_min) || 60) * 60e3;
+      const live = !x.ended_at && Date.now() >= start - 10 * 60e3 && Date.now() <= end;
+      return `<div class="co-card tight" style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><div class="grow"><b>${esc(x.title)}</b> ${x.ended_at ? '<span class="badge gray">پایان‌یافته</span>' : live ? '<span class="badge green">زنده</span>' : '<span class="badge">پیش‌رو</span>'}<div class="tiny co-muted">${gradeName(x.grade)} ${esc(x.class_name || '')} · ${jdate(x.starts_at)} ساعت ${jtime(x.starts_at)} · ${fa(x.duration_min)} دقیقه · ${fa(x.attendees || 0)} حاضر${x.online_now ? ` (${fa(x.online_now)} آنلاین)` : ''}</div></div><div class="row wrap" style="gap:6px"><a class="btn sm ${live ? 'primary' : 'ghost'}" href="${esc(x.room_url)}" target="_blank" rel="noopener">${coIcon('video',14)} ورود به اتاق</a><button class="btn sm ghost" type="button" data-copy="${esc(x.room_url)}">کپی لینک</button>${x.ended_at ? '' : `<button class="btn sm soft" type="button" data-end="${x.id}">پایان جلسه</button>`}<button class="btn sm ghost" type="button" data-del-online="${x.id}" title="حذف جلسه">${coIcon('trash',14)}</button></div></div>`;
+    }).join('')}</div></div></div>` : `<div class="co-page"><div class="co-card">${noData('هنوز جلسهٔ آنلاینی نساخته‌اید. با دکمهٔ «شروع جلسهٔ آنلاین» یک اتاق بسازید.')}</div></div>`;
+  };
+  draw(d.sessions || []);
+  $('#coNewOnline').onclick = () => {
+    if (!classes.length) return toast('کلاسی در محدودهٔ شما تعریف نشده است', 'err');
+    modal({
+      title: 'شروع جلسهٔ آنلاین',
+      body: `<form class="stack" id="coOnForm"><div class="field"><label>کلاس</label><select class="input" name="class_id">${classes.map((c) => `<option value="${c.id}">${gradeName(c.grade)} ${esc(c.name)}</option>`).join('')}</select></div><div class="field"><label>عنوان جلسه</label><input class="input" name="title" placeholder="مثلاً: جلسهٔ رفع اشکال ریاضی" maxlength="120"></div><div class="field"><label>مدت (دقیقه)</label><input class="input ltr" type="number" name="duration_min" value="60" min="10" max="240"></div></form>`,
+      actions: [{ label: 'انصراف', cls: 'ghost', value: false }, { label: 'ساخت اتاق و شروع', primary: true, onClick: async (m) => {
+        const f = formData($('#coOnForm', m));
+        const r = await post(`${END}/online-sessions`, { class_id: Number(f.class_id), title: f.title, duration_min: Number(f.duration_min), starts_at: new Date().toISOString() });
+        toast(`اتاق جلسه «${r.class_name}» ساخته شد؛ لینک را برای دانش‌آموزان بفرستید`, 'ok');
+        const nd = await api(`${END}/online-sessions`);
+        draw(nd.sessions || []);
+        return true;
+      } }],
+    });
+  };
+  on(el, 'click', '[data-copy]', async (_e, b) => { try { await navigator.clipboard.writeText(b.dataset.copy); toast('لینک کپی شد', 'ok'); } catch { toast('کپی نشد', 'err'); } });
+  on(el, 'click', '[data-end]', async (_e, b) => { if (!(await confirmBox('این جلسه پایان یابد؟', 'پایان جلسه'))) return; busy(b, async () => { await post(`${END}/online-sessions/${b.dataset.end}/end`); toast('جلسه پایان یافت', 'ok'); const nd = await api(`${END}/online-sessions`); draw(nd.sessions || []); }); });
+  on(el, 'click', '[data-del-online]', async (_e, b) => { if (!(await confirmBox('این جلسه حذف شود؟', 'حذف'))) return; busy(b, async () => { await del(`${END}/online-sessions/${b.dataset.delOnline}`); toast('حذف شد', 'ok'); const nd = await api(`${END}/online-sessions`); draw(nd.sessions || []); }); });
+}
+
 const counselorDatabank = makeStudentDbView({ base: '/api/counselor', title: 'بانک دانش‌آموزان', subtitle: 'جست‌وجو و فیلتر کامل دانش‌آموزان محدودهٔ نظارت' });
 
 export const routes = [
  {path:'/home',view:dashboard}, {path:'/students',view:studentsView}, {path:'/databank',view:counselorDatabank}, {path:'/insights',view:insightsView}, {path:'/students/:id',view:profileView},
  {path:'/submissions',view:submissionsView}, {path:'/study',view:studyView}, {path:'/exams',view:examsView}, {path:'/plans',view:plansView}, {path:'/exam-builder',view:counselorExamBuilder}, {path:'/assignments',view:counselorAssignments},
  {path:'/sessions',view:sessionsView}, {path:'/search',view:counselorSearch}, {path:'/announcements',view:counselorAnnounce}, {path:'/excuses',view:counselorExcuses}, {path:'/calendar',view:counselorCalendar}, {path:'/report-cards',view:reportCardsView}, {path:'/reports',view:reportsView}, {path:'/progress',view:(el,p,me)=>reportsView(el,p,me,true)},
- {path:'/messages',view:messagesView}, {path:'/messages/:id',view:messagesView}, {path:'/account',view:accountView}, {path:'/announcements',view:announcementsView}, {path:'/more',view:moreView},
+ {path:'/online',view:counselorOnlineView}, {path:'/messages',view:messagesView}, {path:'/messages/:id',view:messagesView}, {path:'/account',view:accountView}, {path:'/announcements',view:announcementsView}, {path:'/more',view:moreView},
 ];

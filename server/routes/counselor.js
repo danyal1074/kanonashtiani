@@ -894,6 +894,49 @@ export default function register(r) {
     } };
   });
 
+  // ---------- جلسهٔ آنلاین مشاور ----------
+  const meetBase = () => String(process.env.ROSHD_MEET_BASE || 'https://meet.jit.si').replace(/\/$/, '');
+  const sessionRoom = (classId) => `${meetBase()}/roshd-${Math.random().toString(36).slice(2, 10)}-c${classId}`;
+  r.get('/api/counselor/online-sessions', C, (ctx) => {
+    ensureCounselor(ctx);
+    const cls = scopedClasses(ctx);
+    const ids = cls.map((c) => c.id);
+    const sessions = ids.length ? all(`SELECT s.*, c.name class_name, c.grade,
+        (SELECT COUNT(*) FROM online_attendance a WHERE a.session_id=s.id) attendees,
+        (SELECT COUNT(*) FROM online_attendance a WHERE a.session_id=s.id AND a.left_at IS NULL) online_now
+      FROM online_sessions s JOIN classes c ON c.id=s.class_id
+      WHERE s.class_id IN (${ids.map(() => '?').join(',')}) AND s.starts_at >= date('now','-2 day') ORDER BY s.starts_at DESC LIMIT 60`, ...ids) : [];
+    return { sessions, classes: cls };
+  });
+  r.post('/api/counselor/online-sessions', C, (ctx) => {
+    ensureCounselor(ctx);
+    const c = scopedClass(ctx, ctx.body?.class_id);
+    const title = clampStr(ctx.body?.title, 120) || `جلسهٔ آنلاین ${c.name}`;
+    const startsAt = ctx.body?.starts_at ? String(ctx.body.starts_at).slice(0, 32) : new Date().toISOString();
+    if (Number.isNaN(Date.parse(startsAt))) fail(400, 'زمان شروع معتبر نیست');
+    const duration = Math.max(10, Math.min(240, Number(ctx.body?.duration_min) || 60));
+    const room = sessionRoom(c.id);
+    const passcode = String(Math.floor(10000 + Math.random() * 90000));
+    const r = run('INSERT INTO online_sessions (center_id, class_id, teacher_id, title, room_url, starts_at, duration_min, passcode) VALUES (?,?,?,?,?,?,?,?)',
+      ctx.user.center_id, c.id, ctx.user.id, title, room, startsAt, duration, passcode);
+    return { ok: true, id: Number(r.lastInsertRowid), room_url: room, passcode, class_name: c.name };
+  });
+  r.post('/api/counselor/online-sessions/:id/end', C, (ctx) => {
+    ensureCounselor(ctx);
+    const row = get('SELECT * FROM online_sessions WHERE id=?', Number(ctx.params.id));
+    if (!row || !scopedClasses(ctx).some((c) => c.id === row.class_id)) fail(404, 'جلسه پیدا نشد');
+    run("UPDATE online_sessions SET ended_at=datetime('now') WHERE id=?", row.id);
+    run("UPDATE online_attendance SET left_at=datetime('now') WHERE session_id=? AND left_at IS NULL", row.id);
+    return { ok: true };
+  });
+  r.del('/api/counselor/online-sessions/:id', C, (ctx) => {
+    ensureCounselor(ctx);
+    const row = get('SELECT * FROM online_sessions WHERE id=?', Number(ctx.params.id));
+    if (!row || !scopedClasses(ctx).some((c) => c.id === row.class_id)) fail(404, 'جلسه پیدا نشد');
+    run('DELETE FROM online_sessions WHERE id=?', row.id);
+    return { ok: true };
+  });
+
   // Managers can provision counselors & section leads in their own center. Admins must select one.
   const normalizeSection = (v) => (['elementary', 'middle'].includes(v) ? v : '');
   r.get('/api/manager/counselors', M, (ctx) => all(`SELECT id,full_name,username,mobile,active,counselor_grades_json,counselor_section,created_at FROM users WHERE center_id=? AND role='counselor' ORDER BY full_name`, managementCenter(ctx)).map((c) => {

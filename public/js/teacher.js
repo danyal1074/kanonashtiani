@@ -622,7 +622,7 @@ async function teacherOnlineClassesView(el) {
 async function teacherOnlineView(el) {
   const d = await api('/api/teacher/online-sessions');
   const classes = d.classes || [];
-  setHead('جلسه آنلاین', 'ساخت اتاق جلسه، لینک ورود و پایان جلسه', `<button class="btn sm green" id="newOnline">${icon('video', { size: 16 })} شروع جلسهٔ آنلاین</button>`);
+  setHead('کلاس آنلاین', 'ساخت اتاق جلسه، لینک ورود و پایان کلاس', `<button class="btn sm green" id="newOnline">${icon('video', { size: 16 })} شروع کلاس آنلاین</button>`);
   const draw = (list) => {
     el.innerHTML = list.length ? `<div class="stack" style="gap:10px">${list.map((x) => {
       const start = Date.parse(x.starts_at), end = start + (Number(x.duration_min) || 60) * 60e3;
@@ -637,14 +637,14 @@ async function teacherOnlineView(el) {
           ${x.ended_at ? '' : `<button class="btn sm soft" type="button" data-end="${x.id}">پایان کلاس</button>`}
           <button class="btn sm ghost" type="button" data-del-online="${x.id}" title="حذف جلسه">${icon('trash', { size: 14 })}</button>
         </div></div></div>`;
-    }).join('')}</div>` : `<div class="card">${empty('video', 'هنوز جلسهٔ آنلاینی نساخته‌اید. با دکمهٔ «شروع جلسهٔ آنلاین» یک اتاق بسازید.')}</div>`;
+    }).join('')}</div>` : `<div class="card">${empty('video', 'هنوز جلسهٔ آنلاینی نساخته‌اید. با دکمهٔ «شروع کلاس آنلاین» یک اتاق بسازید.')}</div>`;
   };
   draw(d.sessions || []);
 
   $('#newOnline').onclick = () => {
     if (!classes.length) return toast('کلاسی برای شما تعریف نشده است', 'err');
     modal({
-      title: 'شروع جلسهٔ آنلاین', wide: false,
+      title: 'شروع کلاس آنلاین', wide: false,
       body: `<form class="stack" id="onForm">
         <div class="field"><label>کلاس</label><select class="input" name="class_id">${classes.map((c) => `<option value="${c.id}">${gradeName(c.grade)} ${esc(c.name)}</option>`).join('')}</select></div>
         <div class="field"><label>عنوان جلسه</label><input class="input" name="title" placeholder="مثلاً: رفع اشکال ریاضی" maxlength="120"></div>
@@ -654,7 +654,7 @@ async function teacherOnlineView(el) {
         label: 'ساخت اتاق و شروع', primary: true, onClick: async (m) => {
           const f = formData($('#onForm', m));
           const r = await post('/api/teacher/online-sessions', { class_id: Number(f.class_id), title: f.title, duration_min: Number(f.duration_min), starts_at: new Date().toISOString() });
-          toast(`اتاق جلسه «${r.class_name}» ساخته شد؛ لینک را برای دانش‌آموزان بفرستید`, 'ok');
+          toast(`اتاق کلاس «${r.class_name}» ساخته شد؛ لینک را برای دانش‌آموزان بفرستید`, 'ok');
           const nd = await api('/api/teacher/online-sessions');
           draw(nd.sessions || []);
           return true;
@@ -1183,7 +1183,6 @@ export const routes = [
   { path: '/textbook-papers/:id', view: paperView },
   { path: '/announcements', view: teacherAnnouncements },
   { path: '/online', view: teacherOnlineClassesView },
-  { path: '/online-sessions', view: teacherOnlineView },
   { path: '/search', view: teacherSearch },
   { path: '/classes/split', view: classSplitView },
   { path: '/classes', view: UI.classes },

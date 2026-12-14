@@ -5,9 +5,9 @@ import { lookToggleHtml } from './look.js';
 const GROUPS = [
   { paths: ['/home', '/classes', '/students', '/databank', '/archive', '/search'] },
   { title: 'آموزش', paths: ['/attendance', '/assignments', '/exams', '/question-bank', '/materials', '/textbooks'] },
-  { title: 'برنامه‌ریزی و ارتباطات', paths: ['/timetable', '/plans', '/messages', '/announcements', '/online', '/online-sessions', '/counselor', '/more'] },
+  { title: 'برنامه‌ریزی و ارتباطات', paths: ['/timetable', '/plans', '/messages', '/announcements', '/online', '/counselor', '/more'] },
 ];
-const ICONS = { '/home': 'dashboard', '/classes': 'users', '/attendance': 'user-check', '/assignments': 'clipboard', '/exams': 'file-check', '/reports': 'chart', '/materials': 'book', '/textbooks': 'book', '/timetable': 'calendar', '/plans': 'timer', '/counselor': 'users', '/messages': 'message', '/online-sessions': 'video', '/more': 'grid', '/account': 'user', '/databank': 'users', '/archive': 'inbox' };
+const ICONS = { '/home': 'dashboard', '/classes': 'users', '/attendance': 'user-check', '/assignments': 'clipboard', '/exams': 'file-check', '/reports': 'chart', '/materials': 'book', '/textbooks': 'book', '/timetable': 'calendar', '/plans': 'timer', '/counselor': 'users', '/messages': 'message', '/more': 'grid', '/account': 'user', '/databank': 'users', '/archive': 'inbox' };
 const LABELS = { '/home': 'میز کار', '/plans': 'برنامه مطالعاتی', '/messages': 'پیام‌ها' };
 const navItem = (n) => `<a class="nav-item" href="#${n.path}" data-path="${n.path}" ${n.notifKey ? `data-notif="${n.notifKey}"` : ''} ><span class="ni">${icon(ICONS[n.path] || n.icon, { size: 19 })}</span><span class="nl">${esc(LABELS[n.path] || n.label)}</span>${n.badge ? `<span class="cnt">${fa(n.badge)}</span>` : ''}</a>`;
 
