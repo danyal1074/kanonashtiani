@@ -1037,6 +1037,41 @@ async function plans(el) {
   await load();
 }
 
+// بارگذاری تکه‌ای فایل‌های حجیم (چند اتصال موازی) برای سرعت بیشتر
+async function uploadLargeMaterial(file, meta, onProgress) {
+  const init = await post('/api/teacher/materials/upload/init', {
+    title: meta.title, kind: meta.kind, grade: meta.grade, class_id: meta.class_id,
+    subject: meta.subject, filename: file.name, size: file.size,
+  });
+  const chunkSize = init.chunkSize || 4 * 1024 * 1024;
+  const total = init.total || Math.ceil(file.size / chunkSize);
+  let next = 0, done = 0, failed = null;
+  const sendChunk = (index, attempt = 0) => new Promise((resolve, reject) => {
+    const start = index * chunkSize, end = Math.min(file.size, start + chunkSize);
+    const chunk = file.slice(start, end);
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api/teacher/materials/upload/chunk?uploadId=${encodeURIComponent(init.uploadId)}&index=${index}`);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) onProgress(Math.min(file.size, done + ev.loaded)); };
+    const retry = () => { if (attempt < 2) setTimeout(() => sendChunk(index, attempt + 1).then(resolve, reject), 500); else reject(new Error('خطا در ارسال تکهٔ ' + (index + 1))); };
+    xhr.onload = () => { if (xhr.status >= 200 && xhr.status < 300) resolve(); else retry(); };
+    xhr.onerror = retry;
+    xhr.send(chunk);
+  });
+  const worker = async () => {
+    while (!failed) {
+      const i = next++;
+      if (i >= total) return;
+      try { await sendChunk(i); done += Math.min(chunkSize, file.size - i * chunkSize); onProgress(Math.min(file.size, done)); }
+      catch (err) { failed = failed || err; return; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, total) }, () => worker()));
+  if (failed) throw failed;
+  const res = await post('/api/teacher/materials/upload/complete', { uploadId: init.uploadId });
+  return res;
+}
+
 // ================= ویدیو و جزوه =================
 async function materials(el) {
   setHead('ویدیو و جزوه', 'فایل‌های آموزشی و جزوه‌های کلاسی (حداکثر ۱ گیگابایت)', '<button class="btn sm" id="addMat">+ افزودن فایل</button>');
