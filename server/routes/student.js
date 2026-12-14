@@ -88,10 +88,10 @@ export default function register(r) {
   // کلاس‌های آنلاین من: شناسهٔ دانش‌آموز فقط از نشست سرور گرفته می‌شود، نه از ورودی کلاینت
   r.get('/api/student/online-classes', S, async (ctx) => {
     const info = studentInfo(ctx.user.id);
-    const local = info.class_id ? all(`SELECT s.id, s.title, s.room_url, s.starts_at, s.duration_min, c.name class_name
+    const local = info.class_id ? all(`SELECT s.id, s.title, s.room_url, s.starts_at, s.duration_min, s.target_students, c.name class_name
       FROM online_sessions s JOIN classes c ON c.id=s.class_id
       WHERE s.class_id=? AND s.ended_at IS NULL AND datetime(s.starts_at) <= datetime('now','+2 hours')
-      ORDER BY s.starts_at DESC LIMIT 20`, info.class_id).map((x) => {
+      ORDER BY s.starts_at DESC LIMIT 20`, info.class_id).filter((x) => { if (!x.target_students) return true; try { return JSON.parse(x.target_students).includes(ctx.user.id); } catch { return false; } }).map((x) => {
       const start = Date.parse(x.starts_at);
       const end = start + (Number(x.duration_min) || 60) * 60e3;
       return {
@@ -238,12 +238,14 @@ export default function register(r) {
     const row = get(`SELECT s.*, c.name class_name FROM online_sessions s JOIN classes c ON c.id=s.class_id
       WHERE s.id=? AND s.class_id=? AND s.ended_at IS NULL`, Number(ctx.params.id), info.class_id || 0);
     if (!row) fail(404, 'جلسه پیدا نشد یا پایان یافته است');
+    if (row.target_students) { let ids = []; try { ids = JSON.parse(row.target_students); } catch { ids = []; } if (!ids.includes(ctx.user.id)) fail(404, 'جلسه پیدا نشد یا پایان یافته است'); }
     return { id: row.id, title: row.title, class_name: row.class_name, starts_at: row.starts_at, duration_min: row.duration_min, has_passcode: !!row.passcode };
   });
   r.post('/api/student/online-sessions/:id/join', S, (ctx) => {
     const info = studentInfo(ctx.user.id);
     const row = get(`SELECT s.* FROM online_sessions s WHERE s.id=? AND s.class_id=? AND s.ended_at IS NULL`, Number(ctx.params.id), info.class_id || 0);
     if (!row) fail(404, 'جلسه پیدا نشد یا پایان یافته است');
+    if (row.target_students) { let ids = []; try { ids = JSON.parse(row.target_students); } catch { ids = []; } if (!ids.includes(ctx.user.id)) fail(404, 'جلسه پیدا نشد یا پایان یافته است'); }
     if (row.passcode && String(ctx.body?.passcode || '').trim() !== String(row.passcode)) fail(403, 'رمز جلسه درست نیست');
     const open = get('SELECT id FROM online_attendance WHERE session_id=? AND user_id=? AND left_at IS NULL', row.id, ctx.user.id);
     if (!open) run('INSERT INTO online_attendance (session_id, user_id) VALUES (?,?)', row.id, ctx.user.id);

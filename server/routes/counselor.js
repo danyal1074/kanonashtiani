@@ -674,6 +674,58 @@ export default function register(r) {
     };
   });
 
+  // ---------- تحلیل چندآزمونی کارنامهٔ برپا + آزمون‌های معلم ----------
+  r.get('/api/counselor/students/:id/barpa-compare', C, (ctx) => {
+    ensureCounselor(ctx);
+    const st = ownStudent(ctx, ctx.params.id);
+    const barpaRows = all('SELECT * FROM comprehensive_exam_reports WHERE student_id=? ORDER BY id', st.id);
+    const parse = (v) => { try { return JSON.parse(v || '[]'); } catch { return []; } };
+    const barpa = barpaRows.map((r) => {
+      const subjects = parse(r.subjects_json), categories = parse(r.categories_json);
+      return {
+        source: 'barpa', id: r.id, title: r.exam_title, date: r.created_at,
+        pct: Number(r.overall_percentage ?? 0), traz: r.overall_traz, rank_center: r.overall_rank_center,
+        subjects: Object.fromEntries(subjects.map((s) => [s.name || s.subject, Number(s.percentage ?? s.percent ?? 0)])),
+        categories: Object.fromEntries(categories.map((c) => [c.label || c.name, Number(c.percentage ?? 0)])),
+        rawSubjects: subjects,
+      };
+    });
+    const examRows = all(`SELECT r.exam_id, r.percent, r.created_at, e.title, e.subject, e.kind FROM exam_results r JOIN exams e ON e.id=r.exam_id WHERE r.student_id=? ORDER BY r.created_at, r.id`, st.id);
+    const exams = examRows.map((r) => ({
+      source: 'exam', id: r.exam_id, title: r.title, date: r.created_at,
+      pct: Number(r.percent ?? 0), traz: null, rank_center: null,
+      subjects: r.subject ? { [r.subject]: Number(r.percent ?? 0) } : {},
+      categories: {}, rawSubjects: [],
+    }));
+    const items = [...barpa, ...exams].sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.id - b.id);
+    const subjectNames = [...new Set([...items.flatMap((x) => Object.keys(x.subjects)), ...(barpa[0]?.rawSubjects || []).map((s) => s.name || s.subject)])].filter(Boolean);
+    const categoryNames = [...new Set(items.flatMap((x) => Object.keys(x.categories)))].filter(Boolean);
+    items.forEach((x) => { x.pcts = subjectNames.map((n) => x.subjects[n] ?? null); x.catPcts = categoryNames.map((n) => x.categories[n] ?? null); });
+    const withPct = items.filter((x) => x.pct != null);
+    const first = withPct[0] || null, last = withPct[withPct.length - 1] || null;
+    const delta = first && last ? Math.round((last.pct - first.pct) * 10) / 10 : null;
+    const subjectStats = subjectNames.map((name) => {
+      const vals = items.map((x) => x.subjects[name]).filter((v) => v != null && !Number.isNaN(v));
+      const avg = vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10 : null;
+      const lastV = vals.length ? vals[vals.length - 1] : null;
+      const firstV = vals.length ? vals[0] : null;
+      return { name, avg, delta: firstV != null && lastV != null ? Math.round((lastV - firstV) * 10) / 10 : null, count: vals.length };
+    }).sort((a, b) => (a.avg ?? 999) - (b.avg ?? 999));
+    const weakest = subjectStats.filter((s) => s.avg != null).slice(0, 2);
+    const suggestions = [];
+    if (delta != null && delta < -5) suggestions.push('روند کلی نزولی است؛ مرور آزمون آخر و تمرکز روی مباحث غلط');
+    if (delta != null && delta > 5) suggestions.push('روند صعودی است؛ حفظ برنامهٔ فعلی و تثبیت درس‌های قوی');
+    for (const w of weakest) suggestions.push(`تمرین هدفمند ${w.name} (میانگین ${Math.round(w.avg)}٪)`);
+    if (items.length < 2) suggestions.push('برای تحلیل روند، پس از آزمون بعدی دوباره مقایسه کنید');
+    return {
+      student: { id: st.id, full_name: st.full_name, grade: st.grade, class_name: st.class_name },
+      subject_names: subjectNames, category_names: categoryNames,
+      items: items.map((x) => ({ source: x.source, id: x.id, title: x.title, date: x.date, pct: x.pct, traz: x.traz, rank_center: x.rank_center, pcts: x.pcts, catPcts: x.catPcts })),
+      subject_stats: subjectStats, summary: { count: items.length, first_pct: first?.pct ?? null, last_pct: last?.pct ?? null, delta, avg: withPct.length ? Math.round((withPct.reduce((a, b) => a + b.pct, 0) / withPct.length) * 10) / 10 : null },
+      suggestions,
+    };
+  });
+
   // ---------- کارنامه و تحلیل آزمون‌های معلم ----------
   r.get('/api/counselor/exams/:id/report', C, (ctx) => {
     ensureCounselor(ctx);
@@ -910,6 +962,23 @@ export default function register(r) {
   });
   r.post('/api/counselor/online-sessions', C, (ctx) => {
     ensureCounselor(ctx);
+    const targetIds = Array.isArray(ctx.body?.student_ids) ? ctx.body.student_ids.map(Number).filter(Boolean) : [];
+    if (targetIds.length) {
+      const byClass = new Map();
+      for (const sid of targetIds) { const st = ownStudent(ctx, sid); if (!byClass.has(st.class_id)) byClass.set(st.class_id, []); byClass.get(st.class_id).push(st); }
+      const ids = [];
+      for (const [cid, studentsOf] of byClass) {
+        const c = scopedClass(ctx, cid);
+        const title = clampStr(ctx.body?.title, 120) || `جلسهٔ آنلاین ${studentsOf[0].full_name}`;
+        const duration = Math.max(10, Math.min(240, Number(ctx.body?.duration_min) || 60));
+        const room = sessionRoom(cid);
+        const passcode = String(Math.floor(10000 + Math.random() * 90000));
+        const r = run('INSERT INTO online_sessions (center_id, class_id, teacher_id, title, room_url, starts_at, duration_min, passcode, target_students) VALUES (?,?,?,?,?,?,?,?,?)',
+          ctx.user.center_id, cid, ctx.user.id, title, room, new Date().toISOString(), duration, passcode, JSON.stringify(studentsOf.map((x) => x.id)));
+        ids.push(Number(r.lastInsertRowid));
+      }
+      return { ok: true, id: ids[0], ids, count: ids.length };
+    }
     const c = scopedClass(ctx, ctx.body?.class_id);
     const title = clampStr(ctx.body?.title, 120) || `جلسهٔ آنلاین ${c.name}`;
     const startsAt = ctx.body?.starts_at ? String(ctx.body.starts_at).slice(0, 32) : new Date().toISOString();

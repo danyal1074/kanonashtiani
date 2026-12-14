@@ -475,6 +475,33 @@ async function analysisCard(student) {
     ${ai ? `<div class="co-card" style="margin-top:10px;background:var(--bg)"><b class="small">دستیار هوشمند (قاعده‌محور)</b><ul class="small" style="margin:6px 0">${ai.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul><button class="btn sm soft" id="coAiPlan">ساخت پیشنهاد برنامه (با تأیید)</button></div>` : ''}${card('برنامهٔ جبرانی از نقاط ضعف', '<p class="small" style="margin:0 0 8px">بر اساس دروس زیر ۶۰٪، یک برنامهٔ تمرین هدفمند برای هفتهٔ جاری ساخته می‌شود.</p><button class="btn sm" id="coWeakPlan">ساخت برنامهٔ جبرانی</button>', 'target')}`, 'chart');
 }
 
+async function barpaCompareModal(studentId) {
+  try {
+    const d = await api(`${END}/students/${studentId}/barpa-compare`);
+    const items = d.items || [];
+    const maxPct = Math.max(10, ...items.map((x) => Number(x.pct) || 0));
+    const chart = items.length ? `<div class="bc-chart">${items.map((x) => `<div class="bc-bar" title="${esc(x.title)}"><span class="bc-val">${fa(Math.round(x.pct))}٪</span><span class="bc-track"><i style="height:${Math.max(4, Math.round((Number(x.pct) || 0) / maxPct * 100))}%"></i></span><small>${x.source === 'barpa' ? 'برپا' : 'معلم'} · ${jdate(x.date)}</small></div>`).join('')}</div>` : '';
+    const subjectRows = d.subject_names.map((name) => {
+      const idx = d.subject_names.indexOf(name);
+      const stat = (d.subject_stats || []).find((s) => s.name === name);
+      return `<tr><td><b>${esc(name)}</b></td>${items.map((x) => `<td>${x.pcts[idx] == null ? '—' : fa(x.pcts[idx]) + '٪'}</td>`).join('')}<td><b>${stat?.avg == null ? '—' : fa(Math.round(stat.avg)) + '٪'}</b></td><td class="${stat?.delta < 0 ? 'bc-down' : stat?.delta > 0 ? 'bc-up' : ''}">${stat?.delta == null ? '—' : (stat.delta > 0 ? '↑ ' : stat.delta < 0 ? '↓ ' : '') + fa(Math.abs(stat.delta))}</td></tr>`;
+    }).join('') || `<tr><td colspan="${items.length + 3}">داده‌ای ثبت نشده است</td></tr>`;
+    const catRows = d.category_names.length ? d.category_names.map((name, idx) => `<tr><td><b>${esc(name)}</b></td>${items.map((x) => `<td>${x.catPcts[idx] == null ? '—' : fa(Math.round(x.catPcts[idx])) + '٪'}</td>`).join('')}</tr>`).join('') : '';
+    await modal({
+      title: `تحلیل چندآزمونی ${esc(d.student.full_name)}`,
+      wide: true,
+      body: `<div class="bc-wrap">
+        <div class="co-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">${kpi('تعداد آزمون', fa(d.summary.count), 'exam')}${kpi('میانگین کل', d.summary.avg == null ? '—' : fa(d.summary.avg) + '٪', 'chart')}${kpi('تغییر اول تا آخر', d.summary.delta == null ? '—' : (d.summary.delta > 0 ? '+' : '') + fa(d.summary.delta) + ' واحد', 'trend')}${kpi('آخرین درصد', d.summary.last_pct == null ? '—' : fa(Math.round(d.summary.last_pct)) + '٪', 'target')}</div>
+        ${card('روند آزمون‌ها', chart || noData('آزمونی برای نمایش نیست'), 'chart')}
+        <div class="bc-note">این تحلیل همهٔ کارنامه‌های برپا و آزمون‌های معلم این دانش‌آموز را کنار هم می‌گذارد. خانه‌های خالی یعنی آن درس در آن آزمون ثبت نشده است.</div>
+        <div class="co-table-wrap bc-table"><table class="co-table"><thead><tr><th>درس</th>${items.map((x) => `<th title="${esc(x.title)}">${x.source === 'barpa' ? 'برپا' : 'معلم'} ${jdate(x.date)}</th>`).join('')}<th>میانگین</th><th>تغییر</th></tr></thead><tbody>${subjectRows}</tbody></table></div>
+        ${catRows ? `<div class="co-table-wrap bc-table"><table class="co-table"><thead><tr><th>دستهٔ درسی</th>${items.map((x) => `<th>${x.source === 'barpa' ? 'برپا' : 'معلم'} ${jdate(x.date)}</th>`).join('')}</tr></thead><tbody>${catRows}</tbody></table></div>` : ''}
+        ${card('جمع‌بندی و پیشنهاد', `<ul style="margin:4px 0;padding-inline-start:16px;font-size:12px;line-height:2">${(d.suggestions || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`, 'target')}
+      </div>`,
+    });
+  } catch (err) { toast(err.message, 'err'); }
+}
+
 async function reportCardsView(el){
  setHead('کارنامه‌ها و تحلیل','کارنامه‌های برپا و آزمون‌های معلم با تحلیل قوی');
  let tab='barpa', grade='', studentId='';
@@ -500,14 +527,14 @@ async function reportCardsView(el){
   if(tab==='barpa'){
    const rows=(await api(`${END}/barpa`).catch(()=>[])).filter(r=>(!grade||Number(r.grade)===Number(grade))&&(!studentId||String(r.student_id)===String(studentId)));
    $('#rcCount',el).textContent=`${fa(rows.length)} کارنامه`;
-   body.innerHTML=rows.length?`<div class="co-table-wrap"><table class="co-table"><thead><tr><th>آزمون</th><th>دانش‌آموز</th><th>پایه</th><th>تراز</th><th>درصد</th><th>رتبه در کانون</th><th>عملیات</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.exam_title)}</td><td>${esc(r.student_name)}</td><td>${gradeNameOf(r.grade)}</td><td>${r.overall_traz??'—'}</td><td>${r.overall_percentage==null?'—':fa(r.overall_percentage)+'٪'}</td><td>${r.overall_rank_center??'—'}</td><td><button class="btn sm soft" data-barpa="${r.id}">تحلیل</button></td></tr>`).join('')}</tbody></table></div>`:noData('کارنامه‌ای با این فیلتر پیدا نشد');
+   body.innerHTML=rows.length?`<div class="co-table-wrap"><table class="co-table"><thead><tr><th>آزمون</th><th>دانش‌آموز</th><th>پایه</th><th>تراز</th><th>درصد</th><th>رتبه در کانون</th><th>عملیات</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.exam_title)}</td><td>${esc(r.student_name)}</td><td>${gradeNameOf(r.grade)}</td><td>${r.overall_traz??'—'}</td><td>${r.overall_percentage==null?'—':fa(r.overall_percentage)+'٪'}</td><td>${r.overall_rank_center??'—'}</td><td><button class="btn sm soft" data-barpa="${r.id}">تحلیل</button> <button class="btn sm ghost" data-bcmp="${r.student_id}" title="مقایسهٔ همهٔ آزمون‌ها و دروس">چندآزمونی</button></td></tr>`).join('')}</tbody></table></div>`:noData('کارنامه‌ای با این فیلتر پیدا نشد');
    on(el,'click','[data-barpa]',async(_e,b)=>{
     const d=await api(`${END}/barpa/${b.dataset.barpa}`);
     const subj=(d.subjects||[]).map(s=>({name:s.name||s.subject,pct:Number(s.percentage??s.percent??0),avg:d.subject_avg?.[s.name||s.subject]}));
     await modal({title:`کارنامهٔ ${esc(d.student_name)} — ${esc(d.exam_title)}`,wide:true,body:`<div class="co-report-page">
       <div class="co-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">${kpi('تراز',d.overall_traz??'—','trophy')}${kpi('درصد',d.overall_percentage==null?'—':fa(d.overall_percentage)+'٪','chart')}${kpi('رتبه در کانون',d.overall_rank_center??'—','target')}${kpi('میانگین گروه',d.peer_avg==null?'—':fa(d.peer_avg)+'٪','users')}</div>
       ${card('درصد دروس',`<div class="co-student-list">${subj.map(s=>`<div class="co-student-row"><span>${esc(s.name)}</span><span style="flex:none;display:flex;gap:8px;align-items:center"><span class="co-muted">${s.avg==null?'':'میانگین '+fa(s.avg)+'٪'}</span><b style="color:${s.pct<50?'#d04a3a':'#0b8a57'}">${fa(s.pct)}٪</b></span></div>`).join('')}</div>`,'chart')}
-      ${card('تحلیل و پیشنهاد',`<ul style="margin:4px 0;padding-inline-start:16px;font-size:12px;line-height:2">${(d.suggestions||[]).map(x=>`<li>${esc(x)}</li>`).join('')||'<li>دادهٔ کافی برای تحلیل نیست</li>'}</ul>`,'target')}
+      ${d.categories?.length?card('دسته‌بندی دروس',`<div class="co-student-list">${d.categories.map(c=>`<div class="co-student-row"><span>${esc(c.label||c.name)}</span><span style="flex:none">${c.percentage==null?'—':fa(c.percentage)+'٪'}</span></div>`).join('')}</div>`,'chart'):''}${card('تحلیل و پیشنهاد',`<ul style="margin:4px 0;padding-inline-start:16px;font-size:12px;line-height:2">${(d.suggestions||[]).map(x=>`<li>${esc(x)}</li>`).join('')||'<li>دادهٔ کافی برای تحلیل نیست</li>'}</ul>`,'target')}
     </div>`});
    });
   } else {
@@ -526,6 +553,7 @@ async function reportCardsView(el){
     </div>`});
    });
   }
+  on(el,'click','[data-bcmp]',async(_e,b)=>{await barpaCompareModal(b.dataset.bcmp);});
   on(el,'click','[data-tab]',(_e,b)=>{tab=b.dataset.tab;draw();});
   $('#rcGrade',el).onchange=e=>{grade=e.target.value;draw();};
   $('#rcStudent',el).onchange=e=>{studentId=e.target.value;draw();};
@@ -537,6 +565,7 @@ async function counselorExamBuilder(el){
   setHead('طراحی آزمون','ساخت آزمون آنلاین برای کلاس‌های تحت پوشش شما');
   const classes = await api(`${END}/classes`).catch(()=>[]);
   const created = await api(`${END}/exams/created`).catch(()=>[]);
+  const stList = await api(`${END}/students`).catch(()=>[]);
   const hp = new URLSearchParams(location.hash.split('?')[1]||'');
   const presetSid = Number(hp.get('student'))||0;
   if (!classes.length) { el.innerHTML = noData('کلاسی در محدودهٔ شما تعریف نشده است'); return; }
@@ -548,6 +577,7 @@ async function counselorExamBuilder(el){
           <div class="field"><label>عنوان آزمون</label><input class="input" name="title" required placeholder="مثلاً آزمون جبرانی ریاضی"></div>
           <div class="field"><label>درس</label><input class="input" name="subject" placeholder="ریاضی" list="coSubjList"><datalist id="coSubjList"><option>ریاضی</option><option>علوم</option><option>فارسی</option><option>عربی</option><option>مطالعات اجتماعی</option></datalist></div>
           <div class="field"><label>کلاس</label><select class="input" name="class_id">${classes.map(c=>`<option value="${c.id}">${gradeName(c.grade)} — ${esc(c.name)}</option>`).join('')}</select></div>
+          <div class="field"><label>مخاطب فردی (اختیاری)</label><select class="input" name="student_id"><option value="">— کلاس بالا —</option>${stList.map(s2=>`<option value="${s2.id}">${esc(s2.full_name)}</option>`).join('')}</select></div>
           <div class="field"><label>مدت (دقیقه)</label><input class="input ltr" type="number" name="duration_min" min="1" max="180" value="20"></div>
         </div>
         <div id="coExamQs" class="stack"></div>
@@ -559,6 +589,7 @@ async function counselorExamBuilder(el){
       ${created.length?`<div class="co-table-wrap"><table class="co-table"><thead><tr><th>عنوان</th><th>کلاس</th><th>سؤال</th><th>شرکت‌کننده</th><th>میانگین</th><th>تاریخ</th></tr></thead><tbody>${created.map(e=>`<tr><td>${esc(e.title)}</td><td>${gradeName(e.grade)} — ${esc(e.class_name||'')}</td><td>${fa(e.qcount||0)}</td><td>${fa(e.results||0)}</td><td>${e.avg==null?'—':fa(Math.round(e.avg))+'٪'}</td><td>${jdate(e.created_at)}</td></tr>`).join('')}</tbody></table></div>`:noData('هنوز آزمونی نساخته‌اید')}
     </div>
   </div>`;
+  if(presetSid){ const sel=$('[name=student_id]',el); if(sel) sel.value=String(presetSid); }
   const qs = $('#coExamQs', el);
   const row = (n) => `<div class="co-q card tight" data-q><div class="row between" style="margin-bottom:6px"><b class="small">سؤال ${fa(n)}</b><button type="button" class="icon-btn" data-rmq aria-label="حذف سؤال">×</button></div>
     <input class="input" name="qtext" placeholder="متن سؤال" required>
@@ -578,7 +609,7 @@ async function counselorExamBuilder(el){
     }));
     if(questions.some(q=>!q.text||q.options.some(o=>!o))) return toast('متن سؤال و هر چهار گزینه را کامل کنید','err');
     const btn=e.target.querySelector('button[type=submit],button:not([type])'); if(btn) btn.disabled=true;
-    try{ const r=await post(`${END}/exams`,(presetSid?{student_ids:[presetSid],title:f.title,subject:f.subject,duration_min:Number(f.duration_min),questions}:{title:f.title,subject:f.subject,class_id:Number(f.class_id),duration_min:Number(f.duration_min),questions})); toast(`آزمون با ${fa(r.count)} سؤال ساخته شد`,'ok'); counselorExamBuilder(el); }
+    try{ const r=await post(`${END}/exams`,((presetSid||Number(f.student_id))?{student_ids:[Number(f.student_id)||presetSid],title:f.title,subject:f.subject,duration_min:Number(f.duration_min),questions}:{title:f.title,subject:f.subject,class_id:Number(f.class_id),duration_min:Number(f.duration_min),questions})); toast(`آزمون با ${fa(r.count)} سؤال ساخته شد`,'ok'); counselorExamBuilder(el); }
     catch(err){ toast(err.message,'err'); if(btn) btn.disabled=false; }
   };
 }
@@ -587,6 +618,7 @@ async function counselorAssignments(el){
   setHead('ارسال تکلیف','تعیین تکلیف برای کلاس‌ها و پیگیری تحویل');
   const classes = await api(`${END}/classes`).catch(()=>[]);
   const list = await api(`${END}/assignments`).catch(()=>[]);
+  const stList = await api(`${END}/students`).catch(()=>[]);
   const hp = new URLSearchParams(location.hash.split('?')[1]||'');
   const presetSid = Number(hp.get('student'))||0;
   if (!classes.length) { el.innerHTML = noData('کلاسی در محدودهٔ شما تعریف نشده است'); return; }
@@ -598,6 +630,7 @@ async function counselorAssignments(el){
         <div class="form-grid"><div class="field"><label>درس</label><input class="input" name="subject" placeholder="ریاضی" list="coSubjList2"><datalist id="coSubjList2"><option>ریاضی</option><option>علوم</option><option>فارسی</option><option>عربی</option></datalist></div>
           <div class="field"><label>امتیاز</label><input class="input ltr" type="number" name="reward_points" min="0" max="50" value="0"></div></div>
         <div class="field"><label>کلاس‌ها</label><div class="row wrap" style="gap:8px">${classes.map(c=>`<label class="co-check"><input type="checkbox" name="class_ids" value="${c.id}"> ${gradeName(c.grade)} — ${esc(c.name)}</label>`).join('')}</div></div>
+        <div class="field"><label>مخاطب فردی (اختیاری)</label><select class="input" name="student_id"><option value="">— کلاس‌های بالا —</option>${stList.map(s2=>`<option value="${s2.id}">${esc(s2.full_name)}</option>`).join('')}</select></div>
         <div class="field"><label>توضیحات</label><textarea class="input" name="description" rows="3" placeholder="شرح تکلیف و انتظار از دانش‌آموز"></textarea></div>
         <div class="form-grid"><div class="field"><label>تاریخ مهلت</label>${dateField('coAsgDay', ymdOf(new Date()), { minYear: 1404, maxYear: 1406 })}</div><div class="field"><label>ساعت</label><input class="input ltr" type="time" name="time" value="20:00"></div></div>
         <div class="field"><label>پیوست (اختیاری)</label><input class="input" type="file" id="coAsgFile"></div>
@@ -609,16 +642,17 @@ async function counselorAssignments(el){
       ${list.length?`<div class="co-table-wrap"><table class="co-table"><thead><tr><th>عنوان</th><th>کلاس</th><th>مهلت</th><th>ارسال</th></tr></thead><tbody>${list.map(a=>`<tr><td>${esc(a.title)}</td><td>${gradeName(a.grade)} — ${esc(a.class_name||'')}</td><td>${jdate(a.deadline)} ${jtime(a.deadline)}</td><td>${fa(a.submitted||0)} از ${fa(a.total||0)}</td></tr>`).join('')}</tbody></table></div>`:noData('هنوز تکلیفی ارسال نکرده‌اید')}
     </div>
   </div>`;
+  if(presetSid){ const sel=$('[name=student_id]',el); if(sel) sel.value=String(presetSid); }
   let file=null;
   on(el,'change','#coAsgFile',async (_e,inp)=>{ const f=inp.files?.[0]; if(f){ try{ file=await fileToData(f,20); }catch(err){ toast(err.message,'err'); inp.value=''; } } });
   $('#coAsgForm').onsubmit = async (e) => {
     e.preventDefault(); const f=formData(e.target);
     const classIds=$('[name=class_ids]:checked',e.target).map(i=>Number(i.value));
-    if(!presetSid&&!classIds.length) return toast('حداقل یک کلاس انتخاب کنید','err');
+    if(!(presetSid||Number(f.student_id))&&!classIds.length) return toast('حداقل یک کلاس یا دانش‌آموز انتخاب کنید','err');
     const day=readDate(e.target,'coAsgDay'); if(!day) return toast('تاریخ را کامل کنید','err');
     const deadline=new Date(`${day}T${f.time||'20:00'}:00+03:30`).toISOString();
     const btn=e.target.querySelector('button'); if(btn) btn.disabled=true;
-    try{ await post(`${END}/assignments`,(presetSid?{student_ids:[presetSid],title:f.title,subject:f.subject,description:f.description,deadline,reward_points:Number(f.reward_points)||0,file:file?.data,file_name:file?.name}:{class_ids:classIds,title:f.title,subject:f.subject,description:f.description,deadline,reward_points:Number(f.reward_points)||0,file:file?.data,file_name:file?.name})); toast('تکلیف ارسال شد','ok'); counselorAssignments(el); }
+    try{ await post(`${END}/assignments`,((presetSid||Number(f.student_id))?{student_ids:[Number(f.student_id)||presetSid],title:f.title,subject:f.subject,description:f.description,deadline,reward_points:Number(f.reward_points)||0,file:file?.data,file_name:file?.name}:{class_ids:classIds,title:f.title,subject:f.subject,description:f.description,deadline,reward_points:Number(f.reward_points)||0,file:file?.data,file_name:file?.name})); toast('تکلیف ارسال شد','ok'); counselorAssignments(el); }
     catch(err){ toast(err.message,'err'); if(btn) btn.disabled=false; }
   };
 }
@@ -768,6 +802,7 @@ async function counselorOnlineView(el) {
   setHead('جلسهٔ آنلاین', 'ساخت اتاق جلسه، لینک ورود و پایان جلسه', `<button class="btn sm green" id="coNewOnline">${coIcon('video',18)} شروع جلسهٔ آنلاین</button>`);
   const d = await api(`${END}/online-sessions`);
   const classes = d.classes || [];
+  const stList = await api(`${END}/students`).catch(()=>[]);
   const draw = (list) => {
     el.innerHTML = list.length ? `<div class="co-page"><div class="co-card"><div class="co-card-title">${coIcon('video',22)}<span>جلسه‌های آنلاین</span><small class="co-muted">${fa(list.length)} جلسه</small></div><div class="co-student-list">${list.map((x) => {
       const start = Date.parse(x.starts_at), end = start + (Number(x.duration_min) || 60) * 60e3;
@@ -780,10 +815,11 @@ async function counselorOnlineView(el) {
     if (!classes.length) return toast('کلاسی در محدودهٔ شما تعریف نشده است', 'err');
     modal({
       title: 'شروع جلسهٔ آنلاین',
-      body: `<form class="stack" id="coOnForm"><div class="field"><label>کلاس</label><select class="input" name="class_id">${classes.map((c) => `<option value="${c.id}">${gradeName(c.grade)} ${esc(c.name)}</option>`).join('')}</select></div><div class="field"><label>عنوان جلسه</label><input class="input" name="title" placeholder="مثلاً: جلسهٔ رفع اشکال ریاضی" maxlength="120"></div><div class="field"><label>مدت (دقیقه)</label><input class="input ltr" type="number" name="duration_min" value="60" min="10" max="240"></div></form>`,
+      body: `<form class="stack" id="coOnForm"><div class="field"><label>کلاس</label><select class="input" name="class_id">${classes.map((c) => `<option value="${c.id}">${gradeName(c.grade)} ${esc(c.name)}</option>`).join('')}</select></div><div class="field"><label>مخاطب فردی (اختیاری)</label><select class="input" name="student_id"><option value="">— کلاس بالا —</option>${stList.map(s2=>`<option value="${s2.id}">${esc(s2.full_name)}</option>`).join('')}</select></div><div class="field"><label>عنوان جلسه</label><input class="input" name="title" placeholder="مثلاً: جلسهٔ رفع اشکال ریاضی" maxlength="120"></div><div class="field"><label>مدت (دقیقه)</label><input class="input ltr" type="number" name="duration_min" value="60" min="10" max="240"></div></form>`,
       actions: [{ label: 'انصراف', cls: 'ghost', value: false }, { label: 'ساخت اتاق و شروع', primary: true, onClick: async (m) => {
         const f = formData($('#coOnForm', m));
-        const r = await post(`${END}/online-sessions`, { class_id: Number(f.class_id), title: f.title, duration_min: Number(f.duration_min), starts_at: new Date().toISOString() });
+        const sid = Number(f.student_id);
+        const r = await post(`${END}/online-sessions`, { class_id: Number(f.class_id), title: f.title, duration_min: Number(f.duration_min), starts_at: new Date().toISOString(), ...(sid ? { student_ids: [sid] } : {}) });
         toast(`اتاق جلسه «${r.class_name}» ساخته شد؛ لینک را برای دانش‌آموزان بفرستید`, 'ok');
         const nd = await api(`${END}/online-sessions`);
         draw(nd.sessions || []);

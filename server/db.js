@@ -1397,6 +1397,11 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
     const cols = database.prepare('PRAGMA table_info(assignments)').all().map((c) => c.name);
     if (!cols.includes('target_students')) database.exec('ALTER TABLE assignments ADD COLUMN target_students TEXT');
   },
+  // نسخه ۵۵: هدف‌گیری فردی جلسهٔ آنلاین
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(online_sessions)').all().map((c) => c.name);
+    if (!cols.includes('target_students')) database.exec('ALTER TABLE online_sessions ADD COLUMN target_students TEXT');
+  },
 ];
 
 export function migrate(database = db) {

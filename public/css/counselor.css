@@ -349,3 +349,18 @@ body.counselor-ui {
 .sdb-empty{padding:26px 10px;text-align:center;color:#7c8fa5}
 @media(max-width:1100px){.sdb-filters{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:700px){.sdb-head{padding:15px;border-radius:18px}.sdb-head h2{font-size:18px}.sdb-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.sdb-card{padding:12px;border-radius:18px}}
+
+/* ===== تحلیل چندآزمونی برپا ===== */
+.bc-wrap{display:flex;flex-direction:column;gap:12px}
+.bc-note{font-size:11px;line-height:1.9;color:#5d7690;background:#f2f9ff;border:1px solid #dcecfb;border-radius:12px;padding:9px 12px}
+.bc-chart{display:flex;align-items:flex-end;gap:12px;min-height:180px;padding:8px 4px 2px;overflow-x:auto}
+.bc-bar{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:82px;flex:1}
+.bc-val{font-size:11px;font-weight:800;color:#16324b}
+.bc-track{width:34px;height:120px;border-radius:12px;background:#eef5fc;display:flex;align-items:flex-end;overflow:hidden}
+.bc-track i{display:block;width:100%;border-radius:12px 12px 0 0;background:linear-gradient(180deg,#39a9e0,#1c6fa8)}
+.bc-bar small{font-size:9px;color:#7c8fa5;text-align:center;line-height:1.6}
+.bc-table table{font-size:11px}
+.bc-table td,.bc-table th{text-align:center}
+.bc-table td:first-child,.bc-table th:first-child{text-align:right}
+.bc-table td.bc-down{color:#c23d3d;font-weight:800}
+.bc-table td.bc-up{color:#1c7a52;font-weight:800}
