@@ -1176,10 +1176,15 @@ export default function register(r) {
     const res = run('INSERT INTO materials (center_id, grade, class_id, subject, title, kind, url, size_kb) VALUES (?,?,?,?,?,?,?,?)', ctx.user.center_id, grade, classId, clampStr(b.subject, 40), title, kind, url, size);
     return { ok: true, id: Number(res.lastInsertRowid) };
   });
-  // ---------- بارگذاری تکه‌ای ویدیو (چند اتصال موازی برای سرعت بیشتر) ----------
-  const chunkUploads = globalThis.__roshdChunkUploads || (globalThis.__roshdChunkUploads = new Map());
+  // ---------- بارگذاری تکه‌ای ویدیو (چند اتصال موازی، قابل ادامه پس از قطعی) ----------
   const CHUNK_SIZE = 4 * 1024 * 1024;
   const MAX_UPLOAD = 1024 * 1024 * 1024;
+  const UPLOAD_ID_RE = /^[a-f0-9]{24}$/;
+  const partsRoot = path.join(UPLOAD_DIR, '.parts');
+  const readMetaFile = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); } catch { return null; } };
+  const receivedParts = (dir) => {
+    try { return new Set(fs.readdirSync(dir).map((n) => /^(\d+)\.part$/.exec(n)).filter(Boolean).map((m) => Number(m[1]))); } catch { return new Set(); }
+  };
   const parseMeta = (ctx) => {
     const title = clampStr(ctx.body?.title || '', 150);
     if (!title) fail(400, 'عنوان را وارد کنید');
@@ -1197,37 +1202,64 @@ export default function register(r) {
   r.post('/api/teacher/materials/upload/init', { roles: ['teacher', 'manager', 'admin'] }, (ctx) => {
     const meta = parseMeta(ctx);
     const id = crypto.randomBytes(12).toString('hex');
-    const dir = path.join(UPLOAD_DIR, '.parts', id);
+    const dir = path.join(partsRoot, id);
     fs.mkdirSync(dir, { recursive: true });
-    chunkUploads.set(id, { ...meta, owner: ctx.user.id, centerId: ctx.user.center_id, dir, chunks: new Map(), total: Math.ceil(meta.size / CHUNK_SIZE), createdAt: Date.now() });
+    fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ ...meta, owner: ctx.user.id, centerId: ctx.user.center_id, total: Math.ceil(meta.size / CHUNK_SIZE), createdAt: Date.now() }));
+    // پاک‌سازی نشست‌های نیمه‌کارهٔ قدیمی (بیش از ۲۴ ساعت)
+    try {
+      for (const n of fs.readdirSync(partsRoot)) {
+        if (!UPLOAD_ID_RE.test(n)) continue;
+        const p = path.join(partsRoot, n);
+        const st = fs.statSync(p);
+        if (Date.now() - st.mtimeMs > 24 * 3600 * 1000) { try { fs.rmSync(p, { recursive: true, force: true }); } catch {} }
+      }
+    } catch {}
     return { ok: true, uploadId: id, chunkSize: CHUNK_SIZE, total: Math.ceil(meta.size / CHUNK_SIZE) };
   });
+  r.get('/api/teacher/materials/upload/status', { roles: ['teacher', 'manager', 'admin'] }, (ctx) => {
+    const id = String(ctx.query.uploadId || '');
+    if (!UPLOAD_ID_RE.test(id)) fail(404, 'جلسهٔ بارگذاری پیدا نشد');
+    const dir = path.join(partsRoot, id);
+    const meta = readMetaFile(dir);
+    if (!meta || meta.owner !== ctx.user.id || meta.centerId !== ctx.user.center_id) fail(404, 'جلسهٔ بارگذاری پیدا نشد');
+    const got = receivedParts(dir);
+    let bytes = 0; for (const i of got) { try { bytes += fs.statSync(path.join(dir, `${i}.part`)).size; } catch {} }
+    return { ok: true, uploadId: id, chunkSize: CHUNK_SIZE, total: meta.total, size: meta.size, received: [...got].sort((a, b) => a - b), bytes };
+  });
   r.post('/api/teacher/materials/upload/chunk', { roles: ['teacher', 'manager', 'admin'], rawBody: true }, async (ctx) => {
-    const up = chunkUploads.get(String(ctx.query.uploadId || ''));
-    if (!up || up.owner !== ctx.user.id || up.centerId !== ctx.user.center_id) fail(404, 'جلسهٔ بارگذاری پیدا نشد');
+    const id = String(ctx.query.uploadId || '');
+    if (!UPLOAD_ID_RE.test(id)) fail(404, 'جلسهٔ بارگذاری پیدا نشد');
+    const dir = path.join(partsRoot, id);
+    const meta = readMetaFile(dir);
+    if (!meta || meta.owner !== ctx.user.id || meta.centerId !== ctx.user.center_id) fail(404, 'جلسهٔ بارگذاری پیدا نشد');
     const index = Number(ctx.query.index);
-    if (!Number.isInteger(index) || index < 0 || index >= up.total) fail(400, 'شمارهٔ تکه نامعتبر است');
-    const part = path.join(up.dir, `${index}.part`);
+    if (!Number.isInteger(index) || index < 0 || index >= meta.total) fail(400, 'شمارهٔ تکه نامعتبر است');
+    const part = path.join(dir, `${index}.part`);
+    const tmp = `${part}.tmp`;
     let bytes = 0;
     await new Promise((resolve, reject) => {
-      const ws = fs.createWriteStream(part);
+      const ws = fs.createWriteStream(tmp);
       let settled = false;
-      const abort = (err) => { if (settled) return; settled = true; ctx.req.unpipe(ws); ws.destroy(); ctx.req.resume(); try { fs.unlinkSync(part); } catch {} reject(err); };
+      const abort = (err) => { if (settled) return; settled = true; ctx.req.unpipe(ws); ws.destroy(); ctx.req.resume(); try { fs.unlinkSync(tmp); } catch {} reject(err); };
       ctx.req.on('data', (c) => { bytes += c.length; if (bytes > CHUNK_SIZE + 1024 * 512) abort(new Error('تکهٔ فایل بیش از حد مجاز است')); });
       ctx.req.on('error', abort);
       ws.on('error', abort);
       ws.on('finish', () => { if (settled) return; settled = true; resolve(); });
       ctx.req.pipe(ws);
     });
-    up.chunks.set(index, bytes);
+    try { fs.renameSync(tmp, part); } catch { try { fs.unlinkSync(tmp); } catch {} }
     return { ok: true, index, bytes };
   });
   r.post('/api/teacher/materials/upload/complete', { roles: ['teacher', 'manager', 'admin'] }, async (ctx) => {
-    const up = chunkUploads.get(String(ctx.body?.uploadId || ''));
+    const id = String(ctx.body?.uploadId || '');
+    if (!UPLOAD_ID_RE.test(id)) fail(404, 'جلسهٔ بارگذاری پیدا نشد');
+    const dir = path.join(partsRoot, id);
+    const up = readMetaFile(dir);
     if (!up || up.owner !== ctx.user.id || up.centerId !== ctx.user.center_id) fail(404, 'جلسهٔ بارگذاری پیدا نشد');
-    if (up.chunks.size !== up.total) fail(400, 'همهٔ تکه‌های فایل هنوز دریافت نشده‌اند');
-    let got = 0; for (const n of up.chunks.values()) got += n;
-    if (got !== up.size) fail(400, 'حجم فایل با تکه‌های دریافت‌شده یکسان نیست');
+    const got = receivedParts(dir);
+    let bytes = 0; for (const i of got) { try { bytes += fs.statSync(path.join(dir, `${i}.part`)).size; } catch {} }
+    if (got.size !== up.total) fail(400, 'همهٔ تکه‌های فایل هنوز دریافت نشده‌اند');
+    if (bytes !== up.size) fail(400, 'حجم فایل با تکه‌های دریافت‌شده یکسان نیست');
     const outName = `${Date.now()}_${crypto.randomBytes(6).toString('hex')}${up.ext}`;
     const outPath = path.join(UPLOAD_DIR, outName);
     fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -1236,7 +1268,7 @@ export default function register(r) {
       let i = 0;
       const next = () => {
         if (i >= up.total) { ws.end(); return; }
-        const rs = fs.createReadStream(path.join(up.dir, `${i}.part`));
+        const rs = fs.createReadStream(path.join(dir, `${i}.part`));
         rs.on('error', reject);
         rs.on('end', () => { i++; next(); });
         rs.pipe(ws, { end: false });
@@ -1249,8 +1281,7 @@ export default function register(r) {
     const url = `/uploads/${outName}`;
     const res = run('INSERT INTO materials (center_id, grade, class_id, subject, title, kind, url, size_kb) VALUES (?,?,?,?,?,?,?,?)',
       up.centerId, up.upGrade, up.upClassId, up.subject, up.title, up.kind, url, sizeKb);
-    try { fs.rmSync(up.dir, { recursive: true, force: true }); } catch {}
-    chunkUploads.delete(String(ctx.body?.uploadId || ''));
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
     return { ok: true, id: Number(res.lastInsertRowid), url, size_kb: sizeKb };
   });
 
