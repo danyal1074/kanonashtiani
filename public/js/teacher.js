@@ -825,11 +825,11 @@ async function students(el) {
     e.stopPropagation();
     const sid = Number(btn.dataset.removeClass);
     const name = btn.dataset.name || 'این دانش‌آموز';
-    const ok = await confirmBox(`«${name}» از لیست کلاس شما حذف شود؟ پرونده و سابقهٔ او حفظ می‌شود و مدیر می‌تواند دوباره به کلاس دیگری اضافه کند.`, 'حذف از کلاس', 'red');
+    const ok = await confirmBox(`«${name}» بایگانی شود؟ از فهرست فعال کلاس خارج می‌شود و در بخش بایگانی قابل مشاهده است. مدیر می‌تواند او را بازیابی کند.`, 'بایگانی دانش‌آموز', 'red');
     if (!ok) return;
     busy(btn, async () => {
       await post(`/api/teacher/students/${sid}/unassign`, {});
-      toast(`«${name}» از کلاس حذف شد`, 'ok');
+      toast(`«${name}» بایگانی شد`, 'ok');
       classesCache = null;
       draw();
     });
@@ -1078,7 +1078,11 @@ async function materials(el) {
   setHead('ویدیو و جزوه', 'فایل‌های آموزشی و جزوه‌های کلاسی (حداکثر ۱ گیگابایت)', '<button class="btn sm" id="addMat">+ افزودن فایل</button>');
   const list = await api('/api/teacher/materials');
   const fmtSize = (kb) => !kb ? '' : (kb >= 1024 ? `${fa((kb / 1024).toFixed(1))} مگابایت` : `${fa(kb)} کیلوبایت`);
-  el.innerHTML = `<div class="card"><div class="list">${list.map((m) => `<div class="list-item"><div class="avatar sm" style="background:${m.kind === 'video' ? 'var(--red-soft)' : 'var(--blue-soft)'};color:${m.kind === 'video' ? 'var(--red-700)' : 'var(--slate-700)'}">${icon(m.kind === 'video' ? 'video' : 'file-text', { size: 18 })}</div><div class="grow"><b class="small">${esc(m.title)}</b><div class="tiny muted">${m.grade ? `پایه ${gradeName(m.grade)}` : 'همه پایه‌ها'}${m.subject ? ` • ${esc(m.subject)}` : ''}${m.size_kb ? ` • ${fmtSize(m.size_kb)}` : ''} • ${jdate(m.created_at)}</div></div><a class="btn sm ghost" href="${esc(m.url)}" target="_blank">مشاهده</a><button type="button" class="icon-btn" data-del-mat="${m.id}" title="حذف" style="color:var(--red)">${icon('trash', { size: 16 })}</button></div>`).join('') || empty('inbox', 'فایلی نیست')}</div></div>`;
+  el.innerHTML = `<div class="card"><div class="list">${list.map((m) => `<div class="list-item"><div class="avatar sm" style="background:${m.kind === 'video' ? 'var(--red-soft)' : 'var(--blue-soft)'};color:${m.kind === 'video' ? 'var(--red-700)' : 'var(--slate-700)'}">${icon(m.kind === 'video' ? 'video' : 'file-text', { size: 18 })}</div><div class="grow"><b class="small">${esc(m.title)}</b><div class="tiny muted">${m.grade ? `پایه ${gradeName(m.grade)}` : 'همه پایه‌ها'}${m.subject ? ` • ${esc(m.subject)}` : ''}${m.size_kb ? ` • ${fmtSize(m.size_kb)}` : ''} • ${jdate(m.created_at)}</div></div>${m.kind === 'video' ? `<button class="btn sm primary" type="button" data-play-video="${esc(m.url)}" data-title="${esc(m.title)}">پخش</button>` : ''}<a class="btn sm ghost" href="${esc(m.url)}" target="_blank">مشاهده</a><button type="button" class="icon-btn" data-del-mat="${m.id}" title="حذف" style="color:var(--red)">${icon('trash', { size: 16 })}</button></div>`).join('') || empty('inbox', 'فایلی نیست')}</div></div>`;
+  on(el, 'click', '[data-play-video]', (_e, b) => {
+    const url = b.dataset.playVideo;
+    modal({ title: b.dataset.title || 'پخش ویدیو', wide: true, body: `<div class="card" style="background:#0b0f17;padding:8px"><video controls autoplay playsinline preload="metadata" style="width:100%;max-height:70vh;border-radius:10px;display:block;background:#000" src="${esc(url)}"></video></div><div class="row" style="justify-content:flex-end;margin-top:10px"><a class="btn sm ghost" href="${esc(url)}" target="_blank" rel="noopener">بازکردن در تب جدید</a><a class="btn sm ghost" href="${esc(url)}" download>دانلود فایل</a></div>` });
+  });
   on(el, 'click', '[data-del-mat]', async (e, b) => {
     if (!await confirmBox('این فایل برای همیشه حذف شود؟', 'حذف فایل')) return;
     await del(`/api/teacher/materials/${b.dataset.delMat}`);

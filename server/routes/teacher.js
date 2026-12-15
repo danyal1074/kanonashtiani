@@ -366,10 +366,10 @@ export default function register(r) {
     return { ok: true, present, late, absent, excused, sms: smsPending };
   });
 
-  // حذف دانش‌آموز از کلاس (پرونده حفظ می‌شود؛ مدیر می‌تواند دوباره به کلاس دیگر اضافه کند)
+  // بایگانی دانش‌آموز توسط معلم (از فهرست فعال خارج می‌شود و در بایگانی قابل مشاهده/بازیابی است)
   r.post('/api/teacher/students/:id/unassign', T, (ctx) => {
     const st = ownStudent(ctx.user.id, Number(ctx.params.id));
-    tx(() => { run('UPDATE students SET class_id=NULL WHERE user_id=?', st.id); });
+    tx(() => { run("UPDATE users SET active=0, archived_at=datetime('now'), archived_by=? WHERE id=? AND center_id=?", ctx.user.id, st.id, ctx.user.center_id); });
     return { ok: true, student: st.full_name, class_name: st.class_name };
   });
 
