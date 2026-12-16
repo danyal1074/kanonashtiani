@@ -100,7 +100,11 @@ export async function examBuilderView(el) {
     if (!gradeOf()) list.push('پایه/کلاس انتخاب نشده');
     if (st.kind === 'online' || st.kind === 'descriptive') {
       if (!st.questions.some((q) => q.text.trim())) list.push('حداقل یک سؤال لازم است');
-      if (st.kind !== 'descriptive') {
+      if (st.kind === 'online') {
+      const di = st.questions.findIndex((q) => q.options.every((o) => o.trim()) && new Set(q.options.map((o) => o.trim().replace(/\s+/g, ' '))).size < 4);
+      if (di >= 0) list.push(`گزینه‌های سؤال ${fa(di + 1)} تکراری است`);
+    }
+    if (st.kind !== 'descriptive') {
       const bad = st.questions.findIndex((q) => q.text.trim() && (q.options.some((o) => !o.trim()) || q.answer === null));
       if (bad >= 0) list.push(`سؤال ${fa(bad + 1)} گزینه/کلید ناقص دارد`);
       }
@@ -482,7 +486,7 @@ export async function examBuilderView(el) {
     const r = await post('/api/teacher/exams', body);
     clearDraft();
     toast('آزمون ساخته شد', 'ok');
-    location.hash = `#/exams/${r.id}`;
+    location.hash = document.body.classList.contains('counselor-ui') ? '#/report-cards?tab=exams' : `#/exams/${r.id}`;
   });
 
   shell();

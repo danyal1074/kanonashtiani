@@ -1,6 +1,7 @@
 // پنل مشاور کانون؛ تمام شاخص‌ها از اطلاعات واقعی دانش‌آموزان همین کانون محاسبه می‌شوند.
-import { api, post, put, del, esc, fa, num, $, $$, on, busy, toast, modal, setHead, avatar, nameAvatar, empty, jdate, jtime, jdatetime, gradeName, dateField, readDate, ymdOf, addDays, faWeekday, WEEKDAYS, tehranIso, printOverlay, fileToData, state } from './core.js';
+import { api, post, put, del, esc, fa, num, $, $$, on, busy, toast, modal, setHead, avatar, nameAvatar, empty, jdate, jtime, jdatetime, gradeName, dateField, readDate, ymdOf, addDays, faWeekday, WEEKDAYS, tehranIso, printOverlay, fileToData, confirmBox, state } from './core.js';
 import { makeStudentDbView, tierBadge } from './student-db-ui.js';
+import { examBuilderView } from './exam-builder.js';
 import { progressReportHtml } from './progress-ui.js';
 import { messagesView, accountView, announcementsView } from './common.js';
 
@@ -504,7 +505,7 @@ async function barpaCompareModal(studentId) {
 
 async function reportCardsView(el){
  setHead('کارنامه‌ها و تحلیل','کارنامه‌های برپا و آزمون‌های معلم با تحلیل قوی');
- let tab='barpa', grade='', studentId='';
+ let tab=(new URLSearchParams(location.hash.split('?')[1]||'').get('tab')==='exams'?'exams':'barpa'), grade='', studentId='';
  const students=await api(`${END}/students`).catch(()=>[]);
  const gradeNameOf=(g)=>{ const n=Number(g); return Number.isInteger(n)&&n>0?gradeName(n):String(g??'—'); };
  const draw=async()=>{
@@ -836,7 +837,7 @@ const counselorDatabank = makeStudentDbView({ base: '/api/counselor', title: 'ب
 
 export const routes = [
  {path:'/home',view:dashboard}, {path:'/students',view:studentsView}, {path:'/databank',view:counselorDatabank}, {path:'/insights',view:insightsView}, {path:'/students/:id',view:profileView},
- {path:'/submissions',view:submissionsView}, {path:'/study',view:studyView}, {path:'/exams',view:examsView}, {path:'/plans',view:plansView}, {path:'/exam-builder',view:counselorExamBuilder}, {path:'/assignments',view:counselorAssignments},
+ {path:'/submissions',view:submissionsView}, {path:'/study',view:studyView}, {path:'/exams',view:examsView}, {path:'/plans',view:plansView}, {path:'/exam-builder',view:examBuilderView}, {path:'/assignments',view:counselorAssignments},
  {path:'/sessions',view:sessionsView}, {path:'/search',view:counselorSearch}, {path:'/announcements',view:counselorAnnounce}, {path:'/excuses',view:counselorExcuses}, {path:'/calendar',view:counselorCalendar}, {path:'/report-cards',view:reportCardsView}, {path:'/reports',view:reportsView}, {path:'/progress',view:(el,p,me)=>reportsView(el,p,me,true)},
  {path:'/online',view:counselorOnlineView}, {path:'/messages',view:messagesView}, {path:'/messages/:id',view:messagesView}, {path:'/account',view:accountView}, {path:'/announcements',view:announcementsView}, {path:'/more',view:moreView},
 ];
