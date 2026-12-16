@@ -12,9 +12,11 @@ import { ensureOnlineTable, listTeacherOnlineClasses, startOnlineClass } from '.
 import { sendSms, smsProvider } from '../sms.js';
 import { generateExamQuestions, extractTextExamFromBookPages } from '../exam-ai.js';
 import { buildInsights, filterInsights } from '../student-db.js';
+import { counselorScope, withinCounselorScope } from '../counselor-access.js';
 
 const T = { roles: ['teacher'] };
 const STAFF = { roles: ['teacher', 'manager', 'admin'] };
+const EXAM = { roles: ['teacher', 'manager', 'admin', 'counselor'] };
 
 export const teacherClasses = (tid) => {
   const tcRows = all(`SELECT c.id, c.grade, c.name, tc.subject
@@ -123,6 +125,7 @@ export function parseQuestions(raw, needText) {
       out.text = clampStr(q.text, 1000) || (img ? `سؤال تصویری شماره ${i + 1}` : '');
       out.options = (q.options || []).slice(0, 4).map((o) => clampStr(o, 300));
       if (!out.text || out.options.length !== 4 || out.options.some((o) => !o)) fail(400, `متن سؤال ${i + 1} و هر چهار گزینه را کامل کنید`);
+      if (new Set(out.options.map((o) => o.trim())).size < 4) fail(400, `گزینه‌های سؤال ${i + 1} نباید تکراری باشند`);
     }
     return out;
   });
@@ -266,9 +269,9 @@ export default function register(r) {
       fail(502, 'ارتباط با سامانهٔ کلاس مجازی برقرار نشد؛ چند دقیقه بعد دوباره تلاش کنید');
     }
   });
-  r.get('/api/teacher/overview', T, (ctx) => {
+  r.get('/api/teacher/overview', EXAM, (ctx) => {
     const t = ctx.user, today = ymd();
-    const classes = teacherClasses(t.id);
+    const classes = t.role === 'counselor' ? examClasses(t) : teacherClasses(t.id);
     const ids = classes.map((c) => c.id);
     const ph = ids.map(() => '?').join(',') || 'NULL';
     const subjects = [...new Set(classes.flatMap((c) => String(c.subjects || '').split('،').map((s) => s.trim())).filter(Boolean))];
@@ -722,7 +725,7 @@ export default function register(r) {
   });
 
   // ---------- آزمون ----------
-  r.get('/api/teacher/exams', STAFF, (ctx) => {
+  r.get('/api/teacher/exams', EXAM, (ctx) => {
     const staff = ['manager', 'admin'].includes(ctx.user.role);
     const sql = `SELECT e.id, e.title, e.kind, e.subject, e.grade, e.duration_min, e.deadline, e.created_at, c.name class_name,
       json_array_length(e.questions) qcount, (SELECT COUNT(*) FROM exam_results r WHERE r.exam_id=e.id) results, (SELECT AVG(percent) FROM exam_results r WHERE r.exam_id=e.id) avg
@@ -731,7 +734,7 @@ export default function register(r) {
       ? all(sql + 'e.center_id=? ORDER BY e.id DESC', ctx.user.center_id || 1)
       : all(sql + 'e.created_by=? ORDER BY e.id DESC', ctx.user.id);
   });
-  r.post('/api/teacher/exams', STAFF, (ctx) => {
+  r.post('/api/teacher/exams', EXAM, (ctx) => {
     const b = ctx.body;
     const isPdfMode = b.kind === 'pdf' || !!b.pdf_file;
     const kind = b.kind === 'paper' ? 'paper' : 'online';
@@ -739,7 +742,7 @@ export default function register(r) {
     if (!title) fail(400, 'عنوان آزمون را وارد کنید');
     const myClasses = ['manager', 'admin'].includes(ctx.user.role)
       ? all('SELECT id, grade FROM classes WHERE center_id=?', ctx.user.center_id || 1)
-      : teacherClasses(ctx.user.id);
+      : ctx.user.role === 'counselor' ? examClasses(ctx.user) : teacherClasses(ctx.user.id);
     const cls = myClasses;
     const qs = b.descriptive ? [] : parseQuestions(b.questions, kind === 'online' && !isPdfMode);
     const durationMin = Math.max(1, Math.min(180, Number(b.duration_min) || 15));
@@ -834,7 +837,7 @@ export default function register(r) {
     return { ok: true, id: Number(res.lastInsertRowid) };
   });
   // انتخاب سؤال از بانک سؤال (برای سازندهٔ آزمون)
-  r.get('/api/teacher/exam-bank/questions', T, (ctx) => {
+  r.get('/api/teacher/exam-bank/questions', EXAM, (ctx) => {
     const diff = Number(ctx.query.difficulty);
     const term = clampStr(ctx.query.q, 60);
     const limit = Math.min(50, Math.max(1, Number(ctx.query.limit) || 20));
@@ -856,7 +859,7 @@ export default function register(r) {
     }).filter((x) => x.text && x.options.length === 4 && x.answer !== null);
   });
 
-  r.post('/api/teacher/exams/ai-generate', STAFF, async (ctx) => {
+  r.post('/api/teacher/exams/ai-generate', EXAM, async (ctx) => {
     const b = ctx.body;
     const subject = clampStr(b.subject, 40) || 'ریاضی';
     const grade = Number(b.grade) || 6;
@@ -870,7 +873,7 @@ export default function register(r) {
       fail(400, e.message);
     }
   });
-  r.post('/api/teacher/exams/extract-hoosh', STAFF, async (ctx) => {
+  r.post('/api/teacher/exams/extract-hoosh', EXAM, async (ctx) => {
     const b = ctx.body;
     const bookId = String(b.book_id || '').trim();
     const pages = Array.isArray(b.pages) ? b.pages : [];
@@ -883,9 +886,28 @@ export default function register(r) {
       fail(400, e.message);
     }
   });
+  const examClasses = (u) => {
+    if (['manager', 'admin'].includes(u.role)) return all('SELECT id, grade, name FROM classes WHERE center_id=? ORDER BY grade, name', u.center_id || 1).map((c) => ({ ...c, subjects: '', students: get('SELECT COUNT(*) n FROM students s JOIN users u2 ON u2.id=s.user_id WHERE s.class_id=? AND u2.active=1', c.id)?.n || 0 }));
+    if (u.role === 'counselor') {
+      const scope = counselorScope(u);
+      return all('SELECT id, grade, name FROM classes WHERE center_id=? ORDER BY grade, name', u.center_id)
+        .filter((c) => (!scope.grades.length || scope.grades.includes(c.grade)) && (scope.classes === null || scope.classes.includes(c.id)))
+        .map((c) => ({ ...c, subjects: '', students: get('SELECT COUNT(*) n FROM students s JOIN users u2 ON u2.id=s.user_id WHERE s.class_id=? AND u2.active=1', c.id)?.n || 0 }));
+    }
+    return teacherClasses(u.id);
+  };
+  const examStudent = (u, sid) => {
+    if (u.role !== 'counselor') return ownStudent(u.id, sid);
+    const st = get('SELECT u.id, u.full_name, u.national_code, s.grade, s.class_id, s.school, s.avatar, s.birth_date, c.name class_name, u.center_id FROM students s JOIN users u ON u.id=s.user_id LEFT JOIN classes c ON c.id=s.class_id WHERE u.id=? AND u.center_id=? AND u.role=? AND u.active=1', Number(sid), u.center_id, 'student');
+    if (!st) fail(404, 'دانش‌آموز یافت نشد');
+    if (!withinCounselorScope(counselorScope(u), st)) fail(403, 'این دانش‌آموز در محدودهٔ نظارت شما نیست');
+    return st;
+  };
   const classForStaff = (u, id) => (['manager', 'admin'].includes(u.role)
     ? (get('SELECT * FROM classes WHERE id=? AND center_id=?', Number(id), u.center_id || 1) || fail(403, 'این کلاس در کانون شما نیست'))
-    : ownClass(u.id, id));
+    : u.role === 'counselor'
+      ? (examClasses(u).find((c) => c.id === Number(id)) || fail(403, 'این کلاس در محدودهٔ نظارت شما نیست'))
+      : ownClass(u.id, id));
 
   const ownExam = (ctx) => {
     const staff = ['manager', 'admin'].includes(ctx.user.role);
@@ -896,7 +918,7 @@ export default function register(r) {
     if (staff && ctx.user.role !== 'admin' && Number(e.center_id) !== Number(ctx.user.center_id || 1)) fail(404, 'آزمون یافت نشد');
     return e;
   };
-  r.get('/api/teacher/exams/:id', STAFF, (ctx) => examWithResults(ownExam(ctx)));
+  r.get('/api/teacher/exams/:id', EXAM, (ctx) => examWithResults(ownExam(ctx)));
   // لینک اختصاصی آزمون (برای پوستر اطلاع‌رسانی)
   r.post('/api/teacher/exams/:id/share', STAFF, (ctx) => {
     const e = ownExam(ctx);
@@ -908,7 +930,7 @@ export default function register(r) {
     return { ok: true, token };
   });
 
-  r.del('/api/teacher/exams/:id', STAFF, (ctx) => {
+  r.del('/api/teacher/exams/:id', EXAM, (ctx) => {
     const e = ownExam(ctx);
     tx(() => {
       run('DELETE FROM points WHERE ref=?', `exam:${e.id}`);
@@ -1100,7 +1122,7 @@ export default function register(r) {
     return { ok: true, moved: true, class_name: targetCls.name, grade: targetCls.grade };
   });
 
-  r.get('/api/teacher/students/:id', T, (ctx) => studentDetail(ownStudent(ctx.user.id, ctx.params.id)));
+  r.get('/api/teacher/students/:id', EXAM, (ctx) => studentDetail(examStudent(ctx.user, ctx.params.id)));
   r.put('/api/teacher/students/:id/path', T, (ctx) => {
     const s = ownStudent(ctx.user.id, ctx.params.id);
     const steps = (ctx.body.steps || []).slice(0, 20).map((x, i) => ({

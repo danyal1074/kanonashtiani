@@ -1,5 +1,5 @@
 // ظاهر جدید پنل معلم: پوسته، خانه، کلاس‌های من، حضور و غیاب، گزارش‌ها و موارد بیشتر (داده‌ها همان APIهای موجودند)
-import { api, post, del, esc, fa, $, $$, on, busy, modal, toast, setHead, avatar, empty, jdate, timeAgo, subjIcon, gradeName, dateField, readDate, addDays, state, icon, logoHtml, jparts, JMONTHS } from './core.js';
+import { api, post, del, esc, fa, $, $$, on, busy, modal, confirmBox, toast, setHead, avatar, empty, jdate, timeAgo, subjIcon, gradeName, dateField, readDate, addDays, state, icon, logoHtml, jparts, JMONTHS } from './core.js';
 
 // آیکون‌های خطی منو و نوار پایین
 const csvDownload = (name, headers, rows) => {
