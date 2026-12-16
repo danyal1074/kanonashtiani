@@ -465,7 +465,7 @@ async function practiceWrong(el, { id }) {
       const j = Number(b.dataset.pick);
       const right = j === Number(q.answer);
       if (right) { okCount++; toast('درست بود!', 'ok'); }
-      $('#view .option').forEach((o) => { o.style.pointerEvents = 'none'; if (Number(o.dataset.pick) === Number(q.answer)) o.classList.add('sel'); else if (o === b) o.classList.add('right'); });
+      $$('#view .option').forEach((o) => { o.style.pointerEvents = 'none'; if (Number(o.dataset.pick) === Number(q.answer)) o.classList.add('sel'); else if (o === b) o.classList.add('right'); });
     });
     on(el, 'click', '[data-next]', () => { if (idx < wrong.length - 1) { idx++; draw(); } });
   };

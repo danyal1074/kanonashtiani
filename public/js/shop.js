@@ -1,6 +1,6 @@
 import { artwork } from './artwork.js';
 // صفحه اصلی کانون، صفحه محصول، سبد خرید تعاملی، کد تخفیف و پرداخت
-import { api, post, esc, fa, money, $, $$, on, toast, busy, modal, setHead, logoHtml, empty, loading, confetti, state, jdate, icon } from './core.js';
+import { api, post, esc, fa, money, $, $$, on, toast, busy, modal, confirmBox, setHead, logoHtml, empty, loading, confetti, state, jdate, icon } from './core.js';
 
 const cartKey = (slug) => `roshd-cart-${slug}`;
 export function getCart(slug) { try { return JSON.parse(localStorage.getItem(cartKey(slug)) || '[]'); } catch { return []; } }

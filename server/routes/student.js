@@ -1062,7 +1062,6 @@ export default function register(r) {
     }
     const total = questions.length || 1;
     const percent = Math.max(0, Math.round(((correct * 3 - wrong) / (total * 3)) * 1000) / 10);
-    run('DELETE FROM exam_drafts WHERE exam_id=? AND student_id=?', e.id, ctx.user.id);
     run(`UPDATE hoosh_attempts SET answers_json=?, correct_count=?, wrong_count=?, blank_count=?, percent=?, elapsed_seconds=? WHERE id=?`,
       JSON.stringify(answers), correct, wrong, blank, percent, elapsed, row.id);
     if (percent >= 60) addPoints(ctx.user.id, 5, 'استودیوی هوش', `قبولی در «${row.title}»`, `hoosh:${row.id}`);

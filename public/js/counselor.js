@@ -596,16 +596,16 @@ async function counselorExamBuilder(el){
     <input class="input" name="qtext" placeholder="متن سؤال" required>
     <div class="form-grid" style="margin-top:6px">${[0,1,2,3].map(i=>`<input class="input" name="opt" placeholder="گزینهٔ ${fa(i+1)}" required>`).join('')}</div>
     <div class="field" style="margin-top:6px"><label>پاسخ درست</label><select class="input" name="answer">${[0,1,2,3].map(i=>`<option value="${i}">گزینهٔ ${fa(i+1)}</option>`).join('')}</select></div></div>`;
-  const renumber = () => $('.co-q', qs).forEach((r,i)=>{ const b=$('b',r); if(b) b.textContent=`سؤال ${fa(i+1)}`; });
+  const renumber = () => $$('.co-q', qs).forEach((r,i)=>{ const b=$('b',r); if(b) b.textContent=`سؤال ${fa(i+1)}`; });
   qs.innerHTML = row(1);
   $('#coAddQ').onclick = () => { qs.insertAdjacentHTML('beforeend', row($('[data-q]',qs).length+1)); renumber(); };
   on(el,'click','[data-rmq]',(_e,b)=>{ const r=b.closest('[data-q]'); if(r && $('[data-q]',qs).length>1){ r.remove(); renumber(); } });
   $('#coExamForm').onsubmit = async (e) => {
     e.preventDefault();
     const f = formData(e.target);
-    const questions = $('[data-q]', qs).map(r=>({
+    const questions = $$('[data-q]', qs).map(r=>({
       text: $('[name=qtext]',r).value.trim(),
-      options: $('[name=opt]',r).map(i=>i.value.trim()),
+      options: $$('[name=opt]',r).map(i=>i.value.trim()),
       answer: Number($('[name=answer]',r).value),
     }));
     if(questions.some(q=>!q.text||q.options.some(o=>!o))) return toast('متن سؤال و هر چهار گزینه را کامل کنید','err');
@@ -648,7 +648,7 @@ async function counselorAssignments(el){
   on(el,'change','#coAsgFile',async (_e,inp)=>{ const f=inp.files?.[0]; if(f){ try{ file=await fileToData(f,20); }catch(err){ toast(err.message,'err'); inp.value=''; } } });
   $('#coAsgForm').onsubmit = async (e) => {
     e.preventDefault(); const f=formData(e.target);
-    const classIds=$('[name=class_ids]:checked',e.target).map(i=>Number(i.value));
+    const classIds=$$('[name=class_ids]:checked',e.target).map(i=>Number(i.value));
     if(!(presetSid||Number(f.student_id))&&!classIds.length) return toast('حداقل یک کلاس یا دانش‌آموز انتخاب کنید','err');
     const day=readDate(e.target,'coAsgDay'); if(!day) return toast('تاریخ را کامل کنید','err');
     const deadline=new Date(`${day}T${f.time||'20:00'}:00+03:30`).toISOString();

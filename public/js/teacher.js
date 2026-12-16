@@ -716,8 +716,8 @@ async function teacherAnnouncements(el) {
           const f = formData($('#annForm', m));
           const type = $('#annTarget', m).value;
           const body = { title: f.title, body: f.body, emoji: f.emoji, target_type: type };
-          if (type === 'class') body.class_ids = $('input[name=class_ids]:checked', m).map((i) => Number(i.value));
-          if (type === 'grade') body.grades = $('input[name=grades]:checked', m).map((i) => Number(i.value));
+          if (type === 'class') body.class_ids = $$('input[name=class_ids]:checked', m).map((i) => Number(i.value));
+          if (type === 'grade') body.grades = $$('input[name=grades]:checked', m).map((i) => Number(i.value));
           if (type === 'class' && !body.class_ids.length) { toast('حداقل یک کلاس انتخاب کنید', 'err'); return false; }
           if (type === 'grade' && !body.grades.length) { toast('حداقل یک پایه انتخاب کنید', 'err'); return false; }
           await post('/api/teacher/announcements', body);
