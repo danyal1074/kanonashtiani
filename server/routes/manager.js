@@ -1679,8 +1679,6 @@ export default function register(r) {
     const nameIdx = buildNameIndex(centerId);
 
     tx(() => {
-      // پاکسازی رکوردهای تطبیق‌نشده قبلی برای همین آزمون و کانون جهت جلوگیری از تکرار هنگام آپلود دوباره
-      run('DELETE FROM barpa_unmatched WHERE center_id=? AND exam_id=?', centerId, examId);
 
       for (const item of records) {
         const candidateCode = toEnDigits(String(item.candidate_code || '')).trim();
@@ -1695,6 +1693,9 @@ export default function register(r) {
         if (!stu) { stu = findByName(nameIdx, fullName, grade); if (stu) matchedBy = 'name'; }
 
         if (!stu) {
+          // فقط رکورد قبلی همان داوطلب/صفحه جایگزین می‌شود تا آپلود چندفایلی یا دوباره، سایر تطبیق‌نشده‌ها را پاک نکند
+          if (candidateCode) run('DELETE FROM barpa_unmatched WHERE center_id=? AND exam_id=? AND candidate_code=?', centerId, examId, candidateCode);
+          else run('DELETE FROM barpa_unmatched WHERE center_id=? AND exam_id=? AND (full_name IS ? OR full_name=?) AND (page IS ? OR page=?)', centerId, examId, fullName || null, fullName || null, item.page || null, item.page || null);
           const res = run(`
             INSERT INTO barpa_unmatched (exam_id, center_id, candidate_code, full_name, school_name, page, payload_json, created_at)
             VALUES (?,?,?,?,?,?,?,?)
@@ -1703,6 +1704,9 @@ export default function register(r) {
           continue;
         }
 
+        // اگر این داوطلب قبلاً تطبیق‌نشده بود و اکنون تطبیق خورد، از فهرست تطبیق‌نشده‌ها حذف شود
+        if (candidateCode) run('DELETE FROM barpa_unmatched WHERE center_id=? AND exam_id=? AND candidate_code=?', centerId, examId, candidateCode);
+        else run('DELETE FROM barpa_unmatched WHERE center_id=? AND exam_id=? AND full_name=?', centerId, examId, fullName);
         run(`
           INSERT INTO comprehensive_exam_reports (
             center_id, exam_id, exam_title, grade, student_id, candidate_code,
