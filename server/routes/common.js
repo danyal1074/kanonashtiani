@@ -10,6 +10,7 @@ import { fail, hashPasswordAsync, verifyPasswordAsync, needsRehash, signToken, r
 import { feeStatus, announcementsFor, contactsOf, levelOf, totalPoints } from '../logic.js';
 import { counselorCanSee, counselorScope } from '../counselor-access.js';
 import { canReadStudentReport } from '../record-access.js';
+import { unreadGroupsCount, unreadPvCount } from '../group-access.js';
 
 // محدودیت تلاش ناموفق ورود: هر (آی‌پی، شناسه) ۸ بار در ۱۰ دقیقه؛ و سقف کلی هر آی‌پی (مدرسه‌ای با ده‌ها دانش‌آموز پشت یک آی‌پی)
 const attempts = new Map();
@@ -111,7 +112,11 @@ export default function register(r) {
     }
     if (u.role === 'parent') out.children = all(`SELECT u.id, u.full_name, s.grade, s.avatar, c.name class_name FROM parent_children pc JOIN users u ON u.id=pc.student_id JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id WHERE pc.parent_id=? ORDER BY s.grade`, u.id);
     out.unseen = u.role === 'manager' || u.role === 'admin' ? [] : announcementsFor(u).filter((a) => !a.seen_at).reverse();
-    out.unread = get('SELECT COUNT(*) n FROM messages WHERE to_id=? AND read_at IS NULL', u.id).n;
+    const directUnread = get('SELECT COUNT(*) n FROM messages WHERE to_id=? AND read_at IS NULL', u.id).n;
+    out.unread_direct = directUnread;
+    out.unread_groups = unreadGroupsCount(u);
+    out.unread_pv = unreadPvCount(u);
+    out.unread = directUnread + out.unread_groups + out.unread_pv;
     if (['student', 'teacher', 'manager', 'admin'].includes(u.role)) out.textbooks_enabled = availableTextbooks(u).length > 0;
     // معلم بدون انتخاب قبلی، همان ظاهر فانتزی فعلی را می‌بیند.
     if (['manager', 'teacher'].includes(u.role)) {

@@ -15,6 +15,7 @@ import { counselorScope, validateCounselorClasses, saveCounselorClasses, validat
 import { setSession } from './common.js';
 import { parseQuestions, examWithResults, performanceList, studentDetail } from './teacher.js';
 import { buildXlsx } from '../qb-xlsx.js';
+import { ensureClassGroups, syncClassGroupOnRename } from '../group-access.js';
 
 const M = { roles: ['manager'] };
 const GRADES = [4, 5, 6, 7, 8, 9];
@@ -269,6 +270,7 @@ export default function register(r) {
     if (!GRADES.includes(grade) || !name) fail(400, 'پایه و نام کلاس را وارد کنید');
     if (get('SELECT 1 FROM classes WHERE center_id=? AND grade=? AND name=?', ctx.user.center_id, grade, name)) fail(400, 'این کلاس وجود دارد');
     run('INSERT INTO classes (center_id, grade, name) VALUES (?,?,?)', ctx.user.center_id, grade, name);
+    ensureClassGroups(ctx.user.center_id);
     return { ok: true };
   });
   r.put('/api/manager/classes/:id', M, (ctx) => {
@@ -278,6 +280,7 @@ export default function register(r) {
     if (!GRADES.includes(grade) || !name) fail(400, 'پایه و نام کلاس را وارد کنید');
     if (get('SELECT 1 FROM classes WHERE center_id=? AND grade=? AND name=? AND id<>?', ctx.user.center_id, grade, name, c.id)) fail(400, 'کلاسی با این نام در این پایه وجود دارد');
     run('UPDATE classes SET name=?, grade=? WHERE id=?', name, grade, c.id);
+    syncClassGroupOnRename(c.id, c.grade, c.name, grade, name);
     return { ok: true };
   });
   r.del('/api/manager/classes/:id', M, (ctx) => {
@@ -701,6 +704,7 @@ export default function register(r) {
         for (const x of st) { run('UPDATE students SET class_id=? WHERE user_id=?', x.gender === 'f' ? gc : bc, x.id); if (x.gender === 'f') out.girls++; else out.boys++; }
       }
     });
+    ensureClassGroups(cid);
     syncStudentsLater(null);
     return out;
   });

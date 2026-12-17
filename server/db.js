@@ -1174,6 +1174,120 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
       CREATE INDEX IF NOT EXISTS ix_ccm_student ON classroom_class_members(student_id);
     `);
   },
+  // نسخه ۳۷: گروه‌های پیام‌رسان کانون (ساخت خودکار گروه برای هر کلاس + پیام، پاسخ، واکنش، پیوست و وضعیت خواندن)
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS chat_groups (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+        class_id INTEGER UNIQUE REFERENCES classes(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL DEFAULT 'class',
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        avatar_tone INTEGER NOT NULL DEFAULT 0,
+        admins_only INTEGER NOT NULL DEFAULT 0,
+        pinned_message_id INTEGER,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS ix_chat_groups_center ON chat_groups(center_id, kind);
+
+      CREATE TABLE IF NOT EXISTS chat_group_members (
+        group_id INTEGER NOT NULL REFERENCES chat_groups(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        role TEXT NOT NULL DEFAULT 'member',
+        joined_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (group_id, user_id)
+      );
+      CREATE INDEX IF NOT EXISTS ix_cgm_user ON chat_group_members(user_id);
+
+      CREATE TABLE IF NOT EXISTS chat_group_reads (
+        group_id INTEGER NOT NULL REFERENCES chat_groups(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        last_read_id INTEGER NOT NULL DEFAULT 0,
+        muted INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (group_id, user_id)
+      );
+      CREATE INDEX IF NOT EXISTS ix_cgr_user ON chat_group_reads(user_id, group_id);
+
+      CREATE TABLE IF NOT EXISTS chat_group_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        group_id INTEGER NOT NULL REFERENCES chat_groups(id) ON DELETE CASCADE,
+        sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        body TEXT NOT NULL DEFAULT '',
+        reply_to_id INTEGER REFERENCES chat_group_messages(id) ON DELETE SET NULL,
+        file_path TEXT,
+        file_name TEXT,
+        file_mime TEXT,
+        file_size INTEGER,
+        edited_at TEXT,
+        deleted_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS ix_cgmsg_group ON chat_group_messages(group_id, id);
+      CREATE INDEX IF NOT EXISTS ix_cgmsg_file ON chat_group_messages(file_path);
+
+      CREATE TABLE IF NOT EXISTS chat_group_reactions (
+        message_id INTEGER NOT NULL REFERENCES chat_group_messages(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        emoji TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (message_id, user_id, emoji)
+      );
+      CREATE INDEX IF NOT EXISTS ix_cgreact_msg ON chat_group_reactions(message_id);
+
+      CREATE TABLE IF NOT EXISTS chat_pv_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+        from_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        to_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        body TEXT NOT NULL DEFAULT '',
+        reply_to_id INTEGER REFERENCES chat_pv_messages(id) ON DELETE SET NULL,
+        file_path TEXT,
+        file_name TEXT,
+        file_mime TEXT,
+        file_size INTEGER,
+        edited_at TEXT,
+        deleted_at TEXT,
+        read_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS ix_cpv_pair ON chat_pv_messages(from_id, to_id, id);
+      CREATE INDEX IF NOT EXISTS ix_cpv_to_unread ON chat_pv_messages(to_id, read_at);
+      CREATE INDEX IF NOT EXISTS ix_cpv_file ON chat_pv_messages(file_path);
+
+      CREATE TABLE IF NOT EXISTS chat_pv_reactions (
+        message_id INTEGER NOT NULL REFERENCES chat_pv_messages(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        emoji TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (message_id, user_id, emoji)
+      );
+      CREATE INDEX IF NOT EXISTS ix_cpvreact_msg ON chat_pv_reactions(message_id);
+
+      CREATE TABLE IF NOT EXISTS chat_pv_prefs (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        peer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        muted INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (user_id, peer_id)
+      );
+    `);
+
+    const gradeFa = { 1: 'اول', 2: 'دوم', 3: 'سوم', 4: 'چهارم', 5: 'پنجم', 6: 'ششم', 7: 'هفتم', 8: 'هشتم', 9: 'نهم' };
+    const existingClasses = database.prepare('SELECT id, center_id, grade, name FROM classes ORDER BY grade, name').all();
+    const ins = database.prepare(`
+      INSERT OR IGNORE INTO chat_groups (center_id, class_id, kind, title, description, avatar_tone)
+      VALUES (?, ?, 'class', ?, ?, ?)
+    `);
+    for (const c of existingClasses) {
+      const g = gradeFa[Number(c.grade)] || String(c.grade || '');
+      const clean = String(c.name || '').trim();
+      const title = !clean ? `گروه پایه ${g}` : (g && clean.includes(g) ? `گروه کلاس ${clean}` : `گروه کلاس ${g} ${clean}`);
+      const desc = `گروه رسمی کلاس ${clean || '—'} پایه ${g}`;
+      ins.run(c.center_id, c.id, title, desc, (Number(c.id) + Number(c.grade || 0)) % 7);
+    }
+  },
 ];
 
 export function migrate(database = db) {
