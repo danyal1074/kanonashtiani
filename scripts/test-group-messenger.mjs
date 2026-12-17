@@ -248,6 +248,52 @@ try {
   assert.equal((await fetch(origin + mImg.data.file_path, { headers: { Cookie: `roshd_session=${token(4)}` } })).status, 200);
   assert.equal((await fetch(origin + mImg.data.file_path, { headers: { Cookie: `roshd_session=${token(6)}` } })).status, 404);
 
+  // ۶. ارسال فایل بدون محدودیت حجم و نوع برای معلم و مشاور (آپلود جریانی > ۸ مگابایت + پسوند دلخواه) و محدودیت دانش‌آموز
+  const bigBuf = Buffer.alloc(9 * 1024 * 1024 + 512, 0x41); // ~9 MB
+  const upTch = await fetch(origin + '/api/messenger/upload', {
+    method: 'POST',
+    headers: {
+      Cookie: `roshd_session=${token(2)}`,
+      'Content-Type': 'application/octet-stream',
+      'X-File-Name': encodeURIComponent('اسلاید-تدریس-فصل۲.pptx'),
+      'X-File-Mime': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    },
+    body: bigBuf,
+  });
+  assert.equal(upTch.status, 200, 'معلم باید بتواند فایل بالای ۸ مگابایت با هر فرمتی آپلود کند');
+  const upTchData = await upTch.json();
+  assert.ok(upTchData.upload_token);
+  const mBigTch = await req(2, 'POST', `/api/groups/${g7a.id}/messages`, {
+    body: 'پاورپوینت کامل فصل دوم',
+    upload_token: upTchData.upload_token,
+  });
+  assert.equal(mBigTch.status, 200);
+  assert.equal(mBigTch.data.file_size, bigBuf.length);
+  assert.equal((await fetch(origin + mBigTch.data.file_path, { headers: { Cookie: `roshd_session=${token(4)}` } })).status, 200);
+
+  const upCns = await fetch(origin + '/api/messenger/upload', {
+    method: 'POST',
+    headers: {
+      Cookie: `roshd_session=${token(3)}`,
+      'Content-Type': 'application/octet-stream',
+      'X-File-Name': encodeURIComponent('برنامه-مشاوره.rar'),
+      'X-File-Mime': 'application/vnd.rar',
+    },
+    body: Buffer.from('Rar!sample-counselor-archive'),
+  });
+  assert.equal(upCns.status, 200, 'مشاور باید بتواند فایل با فرمت دلخواه آپلود کند');
+  const upCnsData = await upCns.json();
+  assert.equal((await req(3, 'POST', `/api/pv/4/messages`, { body: 'فایل برنامه مشاوره', upload_token: upCnsData.upload_token })).status, 200);
+
+  // دانش‌آموز به مسیر آپلود نامحدود دسترسی ندارد و فرمت غیرمجاز برایش رد می‌شود
+  const upStd = await fetch(origin + '/api/messenger/upload', {
+    method: 'POST',
+    headers: { Cookie: `roshd_session=${token(4)}`, 'Content-Type': 'application/octet-stream', 'X-File-Name': 'test.exe' },
+    body: Buffer.from('MZ'),
+  });
+  assert.equal(upStd.status, 403);
+  assert.equal((await req(4, 'POST', `/api/groups/${g7a.id}/messages`, { body: '', file: { name: 'a.exe', data: 'data:application/octet-stream;base64,TVo=' } })).status, 400);
+
   const mReply = await req(4, 'POST', `/api/groups/${g7a.id}/messages`, { body: 'ممنون استاد! تا فردا ارسال می‌کنیم 🙌', reply_to_id: m1.data.id });
   assert.equal(mReply.status, 200);
   assert.equal((await req(4, 'POST', `/api/groups/${g7a.id}/messages/${m1.data.id}/react`, { emoji: '👍' })).status, 200);
@@ -393,8 +439,15 @@ try {
     await assertComposerVisible('student-desktop-pv-1440');
     await shot('04-desktop-student-pv.png');
 
-    // ۵. موبایل کوچک ۳۶۰px روی دانش‌آموز: فهرست، چت گروه، لمس حباب برای نوار ابزار + ایموجی + پنل اعضا
+    // ۵. موبایل ۳۹۰px و ۳۶۰px روی دانش‌آموز و معلم: تمام‌عرض بودن (بدون گیرکردن در ۳۲۶px)، تمام‌صفحه بودن چت، ابزار لمسی، ایموجی و پنل اعضا
+    await switchUser(4, 390, 844, true, '/messages', '.tg-group-item');
+    const mobileListBox = await evalJs('(()=>{const r=document.querySelector(".tg-app").getBoundingClientRect();return {width:Math.round(r.width),height:Math.round(r.height)};})()');
+    assert.ok(mobileListBox.width >= 350, `فهرست موبایل باید تمام‌عرض باشد نه ۳۲۶px: ${mobileListBox.width}`);
+    await assertNoOverflow('student-mobile-390-list');
+
     await switchUser(4, 360, 740, true, `/messages/${g7a.id}`, '.tg-msg-row');
+    const mobileThreadBox = await evalJs('(()=>{const r=document.querySelector(".tg-app").getBoundingClientRect();return {width:Math.round(r.width),height:Math.round(r.height)};})()');
+    assert.ok(Math.abs(mobileThreadBox.width - 360) <= 2 && Math.abs(mobileThreadBox.height - 740) <= 2, `چت موبایل باید دقیقاً ۳۶۰x۷۴۰ باشد: ${JSON.stringify(mobileThreadBox)}`);
     await assertNoOverflow('student-mobile-360-chat');
     // لمس آخرین حباب برای باز شدن نوار ابزار لمسی (نباید سرریز افقی بدهد)
     await evalJs('document.querySelectorAll(".tg-bubble")[document.querySelectorAll(".tg-bubble").length - 1].click()');
@@ -432,6 +485,17 @@ try {
     await evalJs('document.querySelector(\'[data-tg-tab="staff"]\').click()');
     await waitFor('document.querySelectorAll("[data-tg-pv]").length === 4');
     await assertNoOverflow('counselor-1280');
+
+    // ۸. معلم در موبایل ۳۹۰px (بررسی فهرست ۴ تبی بدون سرریز و چت تمام‌صفحه)
+    await switchUser(2, 390, 844, true, '/messages', '.tg-group-item');
+    const tMobList = await evalJs('(()=>{const r=document.querySelector(".tg-app").getBoundingClientRect();return {width:Math.round(r.width),height:Math.round(r.height)};})()');
+    assert.ok(tMobList.width >= 350, `فهرست موبایل معلم باید تمام‌عرض باشد: ${tMobList.width}`);
+    await assertNoOverflow('teacher-mobile-390-list');
+    await evalJs(`document.querySelector('[data-tg-group="${g7a.id}"]').click()`);
+    await waitFor('document.querySelectorAll(".tg-msg-row").length >= 5');
+    const tMobChat = await evalJs('(()=>{const r=document.querySelector(".tg-app").getBoundingClientRect();return {width:Math.round(r.width),height:Math.round(r.height)};})()');
+    assert.ok(Math.abs(tMobChat.width - 390) <= 2 && Math.abs(tMobChat.height - 844) <= 2, `چت موبایل معلم باید تمام‌صفحه ۳۹۰x۸۴۴ باشد: ${JSON.stringify(tMobChat)}`);
+    await assertNoOverflow('teacher-mobile-390-chat');
 
     assert.deepEqual(errors, [], `خطاهای مرورگر: ${errors.join('; ')}`);
     console.log(`PASS [BROWSER]: verified 360px/390px mobile, 768px/1024px tablet, 1280px/1440px desktop across manager, teacher(classic+new), counselor, student(group+PV), zero overflow, zero JS errors. Screenshots: ${shotsDir}`);

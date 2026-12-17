@@ -1846,12 +1846,14 @@ body.messenger-page .tg-compose-row textarea {
   line-height: 1.8;
 }
 
-/* ---------- واکنش‌گرا بر پایه Container Queries (مناسب تمام پوسته‌ها، تبلت و لپ‌تاپ) ---------- */
-@container tg (max-width: 1020px) {
-  .tg-app,
-  .tg-app.has-info {
-    grid-template-columns: 274px minmax(0, 1fr);
+/* ---------- واکنش‌گرا برای موبایل، تبلت و پوسته‌های مختلف ---------- */
+@media (max-width: 1180px) {
+  body.messenger-page .tg-app.has-info {
+    grid-template-columns: 280px minmax(0, 1fr);
   }
+}
+
+@container tg (max-width: 1020px) {
   .tg-info-backdrop {
     display: block;
     position: absolute;
@@ -1869,16 +1871,6 @@ body.messenger-page .tg-compose-row textarea {
 }
 
 @container tg (max-width: 650px) {
-  .tg-app,
-  .tg-app.has-info {
-    grid-template-columns: 1fr;
-  }
-  .tg-app:not(.has-active) .tg-main {
-    display: none;
-  }
-  .tg-app.has-active .tg-sidebar {
-    display: none;
-  }
   .tg-back-btn {
     display: inline-flex;
   }
@@ -1892,7 +1884,6 @@ body.messenger-page .tg-compose-row textarea {
   .tg-stream {
     padding: 10px 10px 14px;
   }
-  /* در عرض‌های کم/موبایل نوار ابزار پیام به‌صورت فشرده بالای حباب باز می‌شود تا هرگز از صفحه بیرون نزند */
   .tg-msg-tools {
     position: static;
     display: none;
@@ -1924,24 +1915,75 @@ body.messenger-page .tg-compose-row textarea {
 }
 
 @media (max-width: 780px) {
+  body.messenger-page .tg-app,
+  body.messenger-page .tg-app.has-info,
+  body.messenger-page.student-ui .tg-app,
+  body.messenger-page.teacher-ui .tg-app {
+    grid-template-columns: minmax(0, 1fr) !important;
+    height: var(--tg-h, calc(100dvh - 188px));
+    min-height: 340px;
+  }
+  body.messenger-page .tg-app:not(.has-active) .tg-main {
+    display: none !important;
+  }
+  body.messenger-page .tg-app.has-active .tg-sidebar {
+    display: none !important;
+  }
+  body.messenger-page .tg-back-btn {
+    display: inline-flex;
+  }
+  body.messenger-page .tg-info-panel {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    width: 100%;
+    border-inline-start: 0;
+  }
+  body.messenger-page .tg-tabs button {
+    padding: 8px 6px;
+    font-size: 11.5px !important;
+    gap: 4px;
+  }
+  body.messenger-page .tg-bubble-wrap {
+    max-width: 86%;
+  }
+  body.messenger-page .tg-stream {
+    padding: 10px 10px 14px;
+  }
+  body.messenger-page .tg-msg-tools {
+    position: static;
+    display: none;
+    flex-wrap: wrap;
+    justify-content: center;
+    margin-bottom: 5px;
+    border-radius: 14px;
+    max-width: 100%;
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+  }
+  body.messenger-page .tg-msg-row.is-selected .tg-msg-tools {
+    display: flex;
+  }
   body.messenger-thread {
     overflow: hidden;
   }
+  body.messenger-thread .app,
+  body.messenger-thread .main,
   body.messenger-thread #view {
-    animation: none;
-  }
-  body.messenger-page .tg-app,
-  body.messenger-page.student-ui .tg-app,
-  body.messenger-page.teacher-ui .tg-app {
-    height: var(--tg-h, calc(100dvh - 192px));
-    min-height: 340px;
+    transform: none !important;
+    animation: none !important;
+    filter: none !important;
   }
   body.messenger-thread .tg-app.has-active {
     position: fixed;
     inset-inline: 0;
     top: var(--ms-top, 0px);
+    width: 100vw;
+    max-width: 100vw;
     height: var(--ms-vh, 100dvh);
     min-height: 0;
+    max-height: none;
     border: 0;
     border-radius: 0;
     z-index: 1250;

@@ -801,8 +801,8 @@ export async function messagesView(el, params = {}) {
           <div class="tg-compose-row">
             <button type="button" class="tg-icon-btn" id="tgEmojiBtn" title="ایموجی" aria-label="انتخاب ایموجی" aria-expanded="false">${svg('smile')}</button>
             <textarea id="tgInput" rows="1" maxlength="4000" placeholder="پیام خود را بنویسید…" aria-label="متن پیام" dir="auto"></textarea>
-            <button type="button" class="tg-icon-btn" id="tgAttachBtn" title="پیوست تصویر یا فایل (حداکثر ۸ مگابایت)" aria-label="پیوست فایل">${svg('clip')}</button>
-            <input type="file" id="tgFileInput" hidden accept="image/jpeg,image/png,image/webp,application/pdf,.doc,.docx,.zip,.txt,video/mp4">
+            <button type="button" class="tg-icon-btn" id="tgAttachBtn" title="${isStaff ? 'پیوست هر نوع فایل یا تصویر بدون محدودیت' : 'پیوست تصویر یا فایل (حداکثر ۸ مگابایت)'}" aria-label="پیوست فایل">${svg('clip')}</button>
+            <input type="file" id="tgFileInput" hidden ${isStaff ? '' : 'accept="image/jpeg,image/png,image/webp,application/pdf,.doc,.docx,.zip,.txt,video/mp4"'}>
           </div>
           <div class="tg-emoji-pop" id="tgEmojiPop" hidden aria-label="انتخاب ایموجی">
             <div class="tg-emoji-grid">
@@ -888,17 +888,19 @@ export async function messagesView(el, params = {}) {
 
     if (stagedFile && !editingMsg) {
       attachBar.hidden = false;
+      const thumbSrc = stagedFile.previewUrl || stagedFile.data || '';
       attachBar.innerHTML = `
-        ${stagedFile.isImage
-          ? `<img class="tg-attach-thumb" src="${esc(stagedFile.data)}" alt="">`
+        ${stagedFile.isImage && thumbSrc
+          ? `<img class="tg-attach-thumb" src="${esc(thumbSrc)}" alt="">`
           : `<span class="tg-file-ic">${esc(fileExtBadge(stagedFile.mime, stagedFile.name))}</span>`}
         <div class="tg-file-meta">
           <b>${esc(stagedFile.name)}</b>
-          <small>${formatFileSize(stagedFile.size)}</small>
+          <small id="tgAttachStatus">${formatFileSize(stagedFile.size)}</small>
         </div>
         <button type="button" class="tg-icon-btn" id="tgAttachClear" aria-label="حذف پیوست">${svg('close')}</button>
       `;
       attachBar.querySelector('#tgAttachClear').onclick = () => {
+        if (stagedFile?.previewUrl) URL.revokeObjectURL(stagedFile.previewUrl);
         stagedFile = null;
         fileInput.value = '';
         updateComposerUi();
@@ -1423,17 +1425,53 @@ export async function messagesView(el, params = {}) {
   async function handleFileSelect(file) {
     if (!file) return;
     try {
-      const dataObj = await fileToData(file, 8);
-      stagedFile = {
-        name: dataObj.name,
-        data: dataObj.data,
-        size: file.size,
-        mime: file.type,
-        isImage: /^image\/(jpeg|png|webp)$/i.test(file.type),
-      };
+      const isImg = /^image\/(jpeg|png|webp)$/i.test(file.type);
+      if (isStaff) {
+        if (stagedFile?.previewUrl) URL.revokeObjectURL(stagedFile.previewUrl);
+        stagedFile = {
+          file,
+          name: file.name,
+          size: file.size,
+          mime: file.type || 'application/octet-stream',
+          isImage: isImg,
+          previewUrl: isImg ? URL.createObjectURL(file) : null,
+        };
+      } else {
+        const dataObj = await fileToData(file, 8);
+        stagedFile = {
+          name: dataObj.name,
+          data: dataObj.data,
+          size: file.size,
+          mime: file.type,
+          isImage: isImg,
+        };
+      }
       updateComposerUi();
       inputEl.focus();
     } catch (e) { toast(e.message, 'err'); }
+  }
+
+  function uploadRawFileWithProgress(file, onProgress) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/messenger/upload');
+      xhr.withCredentials = true;
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name || 'file'));
+      xhr.setRequestHeader('X-File-Mime', file.type || 'application/octet-stream');
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && onProgress) onProgress(Math.round((ev.loaded / ev.total) * 100));
+      };
+      xhr.onload = () => {
+        let data = null;
+        try { data = JSON.parse(xhr.responseText); } catch { /* */ }
+        if (xhr.status >= 200 && xhr.status < 300 && data?.upload_token) resolve(data);
+        else reject(new Error(data?.error || 'بارگذاری فایل انجام نشد'));
+      };
+      xhr.onerror = () => reject(new Error('ارتباط هنگام ارسال فایل قطع شد'));
+      xhr.onabort = () => reject(new Error('ارسال فایل لغو شد'));
+      xhr.send(file);
+    });
   }
 
   async function sendOrEdit() {
@@ -1475,7 +1513,17 @@ export async function messagesView(el, params = {}) {
     try {
       const payload = { body };
       if (replyTo) payload.reply_to_id = replyTo.id;
-      if (stagedFile) payload.file = { name: stagedFile.name, data: stagedFile.data };
+      if (stagedFile) {
+        if (stagedFile.file) {
+          const stEl = attachBar.querySelector('#tgAttachStatus');
+          const up = await uploadRawFileWithProgress(stagedFile.file, (pct) => {
+            if (stEl) stEl.textContent = `در حال بارگذاری… ${fa(pct)}٪`;
+          });
+          payload.upload_token = up.upload_token;
+        } else {
+          payload.file = { name: stagedFile.name, data: stagedFile.data };
+        }
+      }
 
       const sent = await post(`${apiBase}/messages`, payload);
       if (!alive()) {
@@ -1487,6 +1535,7 @@ export async function messagesView(el, params = {}) {
         inputEl.value = '';
         drafts.delete(draftKey);
       }
+      if (stagedFile?.previewUrl) URL.revokeObjectURL(stagedFile.previewUrl);
       replyTo = null;
       stagedFile = null;
       fileInput.value = '';
@@ -1724,6 +1773,7 @@ export async function messagesView(el, params = {}) {
       return;
     }
 
+    if (e.target.closest('a')) return;
     const bubble = e.target.closest('.tg-bubble');
     if (bubble) {
       const row = bubble.closest('.tg-msg-row');

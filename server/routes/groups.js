@@ -1,8 +1,9 @@
 // مسیرهای API پیام‌رسان گروهی و پی‌وی کانون (سبک تلگرام: گروه‌های خودکار کلاسی + پی‌وی همکلاسی/کادر)
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { UPLOAD_DIR, all, get, run, tx } from '../db.js';
-import { clampStr, fail, saveUpload } from '../util.js';
+import { clampStr, fail, readToken, saveUpload, signToken } from '../util.js';
 import {
   GRADE_FA,
   accessibleGroupsFor,
@@ -34,18 +35,53 @@ function normalizeFa(s) {
   return String(s || '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').toLowerCase().trim();
 }
 
-function validateFilePayload(file) {
+function isUnrestrictedUploader(user) {
+  return Boolean(user && ['teacher', 'counselor', 'manager', 'admin'].includes(user.role));
+}
+
+function sanitizeExt(filename, mime) {
+  const rawExt = path.extname(String(filename || '')).toLowerCase().replace(/[^a-z0-9.]/g, '');
+  if (/^\.[a-z0-9]{1,8}$/.test(rawExt)) return rawExt;
+  const byMime = {
+    'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif',
+    'application/pdf': '.pdf', 'application/zip': '.zip', 'text/plain': '.txt',
+    'application/msword': '.doc',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+    'video/mp4': '.mp4', 'audio/mpeg': '.mp3', 'audio/ogg': '.ogg',
+  };
+  return byMime[String(mime || '').toLowerCase()] || '.bin';
+}
+
+function resolveUploadToken(tokenStr, user) {
+  const p = readToken(String(tokenStr || ''));
+  if (!p || p.kind !== 'msg_upload' || Number(p.uid) !== Number(user.id)) {
+    fail(400, 'توکن فایل بارگذاری‌شده معتبر نیست');
+  }
+  const safeName = path.basename(String(p.fn || ''));
+  if (!safeName || !fs.existsSync(path.join(UPLOAD_DIR, safeName))) {
+    fail(400, 'فایل بارگذاری‌شده یافت نشد؛ لطفاً دوباره ارسال کنید');
+  }
+  return {
+    file_path: `/uploads/${safeName}`,
+    file_name: clampStr(p.nm || safeName, 160),
+    file_mime: clampStr(p.mm || 'application/octet-stream', 120),
+    file_size: Number(p.sz || 0),
+  };
+}
+
+function validateFilePayload(file, user) {
   if (!file) return null;
   if (typeof file !== 'object' || typeof file.data !== 'string') fail(400, 'فایل پیوست نامعتبر است');
   const m = /^data:([\w/.+-]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(file.data);
   if (!m) fail(400, 'فرمت فایل پیوست نامعتبر است');
   const mime = m[1].toLowerCase();
-  if (!ALLOWED_CHAT_MIMES.has(mime)) {
+  const unlimited = isUnrestrictedUploader(user);
+  if (!unlimited && !ALLOWED_CHAT_MIMES.has(mime)) {
     fail(400, 'نوع فایل مجاز نیست (فقط تصویر، PDF، Word، ZIP، متن یا ویدیو MP4)');
   }
   const bytes = Buffer.from(m[2], 'base64');
   if (!bytes.length) fail(400, 'فایل انتخاب‌شده خالی است');
-  if (bytes.length > 8 * 1024 * 1024) fail(400, 'حجم فایل حداکثر ۸ مگابایت است');
+  if (!unlimited && bytes.length > 8 * 1024 * 1024) fail(400, 'حجم فایل حداکثر ۸ مگابایت است');
   if (mime === 'image/png' && !bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
     fail(400, 'محتوای تصویر PNG معتبر نیست');
   }
@@ -58,7 +94,14 @@ function validateFilePayload(file) {
   if (mime === 'application/pdf' && bytes.toString('ascii', 0, 4) !== '%PDF') {
     fail(400, 'محتوای فایل PDF معتبر نیست');
   }
-  const saved = saveUpload(file, 8);
+  let saved;
+  if (unlimited) {
+    const ext = sanitizeExt(file.name, mime);
+    saved = `${crypto.randomUUID()}${ext}`;
+    fs.writeFileSync(path.join(UPLOAD_DIR, saved), bytes);
+  } else {
+    saved = saveUpload(file, 8);
+  }
   const rawName = String(file.name || saved).replace(/[\\/\0\r\n]+/g, '_').trim();
   return {
     file_path: `/uploads/${saved}`,
@@ -315,6 +358,61 @@ function loadPeerSummary(user, peerId) {
 }
 
 export default function registerGroups(r) {
+  // آپلود جریانی مستقیم بدون محدودیت نوع و حجم برای معلم، مشاور و مدیر
+  r.post('/api/messenger/upload', { rawBody: true, roles: ['teacher', 'counselor', 'manager', 'admin'] }, async (ctx) => {
+    let origName = 'file';
+    try { origName = decodeURIComponent(String(ctx.req.headers['x-file-name'] || 'file')); } catch { origName = 'file'; }
+    origName = origName.replace(/[\\/\0\r\n]+/g, '_').trim() || 'file';
+    const mime = clampStr(ctx.req.headers['x-file-mime'] || 'application/octet-stream', 120).toLowerCase() || 'application/octet-stream';
+    const ext = sanitizeExt(origName, mime);
+    const saved = `${crypto.randomUUID()}${ext}`;
+    const dest = path.join(UPLOAD_DIR, saved);
+
+    let size = 0;
+    try {
+      await new Promise((resolve, reject) => {
+        const ws = fs.createWriteStream(dest);
+        ctx.req.on('data', (chunk) => {
+          size += chunk.length;
+          if (!ws.write(chunk)) {
+            ctx.req.pause();
+            ws.once('drain', () => ctx.req.resume());
+          }
+        });
+        ctx.req.on('end', () => ws.end());
+        ctx.req.on('error', (err) => { ws.destroy(); reject(err); });
+        ctx.req.on('aborted', () => { ws.destroy(); reject(new Error('آپلود فایل توسط کاربر متوقف شد')); });
+        ws.on('finish', resolve);
+        ws.on('error', reject);
+      });
+    } catch (e) {
+      try { fs.unlinkSync(dest); } catch { /* ignore */ }
+      fail(400, e.message || 'خطا در ذخیره فایل');
+    }
+
+    if (!size) {
+      try { fs.unlinkSync(dest); } catch { /* ignore */ }
+      fail(400, 'فایل انتخاب‌شده خالی است');
+    }
+
+    const upload_token = signToken({
+      kind: 'msg_upload',
+      uid: ctx.user.id,
+      fn: saved,
+      nm: clampStr(origName, 160),
+      mm: mime,
+      sz: size,
+    });
+
+    return {
+      upload_token,
+      file_path: `/uploads/${saved}`,
+      file_name: clampStr(origName, 160),
+      file_mime: mime,
+      file_size: size,
+    };
+  });
+
   // ---------- ۱. گروه‌های پیام‌رسان کانون ----------
   r.get('/api/groups', {}, (ctx) => {
     const groups = accessibleGroupsFor(ctx.user);
@@ -558,7 +656,9 @@ export default function registerGroups(r) {
     }
 
     const body = clampStr(ctx.body.body || '', 4000);
-    const attachment = ctx.body.file ? validateFilePayload(ctx.body.file) : null;
+    const attachment = ctx.body.upload_token
+      ? resolveUploadToken(ctx.body.upload_token, ctx.user)
+      : (ctx.body.file ? validateFilePayload(ctx.body.file, ctx.user) : null);
     if (!body && !attachment) fail(400, 'متن پیام یا فایل پیوست را وارد کنید');
 
     let replyToId = null;
@@ -817,7 +917,9 @@ export default function registerGroups(r) {
     }
 
     const body = clampStr(ctx.body.body || '', 4000);
-    const attachment = ctx.body.file ? validateFilePayload(ctx.body.file) : null;
+    const attachment = ctx.body.upload_token
+      ? resolveUploadToken(ctx.body.upload_token, ctx.user)
+      : (ctx.body.file ? validateFilePayload(ctx.body.file, ctx.user) : null);
     if (!body && !attachment) fail(400, 'متن پیام یا فایل پیوست را وارد کنید');
 
     let replyToId = null;
