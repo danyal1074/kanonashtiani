@@ -56,8 +56,8 @@ function loadUser(req) {
   // اعتبار توکن پس از تغییر رمز از بین می‌رود
   if (p.pv && p.pv !== user.pass_hash.slice(-8)) return {};
   delete user.pass_hash;
-  // مشاهده‌به‌جای کاربر: مدیر سامانه (هر کاربر) یا مدیر کانون (فقط دانش‌آموزان کانون خودش)
-  const impersonator = p.imp ? get(`SELECT id, full_name, role FROM users WHERE id=? AND active=1 AND (role='admin' OR (role='manager' AND center_id=? AND ?='student'))`, p.imp, user.center_id, user.role) : null;
+  // مشاهده‌به‌جای کاربر: مدیر سامانه (هر کاربر) یا مدیر کانون (دانش‌آموز، معلم یا مشاور کانون خودش)
+  const impersonator = p.imp ? get(`SELECT id, full_name, role FROM users WHERE id=? AND active=1 AND (role='admin' OR (role='manager' AND center_id=? AND ? IN ('student','teacher','counselor')))`, p.imp, user.center_id, user.role) : null;
   return { user, impersonator };
 }
 

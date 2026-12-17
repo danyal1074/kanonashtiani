@@ -64,9 +64,12 @@ export async function adminHome(el, _p, me) {
   function absentHtml(dash) {
     if (!dash) return empty('alert', 'فهرست غایبان دریافت نشد');
     if (!dash.absents.length) return empty('check-circle', 'امروز غایبی ثبت نشده است');
-    return `<div class="list" id="adAbsent">${dash.absents.map((a) => `<div class="list-item" style="flex-wrap:wrap">${nameAvatar(a.full_name, 'sm')}<div class="grow" style="min-width:130px"><div class="small bold">${esc(a.full_name)}</div><div class="tiny muted">پایه ${gradeName(a.grade)} · کلاس ${esc(a.class_name)}</div></div>
+    const row = (a) => `<div class="list-item" style="flex-wrap:wrap">${nameAvatar(a.full_name, 'sm')}<div class="grow" style="min-width:130px"><div class="small bold">${esc(a.full_name)}</div><div class="tiny muted">پایه ${gradeName(a.grade)} · کلاس ${esc(a.class_name)}</div></div>
       ${a.status === 'absent' ? '<span class="badge red">غایب</span>' : '<span class="badge yellow">با اطلاع</span>'}
-      <span style="min-width:112px;text-align:left">${a.status !== 'absent' ? '' : a.sms_sent ? `<span class="badge green">${icon('check', { size: 12 })} ارسال شد</span>` : `<button class="btn sm soft" data-sms="${a.id}">${icon('send', { size: 14 })} پیامک</button>`}</span></div>`).join('')}</div>`;
+      <span style="min-width:112px;text-align:left">${a.status !== 'absent' ? '' : a.sms_sent ? `<span class="badge green">${icon('check', { size: 12 })} ارسال شد</span>` : `<button class="btn sm soft" data-sms="${a.id}">${icon('send', { size: 14 })} پیامک</button>`}</span></div>`;
+    const first = dash.absents.slice(0, 10).map(row).join('');
+    const rest = dash.absents.slice(10);
+    return `<div class="list" id="adAbsent">${first}${rest.length ? `<div class="list" id="adAbsentMoreList" hidden style="margin-top:0">${rest.map(row).join('')}</div><button type="button" class="btn sm ghost block" id="adAbsentMore" style="margin-top:8px">موارد بیشتر (${fa(rest.length)} نفر دیگر)</button>` : ''}</div>`;
   }
 
   function drawCharts(d) {
@@ -95,5 +98,12 @@ export async function adminHome(el, _p, me) {
     toast(r.failed ? `${fa(r.sent)} ارسال شد، ${fa(r.failed)} ناموفق` : `${fa(r.sent)} پیامک ${r.simulated ? 'شبیه‌سازی' : 'ارسال'} شد`, r.failed ? 'err' : 'ok');
     adminHome(el, _p, me);
   }));
+  on(el, 'click', '#adAbsentMore', (_e, b) => {
+    const extra = $('#adAbsentMoreList', el);
+    if (!extra) return;
+    const open = extra.hidden;
+    extra.hidden = !open;
+    b.textContent = open ? 'نمایش کمتر' : `موارد بیشتر (${fa(extra.children.length)} نفر دیگر)`;
+  });
   load();
 }

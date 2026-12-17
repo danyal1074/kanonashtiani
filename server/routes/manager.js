@@ -576,10 +576,22 @@ export default function register(r) {
     syncStudentsLater([s.id]);
     return { ok: true };
   });
-  // ورود به پنل دانش‌آموز (مشاهده‌به‌جای دانش‌آموز)؛ بازگشت از نوار بالای صفحه
+  // ورود به پنل دانش‌آموز، معلم یا مشاور (مشاهده‌به‌جای کاربر)؛ بازگشت از نوار بالای صفحه
   r.post('/api/manager/students/:id/impersonate', M, (ctx) => {
     const u = get(`SELECT * FROM users WHERE id=? AND center_id=? AND role='student' AND active=1`, Number(ctx.params.id), ctx.user.center_id);
     if (!u) fail(404, 'دانش‌آموز فعال در این کانون یافت نشد');
+    setSession(ctx, u, { imp: ctx.user.id });
+    return { ok: true };
+  });
+  r.post('/api/manager/teachers/:id/impersonate', M, (ctx) => {
+    const u = get(`SELECT * FROM users WHERE id=? AND center_id=? AND role='teacher' AND active=1`, Number(ctx.params.id), ctx.user.center_id);
+    if (!u) fail(404, 'معلم فعال در این کانون یافت نشد');
+    setSession(ctx, u, { imp: ctx.user.id });
+    return { ok: true };
+  });
+  r.post('/api/manager/counselors/:id/impersonate', M, (ctx) => {
+    const u = get(`SELECT * FROM users WHERE id=? AND center_id=? AND role='counselor' AND active=1`, Number(ctx.params.id), ctx.user.center_id);
+    if (!u) fail(404, 'مشاور فعال در این کانون یافت نشد');
     setSession(ctx, u, { imp: ctx.user.id });
     return { ok: true };
   });
