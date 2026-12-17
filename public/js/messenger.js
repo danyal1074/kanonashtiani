@@ -302,14 +302,14 @@ export async function messagesView(el, params = {}) {
           </label>
           <div class="tg-tabs" role="tablist" aria-label="بخش‌های پیام‌رسان">
             <button type="button" role="tab" data-tg-tab="groups" aria-pressed="${activeTab === 'groups'}">گروه‌ها <span class="tg-tab-count" id="tgGroupCount">۰</span></button>
-            <button type="button" role="tab" data-tg-tab="pv" aria-pressed="${activeTab === 'pv'}">${myRole === 'student' ? 'پی‌وی همکلاسی' : 'پی‌وی'} <span class="tg-tab-count" id="tgPvCount">۰</span></button>
+            <button type="button" role="tab" data-tg-tab="pv" aria-pressed="${activeTab === 'pv'}">پی‌وی <span class="tg-tab-count" id="tgPvCount">۰</span></button>
             <button type="button" role="tab" data-tg-tab="unread" aria-pressed="${activeTab === 'unread'}">خوانده‌نشده <span class="tg-tab-count" id="tgUnreadCount">۰</span></button>
           </div>
         </header>
         <div class="tg-group-list" id="tgGroupList" role="list" aria-label="فهرست گفت‌وگوها">
           <div class="tg-list-empty" role="status">در حال بارگذاری گفت‌وگوها…</div>
         </div>
-        <footer class="tg-side-foot">${svg('lock')}${myRole === 'student' ? 'گروه‌های کلاسی و پی‌وی امن فقط بین همکلاسی‌ها' : 'ارتباط داخلی کانون · بدون نمایش شماره تماس'}</footer>
+        <footer class="tg-side-foot">${svg('lock')}${myRole === 'student' ? 'گروه‌های کلاسی و پی‌وی با معلمان، مشاور، مدیر و همکلاسی‌ها' : 'ارتباط داخلی کانون · بدون نمایش شماره تماس'}</footer>
       </aside>
 
       <section class="tg-main" id="tgMain" aria-label="پنجره گفت‌وگو"></section>
@@ -429,7 +429,7 @@ export async function messagesView(el, params = {}) {
 
     if (activeTab === 'pv') {
       const hint = studentOnlyClassmates
-        ? `<div class="tg-pv-hint"><span>فقط همکلاسی‌های کلاس خودتان در پی‌وی مجاز هستند</span></div>`
+        ? `<div class="tg-pv-hint"><span>گفت‌وگوی خصوصی با معلمان، مشاور، مدیر و همکلاسی‌ها</span></div>`
         : `<div class="tg-pv-hint"><span>گفت‌وگوی خصوصی اعضای کانون</span><button type="button" class="tg-new-btn" id="tgNewPvBtn" style="height:26px;padding:0 9px;font-size:11px!important">${svg('plus')}<span>پی‌وی جدید</span></button></div>`;
 
       let rows = pvPeers.filter((p) => {
@@ -437,7 +437,7 @@ export async function messagesView(el, params = {}) {
         const hay = norm(`${p.full_name} ${p.role_label || ''} ${p.class_name || ''} ${p.last_message?.body || ''}`);
         return hay.includes(filter);
       });
-      // برای کادر در حالت بدون جست‌وجو: اول گفت‌وگوهای فعال، و اگر خالی بود همه مخاطبین (تا ۵۰ نفر اول)
+      // برای کادر در حالت بدون جست‌وجو: اول گفت‌وگوهای فعال، و اگر خالی بود همه مخاطبین (تا ۶۰ نفر اول)
       if (!studentOnlyClassmates && !filter) {
         const started = rows.filter((p) => p.last_message || p.unread || (activeMode === 'pv' && p.id === activeId));
         if (started.length) rows = started;
@@ -446,7 +446,7 @@ export async function messagesView(el, params = {}) {
 
       groupListEl.innerHTML = hint + (rows.length
         ? rows.map(renderPvItemHtml).join('')
-        : `<div class="tg-list-empty">${svg(filter ? 'search' : 'chat')}<b>${filter ? 'کاربری پیدا نشد' : studentOnlyClassmates ? 'هنوز همکلاسی دیگری در کلاس شما ثبت نشده است' : 'هنوز گفت‌وگوی خصوصی ندارید'}</b><small>${studentOnlyClassmates ? 'همکلاسی‌های شما به‌محض ثبت‌نام در همین بخش نمایش داده می‌شوند.' : 'روی «پی‌وی جدید» بزنید و هر عضو کانون را انتخاب کنید.'}</small></div>`);
+        : `<div class="tg-list-empty">${svg(filter ? 'search' : 'chat')}<b>${filter ? 'کاربری پیدا نشد' : studentOnlyClassmates ? 'مخاطبی در دسترس نیست' : 'هنوز گفت‌وگوی خصوصی ندارید'}</b><small>${studentOnlyClassmates ? 'به‌محض ثبت کلاس، معلمان، مشاور، مدیر و همکلاسی‌های شما اینجا نمایش داده می‌شوند.' : 'روی «پی‌وی جدید» بزنید و هر عضو کانون را انتخاب کنید.'}</small></div>`);
       return;
     }
 
@@ -646,7 +646,7 @@ export async function messagesView(el, params = {}) {
     renderWelcome(
       groups.length ? 'گفت‌وگوی خود را انتخاب کنید' : 'پیام‌رسان کانون آماده است',
       myRole === 'student'
-        ? 'گروه کلاس شما در تب «گروه‌ها» قرار دارد و از تب «پی‌وی همکلاسی» می‌توانید با همکلاسی‌هایتان گفت‌وگوی خصوصی داشته باشید.'
+        ? 'گروه کلاس شما در تب «گروه‌ها» قرار دارد و از تب «پی‌وی» می‌توانید به معلمان، مشاور، مدیر و همکلاسی‌هایتان پیام خصوصی بدهید.'
         : 'تمام کلاس‌های شما گروه اختصاصی دارند. از فهرست سمت راست یک گروه را باز کنید یا از تب «پی‌وی» گفت‌وگوی خصوصی شروع کنید.',
     );
     async function pollListsOnly() {
@@ -673,7 +673,7 @@ export async function messagesView(el, params = {}) {
     renderWelcome(
       myRole === 'student' ? 'امکان پی‌وی با این کاربر وجود ندارد' : 'این گفت‌وگو در دسترس نیست',
       myRole === 'student'
-        ? 'دانش‌آموزان فقط مجاز به گفت‌وگوی خصوصی با همکلاسی‌های کلاس خود هستند.'
+        ? 'دانش‌آموزان فقط مجاز به گفت‌وگوی خصوصی با معلمان، مشاور، مدیر و همکلاسی‌های کلاس خود هستند.'
         : 'کاربر موردنظر در فهرست مخاطبان مجاز کانون شما یافت نشد.',
     );
     return;
@@ -761,7 +761,7 @@ export async function messagesView(el, params = {}) {
         ${svg(isGroup ? 'megaphone' : 'lock')}
         <span>${isGroup
           ? 'در حال حاضر فقط مدیر، معلمان و مشاوران مجاز به ارسال پیام در این گروه هستند.'
-          : 'دانش‌آموزان فقط مجاز به ارسال پیام خصوصی به همکلاسی‌های خود هستند.'}</span>
+          : 'امکان ارسال پیام خصوصی به این کاربر وجود ندارد.'}</span>
       </div>
       <form class="tg-compose-shell" id="tgComposeForm" ${threadCanSend() ? '' : 'hidden'}>
         <div class="tg-compose-card">

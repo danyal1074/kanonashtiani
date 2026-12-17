@@ -336,22 +336,89 @@ function formatPeerRow(r) {
 export function pvPeersFor(user) {
   if (!user || user.active === 0 || user.role === 'parent') return [];
 
-  // دانش‌آموز: فقط و فقط همکلاسی‌های کلاس خودش (بدون معلم، مدیر، مشاور یا سایر کلاس‌ها)
+  // دانش‌آموز: همکلاسی‌ها + معلم‌های کلاس خودش + مشاوران حوزه خودش + مدیر کانون
   if (user.role === 'student') {
-    const me = get('SELECT class_id FROM students WHERE user_id = ?', user.id);
-    if (!me?.class_id) return [];
-    const rows = all(`
-      SELECT u.id, u.full_name, u.role, 0 AS is_counselor, s.avatar, s.grade, s.class_id, c.name AS class_name
+    const me = get(`
+      SELECT s.user_id, s.grade, s.class_id, u.center_id
       FROM students s
       JOIN users u ON u.id = s.user_id
-      LEFT JOIN classes c ON c.id = s.class_id
-      WHERE s.class_id = ? AND u.center_id = ? AND u.role = 'student' AND u.active = 1 AND u.id <> ?
-      ORDER BY u.full_name
-    `, me.class_id, user.center_id, user.id);
-    return rows.map((r) => {
-      const f = formatPeerRow(r);
-      return { ...f, role_label: f.classmate_label };
-    });
+      WHERE s.user_id = ?
+    `, user.id);
+
+    const byId = new Map();
+    const putPeer = (row, rank, customLabel) => {
+      const f = formatPeerRow(row);
+      const existing = byId.get(f.id);
+      if (!existing) {
+        byId.set(f.id, { ...f, role_label: customLabel || f.classmate_label, _rank: rank });
+      } else if (rank < existing._rank) {
+        existing._rank = rank;
+        existing.role_label = customLabel || f.classmate_label;
+      }
+    };
+
+    // ۱. مدیران کانون
+    const managers = all(`
+      SELECT id, full_name, role, is_counselor, NULL AS avatar, NULL AS grade, NULL AS class_id, NULL AS class_name
+      FROM users
+      WHERE center_id = ? AND role = 'manager' AND active = 1 AND id <> ?
+      ORDER BY full_name
+    `, user.center_id, user.id);
+    for (const m of managers) putPeer(m, 0, 'مدیر کانون');
+
+    // ۲. معلم‌های کلاس دانش‌آموز (از teacher_classes و schedule)
+    if (me?.class_id) {
+      const teachers = all(`
+        SELECT u.id, u.full_name, u.role, u.is_counselor, NULL AS avatar, NULL AS grade, NULL AS class_id, NULL AS class_name,
+               GROUP_CONCAT(DISTINCT sub.subject) AS subject
+        FROM users u
+        JOIN (
+          SELECT teacher_id, subject FROM teacher_classes WHERE class_id = ?
+          UNION
+          SELECT teacher_id, subject FROM schedule WHERE class_id = ?
+        ) sub ON sub.teacher_id = u.id
+        WHERE u.center_id = ? AND u.role = 'teacher' AND u.active = 1 AND u.id <> ?
+        GROUP BY u.id
+        ORDER BY u.full_name
+      `, me.class_id, me.class_id, user.center_id, user.id);
+      for (const t of teachers) {
+        const subj = t.subject ? String(t.subject).split(',').filter(Boolean).join('، ') : '';
+        putPeer(t, 1, subj ? `معلم ${subj}` : 'معلم');
+      }
+    }
+
+    // ۳. مشاوران دارای دسترسی به این دانش‌آموز
+    if (me) {
+      const counselors = all(`
+        SELECT id, center_id, full_name, role, is_counselor, counselor_grades_json, counselor_section,
+               NULL AS avatar, NULL AS grade, NULL AS class_id, NULL AS class_name
+        FROM users
+        WHERE center_id = ? AND active = 1 AND id <> ? AND (role = 'counselor' OR (role = 'teacher' AND is_counselor = 1))
+        ORDER BY full_name
+      `, user.center_id, user.id);
+      for (const c of counselors) {
+        if (counselorCanSee(c, me)) {
+          putPeer(c, 2, c.role === 'teacher' ? 'معلم و مشاور' : 'مشاور');
+        }
+      }
+    }
+
+    // ۴. همکلاسی‌های کلاس خودش
+    if (me?.class_id) {
+      const classmates = all(`
+        SELECT u.id, u.full_name, u.role, 0 AS is_counselor, s.avatar, s.grade, s.class_id, c.name AS class_name
+        FROM students s
+        JOIN users u ON u.id = s.user_id
+        LEFT JOIN classes c ON c.id = s.class_id
+        WHERE s.class_id = ? AND u.center_id = ? AND u.role = 'student' AND u.active = 1 AND u.id <> ?
+        ORDER BY u.full_name
+      `, me.class_id, user.center_id, user.id);
+      for (const st of classmates) putPeer(st, 3);
+    }
+
+    return [...byId.values()]
+      .sort((a, b) => a._rank - b._rank || a.full_name.localeCompare(b.full_name, 'fa'))
+      .map(({ _rank, ...rest }) => rest);
   }
 
   // مدیر و معلم: اختیار کامل در پیام‌رسان کل کانون
@@ -405,7 +472,7 @@ export function canPvWith(user, peerId) {
     return false;
   }
   const peer = get(`
-    SELECT u.id, u.center_id, u.role, u.active, s.grade, s.class_id
+    SELECT u.id, u.center_id, u.role, u.active, u.is_counselor, u.counselor_grades_json, u.counselor_section, s.grade, s.class_id
     FROM users u
     LEFT JOIN students s ON s.user_id = u.id
     WHERE u.id = ?
@@ -415,9 +482,22 @@ export function canPvWith(user, peerId) {
   if (Number(peer.center_id) !== Number(user.center_id)) return false;
 
   if (user.role === 'student') {
-    if (peer.role !== 'student') return false;
-    const me = get('SELECT class_id FROM students WHERE user_id = ?', user.id);
-    return Boolean(me?.class_id && peer.class_id && Number(me.class_id) === Number(peer.class_id));
+    const me = get('SELECT s.user_id, s.grade, s.class_id, u.center_id FROM students s JOIN users u ON u.id = s.user_id WHERE s.user_id = ?', user.id);
+    if (peer.role === 'manager') return true;
+    if (peer.role === 'student') {
+      return Boolean(me?.class_id && peer.class_id && Number(me.class_id) === Number(peer.class_id));
+    }
+    if (peer.role === 'teacher') {
+      if (me?.class_id && (
+        get('SELECT 1 FROM teacher_classes WHERE teacher_id = ? AND class_id = ?', peer.id, me.class_id)
+        || get('SELECT 1 FROM schedule WHERE teacher_id = ? AND class_id = ?', peer.id, me.class_id)
+      )) return true;
+      return Boolean(me && peer.is_counselor && counselorCanSee(peer, me));
+    }
+    if (peer.role === 'counselor') {
+      return Boolean(me && counselorCanSee(peer, me));
+    }
+    return false;
   }
   if (user.role === 'manager' || user.role === 'teacher') return true;
   if (user.role === 'counselor') {

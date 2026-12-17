@@ -744,7 +744,7 @@ export default function registerGroups(r) {
     const peerId = Number(ctx.params.uid);
     if (!canPvRead(ctx.user, peerId)) {
       fail(403, ctx.user.role === 'student'
-        ? 'دانش‌آموزان فقط مجاز به گفت‌وگوی خصوصی با همکلاسی‌های خود هستند'
+        ? 'دانش‌آموزان فقط مجاز به گفت‌وگوی خصوصی با همکلاسی‌ها، معلمان، مشاور و مدیر کانون خود هستند'
         : 'امکان گفت‌وگوی خصوصی با این کاربر وجود ندارد');
     }
     const peer = loadPeerSummary(ctx.user, peerId);
@@ -812,7 +812,7 @@ export default function registerGroups(r) {
     const peerId = Number(ctx.params.uid);
     if (!canPvSend(ctx.user, peerId)) {
       fail(403, ctx.user.role === 'student'
-        ? 'دانش‌آموزان فقط مجاز به ارسال پیام خصوصی به همکلاسی‌های خود هستند'
+        ? 'دانش‌آموزان فقط مجاز به ارسال پیام خصوصی به همکلاسی‌ها، معلمان، مشاور و مدیر کانون خود هستند'
         : 'امکان ارسال پیام خصوصی به این کاربر وجود ندارد');
     }
 

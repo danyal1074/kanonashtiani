@@ -31,14 +31,17 @@ const users = [
   [6, 1, 'student', 'std3', 'پارسا جعفری', '09121110006'],
   [7, 2, 'manager', 'mgr2', 'مدیر کانون دوم', '09122220001'],
   [8, 2, 'student', 'std4', 'دانش‌آموز کانون دوم', '09122220002'],
+  [9, 1, 'teacher', 'tch2', 'دبیر پایه نهم', '09121110009'],
+  [10, 1, 'counselor', 'cns2', 'مشاور پایه نهم', '09121110010'],
 ];
 for (const [id, cid, role, u, name, mob] of users) {
   run('INSERT INTO users(id,center_id,role,username,pass_hash,full_name,mobile) VALUES(?,?,?,?,?,?,?)',
     id, cid, role, u, 'test-hash-12345678', name, mob);
 }
 run("UPDATE users SET counselor_grades_json='[7,8]' WHERE id=3");
+run("UPDATE users SET counselor_grades_json='[9]' WHERE id=10");
 run("UPDATE users SET ui_look='new' WHERE role IN ('manager','teacher')");
-run("INSERT INTO teacher_classes(teacher_id,class_id,subject) VALUES(2,1,'ریاضی')");
+run("INSERT INTO teacher_classes(teacher_id,class_id,subject) VALUES(2,1,'ریاضی'),(9,3,'ریاضی')");
 run("INSERT INTO schedule(class_id,teacher_id,weekday,start,end,subject) VALUES(2,2,0,'08:00','09:30','علوم')");
 run("INSERT INTO students(user_id,class_id,grade,parent_phone) VALUES(4,1,7,'09129990001'),(5,1,7,'09129990002'),(6,2,8,'09129990003'),(8,4,7,'09129990004')");
 
@@ -156,19 +159,25 @@ try {
   const detailStd = await req(4, 'GET', `/api/groups/${g7a.id}`);
   assert.equal(detailStd.status, 200);
   assert.ok(!JSON.stringify(detailStd.data).includes('0912'), 'هیچ شماره موبایلی نباید افشا شود');
-  // در اعضای گروه از دید دانش‌آموز ۴: فقط دانش‌آموز ۵ (همکلاسی) باید can_pv=true باشد
+  // در اعضای گروه از دید دانش‌آموز ۴: مدیر ۱، معلم ۲، مشاور ۳ و همکلاسی ۵ همه باید can_pv=true باشند
   const stdMember5 = detailStd.data.members.find((m) => m.id === 5);
   const tchMember2 = detailStd.data.members.find((m) => m.id === 2);
+  const cnsMember3 = detailStd.data.members.find((m) => m.id === 3);
   const mgrMember1 = detailStd.data.members.find((m) => m.id === 1);
   assert.equal(stdMember5.can_pv, true, 'همکلاسی در گروه باید دکمه پی‌وی داشته باشد');
-  assert.equal(tchMember2.can_pv, false, 'دانش‌آموز نباید به معلم در پی‌وی پیام بفرستد');
-  assert.equal(mgrMember1.can_pv, false, 'دانش‌آموز نباید به مدیر در پی‌وی پیام بفرستد');
+  assert.equal(tchMember2.can_pv, true, 'دانش‌آموز باید به معلم کلاسش در پی‌وی پیام بفرستد');
+  assert.equal(cnsMember3.can_pv, true, 'دانش‌آموز باید به مشاورش در پی‌وی پیام بفرستد');
+  assert.equal(mgrMember1.can_pv, true, 'دانش‌آموز باید به مدیر کانون در پی‌وی پیام بفرستد');
 
-  // ۴. قوانین پی‌وی (PV): دانش‌آموز فقط همکلاسی؛ معلم و مدیر اختیار کامل در کانون
+  // ۴. قوانین پی‌وی (PV): دانش‌آموز به مدیر، معلم‌های خودش، مشاورش و همکلاسی‌ها؛ منع کلاس/معلم/مشاور غیرمرتبط
   const std4Peers = await req(4, 'GET', '/api/pv/peers');
   assert.equal(std4Peers.status, 200);
   assert.equal(std4Peers.data.student_only_classmates, true);
-  assert.deepEqual(std4Peers.data.peers.map((p) => p.id), [5], 'دانش‌آموز در پی‌وی فقط همکلاسی خود را می‌بیند');
+  assert.deepEqual(
+    std4Peers.data.peers.map((p) => p.id).sort((a, b) => a - b),
+    [1, 2, 3, 5],
+    'دانش‌آموز در پی‌وی باید مدیر، معلم کلاسش، مشاورش و همکلاسی‌اش را ببیند',
+  );
 
   // ارسال پی‌وی بین همکلاسی‌ها (۴ → ۵) + تصویر + پاسخ + واکنش + ویرایش + امنیت /uploads
   const pv1 = await req(4, 'POST', '/api/pv/5/messages', { body: 'سلام سارا، جزوه امروز رو داری؟', file: { name: 'note.png', data: TINY_PNG } });
@@ -183,12 +192,17 @@ try {
   assert.equal((await req(4, 'POST', `/api/pv/5/messages/${pv2.data.id}/react`, { emoji: '❤️' })).status, 200);
   assert.equal((await req(5, 'PUT', `/api/pv/4/messages/${pv2.data.id}`, { body: 'سلام آراد! بله همین الان برات می‌فرستم 👍' })).status, 200);
 
-  // منع پی‌وی دانش‌آموز به غیرهمکلاسی (کلاس دیگر، معلم، مشاور، مدیر)
+  // دانش‌آموز ۴ می‌تواند به معلم کلاسش (۲)، مدیرش (۱) و مشاورش (۳) پیام پی‌وی بدهد
+  assert.equal((await req(4, 'POST', '/api/pv/2/messages', { body: 'سلام خانم احمدی، درباره تکلیف ریاضی سوال داشتم.' })).status, 200);
+  assert.equal((await req(4, 'POST', '/api/pv/1/messages', { body: 'سلام آقای آشتیانی، وقت بخیر.' })).status, 200);
+  assert.equal((await req(4, 'POST', '/api/pv/3/messages', { body: 'سلام خانم محمدی، برنامه مطالعاتی جدید کی میاد؟' })).status, 200);
+
+  // منع پی‌وی دانش‌آموز به دانش‌آموز کلاس دیگر (۶)، معلم کلاس دیگر (۹)، مشاور پایه دیگر (۱۰) و کانون دیگر (۷، ۸)
   assert.equal((await req(4, 'POST', '/api/pv/6/messages', { body: 'پیام غیرمجاز به کلاس دیگر' })).status, 403);
   assert.equal((await req(4, 'GET', '/api/pv/6/messages')).status, 403);
-  assert.equal((await req(4, 'POST', '/api/pv/2/messages', { body: 'پیام غیرمجاز به معلم' })).status, 403);
-  assert.equal((await req(4, 'POST', '/api/pv/3/messages', { body: 'پیام غیرمجاز به مشاور' })).status, 403);
-  assert.equal((await req(4, 'POST', '/api/pv/1/messages', { body: 'پیام غیرمجاز به مدیر' })).status, 403);
+  assert.equal((await req(4, 'POST', '/api/pv/9/messages', { body: 'پیام غیرمجاز به معلم کلاس دیگر' })).status, 403);
+  assert.equal((await req(4, 'POST', '/api/pv/10/messages', { body: 'پیام غیرمجاز به مشاور پایه دیگر' })).status, 403);
+  assert.equal((await req(4, 'POST', '/api/pv/7/messages', { body: 'پیام غیرمجاز به کانون دیگر' })).status, 403);
 
   // اختیار کامل معلم و مدیر در پی‌وی (ارسال به هر عضو کانون خود، منع بین کانون‌ها)
   const tchPv = await req(2, 'POST', '/api/pv/6/messages', { body: 'پارسا جان، نمره آزمون این هفته‌ات عالی بود!' });
@@ -197,11 +211,12 @@ try {
   assert.equal(mgrPv.status, 200);
   assert.equal((await req(1, 'POST', '/api/pv/8/messages', { body: 'کانون دیگر' })).status, 403);
 
-  // دانش‌آموز ۶ می‌تواند پی‌وی ارسالی معلم را فقط-خواندنی ببیند اما پاسخ پی‌وی به معلم بدهد ۴۰۳ می‌گیرد
+  // دانش‌آموز ۶ می‌تواند پی‌وی ارسالی معلم ۲ (که معلم خودش هم در برنامه هفتگی است!) را ببیند و به معلم کلاسش پاسخ دهد
   const std6ReadTch = await req(6, 'GET', '/api/pv/2/messages');
   assert.equal(std6ReadTch.status, 200);
-  assert.equal(std6ReadTch.data.can_send, false);
-  assert.equal((await req(6, 'POST', '/api/pv/2/messages', { body: 'تلاش برای ارسال به معلم' })).status, 403);
+  assert.equal(std6ReadTch.data.can_send, true);
+  // اما دانش‌آموز ۶ به معلم ۹ (که معلمش نیست) نمی‌تواند پی‌وی بدهد
+  assert.equal((await req(6, 'POST', '/api/pv/9/messages', { body: 'تلاش به معلم کلاس دیگر' })).status, 403);
 
   // ۵. امکانات کامل گروه (پیام، XSS، پیوست، پاسخ، واکنش، سنجاق، ویرایش، admins_only، حذف)
   const xssText = 'سلام بچه‌ها! <img src=x onerror=alert(1)> تکلیف فصل اول یادتون نره.';
@@ -341,13 +356,13 @@ try {
     await assertNoOverflow('manager-tablet-1024-info');
     await shot('03-tablet-1024-manager-info.png');
 
-    // ۴. دانش‌آموز در دسکتاپ ۱۴۴۰px (تأیید نبودن دکمه گروه جدید + تب پی‌وی همکلاسی + چت پی‌وی)
+    // ۴. دانش‌آموز در دسکتاپ ۱۴۴۰px (تأیید نبودن دکمه گروه جدید + تب پی‌وی با مدیر، معلم، مشاور و همکلاسی)
     await switchUser(4, 1440, 920, false, `/messages/${g7a.id}`, '.tg-msg-row');
     assert.ok(await evalJs('document.querySelector("#tgCreateBtn").hidden'), 'دانش‌آموز نباید دکمه ساخت گروه ببیند');
     await assertNoOverflow('student-desktop-1440');
     await evalJs('document.querySelector(\'[data-tg-tab="pv"]\').click()');
-    await waitFor('document.querySelectorAll("[data-tg-pv]").length === 1');
-    await evalJs('document.querySelector("[data-tg-pv]").click()');
+    await waitFor('document.querySelectorAll("[data-tg-pv]").length === 4');
+    await evalJs('document.querySelector(\'[data-tg-pv="5"]\').click()');
     await waitFor('document.querySelectorAll(".tg-msg-row").length >= 2');
     await assertNoOverflow('student-desktop-pv-1440');
     await assertComposerVisible('student-desktop-pv-1440');
@@ -369,10 +384,10 @@ try {
     await assertNoOverflow('student-mobile-360-emoji');
     await evalJs('document.querySelector("#tgEmojiBtn").click()');
 
-    // باز کردن پنل اعضای گروه در عرض ۳۶۰px و بررسی دکمه پی‌وی فقط روی همکلاسی
+    // باز کردن پنل اعضای گروه در عرض ۳۶۰px و بررسی دکمه پی‌وی روی مدیر، معلم، مشاور و همکلاسی
     await evalJs('document.querySelector("#tgInfoToggle").click()');
     await waitFor('document.querySelectorAll(".tg-member-row").length === 5');
-    assert.equal(await evalJs('document.querySelectorAll("[data-open-pv]").length'), 1, 'در پنل اعضای گروه دانش‌آموز فقط ۱ همکلاسی باید دکمه پی‌وی داشته باشد');
+    assert.equal(await evalJs('document.querySelectorAll("[data-open-pv]").length'), 4, 'در پنل اعضای گروه دانش‌آموز مدیر، معلم، مشاور و همکلاسی باید دکمه پی‌وی داشته باشند');
     await assertNoOverflow('student-mobile-360-info');
     await shot('06-mobile-360-group-info.png');
 
