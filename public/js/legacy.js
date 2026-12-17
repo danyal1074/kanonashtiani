@@ -1154,9 +1154,9 @@ export async function mgrBarpa(el) {
       const meta = fileMeta(file);
       statusDiv.textContent = `در حال ارسال فایل ${fa(i + 1)} از ${fa(files.length)}: ${file.name} — لطفاً شکیبا باشید...`;
       try {
-        const dataUrl = await fileToData(file, 50);
+        const filePayload = await fileToData(file, 50);
         const res = await post('/api/manager/barpa-exams/upload', {
-          file: { data: dataUrl, name: file.name },
+          file: filePayload,
           exam_title: meta.title,
           grade: meta.grade,
           stage: meta.stage || undefined,
