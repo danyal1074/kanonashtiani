@@ -26,8 +26,35 @@ export function canCreateGroup(user) {
   return Boolean(user && user.active !== 0 && ['manager', 'teacher', 'admin'].includes(user.role));
 }
 
-// ساخت خودکار و ایدمپوتنت گروه برای تمام کلاس‌هایی که هنوز گروه ندارند
+export function ensureStaffGroups(centerId = null) {
+  const centers = centerId != null
+    ? all('SELECT id FROM centers WHERE id = ?', Number(centerId))
+    : all('SELECT id FROM centers ORDER BY id');
+  let created = 0;
+  for (const c of centers) {
+    if (!get("SELECT 1 FROM chat_groups WHERE center_id = ? AND kind = 'teachers'", c.id)) {
+      run(
+        `INSERT INTO chat_groups (center_id, class_id, kind, title, description, avatar_tone)
+         VALUES (?, NULL, 'teachers', 'گروه معلمان کانون', 'گروه رسمی هماهنگی مدیر و معلمان کانون', 0)`,
+        c.id,
+      );
+      created++;
+    }
+    if (!get("SELECT 1 FROM chat_groups WHERE center_id = ? AND kind = 'counselors'", c.id)) {
+      run(
+        `INSERT INTO chat_groups (center_id, class_id, kind, title, description, avatar_tone)
+         VALUES (?, NULL, 'counselors', 'گروه مشاوران کانون', 'گروه رسمی هماهنگی مدیر و مشاوران کانون', 2)`,
+        c.id,
+      );
+      created++;
+    }
+  }
+  return created;
+}
+
+// ساخت خودکار و ایدمپوتنت گروه برای تمام کلاس‌هایی که هنوز گروه ندارند + گروه‌های کادر
 export function ensureClassGroups(centerId = null) {
+  ensureStaffGroups(centerId);
   const missing = centerId != null
     ? all(`SELECT c.id, c.center_id, c.grade, c.name
            FROM classes c
@@ -107,6 +134,14 @@ export function canAccessGroup(user, groupOrId) {
   if (Number(g.center_id) !== Number(user.center_id)) return false;
   if (user.role === 'manager') return true;
 
+  if (g.kind === 'teachers') {
+    return user.role === 'teacher';
+  }
+
+  if (g.kind === 'counselors') {
+    return user.role === 'counselor' || (user.role === 'teacher' && Boolean(user.is_counselor));
+  }
+
   if (g.kind === 'custom') {
     if (Number(g.created_by) === Number(user.id)) return true;
     return Boolean(get('SELECT 1 FROM chat_group_members WHERE group_id = ? AND user_id = ?', g.id, user.id));
@@ -133,6 +168,7 @@ export function canAccessGroup(user, groupOrId) {
 export function isGroupAdmin(user, group) {
   if (!user || !group || !canAccessGroup(user, group)) return false;
   if (user.role === 'admin' || user.role === 'manager') return true;
+  if (group.kind === 'teachers' || group.kind === 'counselors') return false;
   if (group.kind === 'class') {
     return user.role === 'teacher' || user.role === 'counselor';
   }
@@ -176,7 +212,34 @@ export function groupMembers(group) {
     }
   };
 
-  if (group.kind === 'custom') {
+  if (group.kind === 'teachers') {
+    const managers = all(
+      `SELECT id, full_name, role, is_counselor FROM users WHERE center_id = ? AND role = 'manager' AND active = 1 ORDER BY full_name`,
+      group.center_id,
+    );
+    for (const m of managers) upsert(m, 0, 'مدیر کانون', true);
+
+    const teachers = all(
+      `SELECT id, full_name, role, is_counselor FROM users WHERE center_id = ? AND role = 'teacher' AND active = 1 ORDER BY full_name`,
+      group.center_id,
+    );
+    for (const t of teachers) upsert(t, 1, t.is_counselor ? 'معلم و مشاور' : 'معلم', false);
+  } else if (group.kind === 'counselors') {
+    const managers = all(
+      `SELECT id, full_name, role, is_counselor FROM users WHERE center_id = ? AND role = 'manager' AND active = 1 ORDER BY full_name`,
+      group.center_id,
+    );
+    for (const m of managers) upsert(m, 0, 'مدیر کانون', true);
+
+    const counselors = all(
+      `SELECT id, full_name, role, is_counselor
+       FROM users
+       WHERE center_id = ? AND active = 1 AND (role = 'counselor' OR (role = 'teacher' AND is_counselor = 1))
+       ORDER BY full_name`,
+      group.center_id,
+    );
+    for (const c of counselors) upsert(c, 2, c.role === 'teacher' ? 'معلم و مشاور' : 'مشاور', false);
+  } else if (group.kind === 'custom') {
     const managers = all(
       `SELECT id, full_name, role, is_counselor FROM users WHERE center_id = ? AND role = 'manager' AND active = 1`,
       group.center_id,
@@ -296,6 +359,8 @@ export function accessibleGroupsFor(user) {
     const tSet = teacherClassIdSet(user.id);
     const cScope = user.is_counselor ? counselorScope(user) : null;
     return allCenter.filter((g) => {
+      if (g.kind === 'teachers') return true;
+      if (g.kind === 'counselors') return Boolean(user.is_counselor);
       if (g.kind === 'custom') return Number(g.created_by) === Number(user.id) || customIds.has(g.id);
       if (tSet.has(Number(g.class_id))) return true;
       return Boolean(cScope && counselorMatchesClass(cScope, g.grade, g.class_id));
@@ -304,7 +369,11 @@ export function accessibleGroupsFor(user) {
 
   if (user.role === 'counselor') {
     const scope = counselorScope(user);
-    return allCenter.filter((g) => (g.kind === 'custom' ? customIds.has(g.id) : counselorMatchesClass(scope, g.grade, g.class_id)));
+    return allCenter.filter((g) => {
+      if (g.kind === 'counselors') return true;
+      if (g.kind === 'teachers') return false;
+      return g.kind === 'custom' ? customIds.has(g.id) : counselorMatchesClass(scope, g.grade, g.class_id);
+    });
   }
 
   return [];

@@ -95,16 +95,35 @@ try {
   }
   assert.ok(ready, 'سرور بالا نیامد');
 
-  // ۱. ساخت خودکار گروه برای تمام کلاس‌های موجود و همگام‌سازی ساخت/تغییرنام کلاس
+  // ۱. ساخت خودکار گروه برای تمام کلاس‌های موجود + گروه معلمان و گروه مشاوران + همگام‌سازی ساخت/تغییرنام کلاس
   const mgrGroups = await req(1, 'GET', '/api/groups');
   assert.equal(mgrGroups.status, 200);
-  assert.equal(mgrGroups.data.groups.length, 3);
+  assert.equal(mgrGroups.data.groups.length, 5, 'مدیر کانون ۱ باید ۳ گروه کلاسی + گروه معلمان + گروه مشاوران را ببیند');
   assert.equal(mgrGroups.data.can_create_group, true);
   const g7a = mgrGroups.data.groups.find((g) => g.class_id === 1);
   const g8b = mgrGroups.data.groups.find((g) => g.class_id === 2);
   const g9c = mgrGroups.data.groups.find((g) => g.class_id === 3);
+  const gTeachers = mgrGroups.data.groups.find((g) => g.kind === 'teachers');
+  const gCounselors = mgrGroups.data.groups.find((g) => g.kind === 'counselors');
+  assert.ok(gTeachers && gCounselors, 'گروه معلمان کانون و گروه مشاوران کانون باید خودکار ساخته شوند');
+  assert.equal(gTeachers.title, 'گروه معلمان کانون');
+  assert.equal(gCounselors.title, 'گروه مشاوران کانون');
+  assert.equal(gTeachers.member_count, 3, 'گروه معلمان: مدیر ۱ + معلمان ۲ و ۹ = ۳ عضو');
+  assert.equal(gCounselors.member_count, 3, 'گروه مشاوران: مدیر ۱ + مشاوران ۳ و ۱۰ = ۳ عضو');
   assert.equal(g7a.title, 'گروه کلاس هفتم الف');
   assert.equal(g7a.member_count, 5);
+
+  // دسترسی و ارسال در گروه معلمان و گروه مشاوران
+  assert.equal((await req(2, 'GET', `/api/groups/${gTeachers.id}`)).status, 200);
+  assert.equal((await req(2, 'POST', `/api/groups/${gTeachers.id}/messages`, { body: 'سلام همکاران گرامی، طرح درس آماده شد.' })).status, 200);
+  assert.equal((await req(2, 'GET', `/api/groups/${gCounselors.id}`)).status, 403, 'معلم غیرمشاور نباید وارد گروه مشاوران شود');
+  assert.equal((await req(3, 'GET', `/api/groups/${gCounselors.id}`)).status, 200);
+  assert.equal((await req(3, 'POST', `/api/groups/${gCounselors.id}/messages`, { body: 'گزارش مشاوره این هفته آماده است.' })).status, 200);
+  assert.equal((await req(3, 'GET', `/api/groups/${gTeachers.id}`)).status, 403, 'مشاور نباید وارد گروه معلمان شود');
+  assert.equal((await req(4, 'GET', `/api/groups/${gTeachers.id}`)).status, 403, 'دانش‌آموز نباید وارد گروه معلمان شود');
+  assert.equal((await req(4, 'GET', `/api/groups/${gCounselors.id}`)).status, 403, 'دانش‌آموز نباید وارد گروه مشاوران شود');
+  assert.equal((await req(1, 'DELETE', `/api/groups/${gTeachers.id}`)).status, 400, 'گروه رسمی معلمان قابل حذف نیست');
+  assert.equal((await req(1, 'DELETE', `/api/groups/${gCounselors.id}`)).status, 400, 'گروه رسمی مشاوران قابل حذف نیست');
 
   assert.equal((await req(1, 'POST', '/api/manager/classes', { grade: 6, name: 'نخبگان' })).status, 200);
   const g6 = (await req(1, 'GET', '/api/groups')).data.groups.find((g) => g.grade === 6 && g.class_name === 'نخبگان');
@@ -347,18 +366,24 @@ try {
     await assertNoOverflow('teacher-classic-tablet-768');
     await shot('02-tablet-768-teacher-classic.png');
 
-    // ۳. تبلت افقی ۱۰۲۴px روی مدیر + باز کردن پنل اطلاعات گروه (کشویی با پس‌زمینه تیره)
+    // ۳. تبلت افقی ۱۰۲۴px روی مدیر + تب همکاران (جدا از دانش‌آموزان) + پنل اطلاعات گروه
     await switchUser(1, 1024, 768, false, `/messages/${g7a.id}`, '.tg-msg-row');
     await assertNoOverflow('manager-tablet-1024');
+    assert.ok(await evalJs('!!document.querySelector(\'[data-tg-tab="staff"]\')'), 'مدیر باید تب همکاران را ببیند');
+    await evalJs('document.querySelector(\'[data-tg-tab="staff"]\').click()');
+    await waitFor('document.querySelectorAll("[data-tg-pv]").length === 4');
+    await evalJs('document.querySelector(\'[data-tg-tab="groups"]\').click()');
+    await waitFor('document.querySelectorAll("[data-tg-group]").length >= 5');
     await evalJs('document.querySelector("#tgInfoToggle").click()');
     await waitFor('document.querySelectorAll(".tg-member-row").length === 5');
     await sleep(250);
     await assertNoOverflow('manager-tablet-1024-info');
     await shot('03-tablet-1024-manager-info.png');
 
-    // ۴. دانش‌آموز در دسکتاپ ۱۴۴۰px (تأیید نبودن دکمه گروه جدید + تب پی‌وی با مدیر، معلم، مشاور و همکلاسی)
+    // ۴. دانش‌آموز در دسکتاپ ۱۴۴۰px (تأیید نبودن دکمه گروه جدید و تب همکاران + تب پی‌وی با مدیر، معلم، مشاور و همکلاسی)
     await switchUser(4, 1440, 920, false, `/messages/${g7a.id}`, '.tg-msg-row');
     assert.ok(await evalJs('document.querySelector("#tgCreateBtn").hidden'), 'دانش‌آموز نباید دکمه ساخت گروه ببیند');
+    assert.ok(await evalJs('!document.querySelector(\'[data-tg-tab="staff"]\')'), 'دانش‌آموز نباید تب همکاران را ببیند');
     await assertNoOverflow('student-desktop-1440');
     await evalJs('document.querySelector(\'[data-tg-tab="pv"]\').click()');
     await waitFor('document.querySelectorAll("[data-tg-pv]").length === 4');
@@ -400,9 +425,12 @@ try {
     await assertComposerVisible('student-tablet-768');
     await shot('07-tablet-768-student.png');
 
-    // ۷. مشاور در دسکتاپ (تأیید نبودن دکمه ساخت گروه)
+    // ۷. مشاور در دسکتاپ (تب همکاران + گروه مشاوران + نبودن دکمه ساخت گروه)
     await switchUser(3, 1280, 800, false, '/messages', '.tg-group-item');
     assert.ok(await evalJs('document.querySelector("#tgCreateBtn").hidden'), 'مشاور نباید دکمه ساخت گروه ببیند');
+    assert.ok(await evalJs('!!document.querySelector(\'[data-tg-tab="staff"]\')'), 'مشاور باید تب همکاران را ببیند');
+    await evalJs('document.querySelector(\'[data-tg-tab="staff"]\').click()');
+    await waitFor('document.querySelectorAll("[data-tg-pv]").length === 4');
     await assertNoOverflow('counselor-1280');
 
     assert.deepEqual(errors, [], `خطاهای مرورگر: ${errors.join('; ')}`);

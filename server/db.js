@@ -1288,6 +1288,23 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
       ins.run(c.center_id, c.id, title, desc, (Number(c.id) + Number(c.grade || 0)) % 7);
     }
   },
+  // نسخه ۳۸: گروه‌های رسمی معلمان و مشاوران برای هر کانون
+  (database) => {
+    const centers = database.prepare('SELECT id FROM centers ORDER BY id').all();
+    const hasKind = database.prepare('SELECT 1 FROM chat_groups WHERE center_id = ? AND kind = ?');
+    const ins = database.prepare(`
+      INSERT INTO chat_groups (center_id, class_id, kind, title, description, avatar_tone)
+      VALUES (?, NULL, ?, ?, ?, ?)
+    `);
+    for (const c of centers) {
+      if (!hasKind.get(c.id, 'teachers')) {
+        ins.run(c.id, 'teachers', 'گروه معلمان کانون', 'گروه رسمی هماهنگی مدیر و معلمان کانون', 0);
+      }
+      if (!hasKind.get(c.id, 'counselors')) {
+        ins.run(c.id, 'counselors', 'گروه مشاوران کانون', 'گروه رسمی هماهنگی مدیر و مشاوران کانون', 2);
+      }
+    }
+  },
 ];
 
 export function migrate(database = db) {

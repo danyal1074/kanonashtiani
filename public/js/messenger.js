@@ -181,6 +181,7 @@ export async function messagesView(el, params = {}) {
   const activeId = target.id;
   const uid = state.me.user.id;
   const myRole = state.me.user.role;
+  const isStaff = ['manager', 'teacher', 'counselor', 'admin'].includes(myRole);
   const isStaffFull = ['manager', 'teacher', 'admin'].includes(myRole);
 
   let disposed = false;
@@ -190,7 +191,7 @@ export async function messagesView(el, params = {}) {
   let canCreateGroup = false;
   let studentOnlyClassmates = myRole === 'student';
 
-  let activeTab = activeMode === 'pv' ? 'pv' : 'groups'; // 'groups' | 'pv' | 'unread'
+  let activeTab = activeMode === 'pv' ? 'pv' : 'groups'; // 'groups' | 'staff' | 'pv' | 'unread'
   let filter = '';
   let infoOpen = false;
   let activeDetails = null;
@@ -302,6 +303,7 @@ export async function messagesView(el, params = {}) {
           </label>
           <div class="tg-tabs" role="tablist" aria-label="بخش‌های پیام‌رسان">
             <button type="button" role="tab" data-tg-tab="groups" aria-pressed="${activeTab === 'groups'}">گروه‌ها <span class="tg-tab-count" id="tgGroupCount">۰</span></button>
+            ${isStaff ? `<button type="button" role="tab" data-tg-tab="staff" aria-pressed="${activeTab === 'staff'}">همکاران <span class="tg-tab-count" id="tgStaffCount">۰</span></button>` : ''}
             <button type="button" role="tab" data-tg-tab="pv" aria-pressed="${activeTab === 'pv'}">پی‌وی <span class="tg-tab-count" id="tgPvCount">۰</span></button>
             <button type="button" role="tab" data-tg-tab="unread" aria-pressed="${activeTab === 'unread'}">خوانده‌نشده <span class="tg-tab-count" id="tgUnreadCount">۰</span></button>
           </div>
@@ -400,14 +402,19 @@ export async function messagesView(el, params = {}) {
   }
 
   function renderSidebar() {
+    const isStaffPeer = (p) => p.role === 'manager' || p.role === 'teacher' || p.role === 'counselor';
+    const staffPeers = isStaff ? pvPeers.filter(isStaffPeer) : [];
+    const nonStaffPeers = isStaff ? pvPeers.filter((p) => !isStaffPeer(p)) : pvPeers;
+
     const groupUnread = groups.reduce((s, g) => s + (g.unread || 0), 0);
     const pvUnread = pvPeers.reduce((s, p) => s + (p.unread || 0), 0);
     const totalUnread = groupUnread + pvUnread;
-    const activePvCount = pvPeers.filter((p) => p.last_message || p.unread).length;
+    const activeStudentPvCount = nonStaffPeers.filter((p) => p.last_message || p.unread).length;
 
     $('#tgSideSub', el).textContent = `${fa(groups.length)} گروه فعال`;
     $('#tgGroupCount', el).textContent = fa(groups.length);
-    $('#tgPvCount', el).textContent = fa(studentOnlyClassmates ? pvPeers.length : (activePvCount || pvPeers.length));
+    if (isStaff && $('#tgStaffCount', el)) $('#tgStaffCount', el).textContent = fa(staffPeers.length);
+    $('#tgPvCount', el).textContent = fa(studentOnlyClassmates ? pvPeers.length : (activeStudentPvCount || nonStaffPeers.length));
     $('#tgUnreadCount', el).textContent = fa(totalUnread);
     createBtn.hidden = !canCreateGroup;
 
@@ -427,17 +434,30 @@ export async function messagesView(el, params = {}) {
       return;
     }
 
+    if (activeTab === 'staff' && isStaff) {
+      const hint = `<div class="tg-pv-hint"><span>گفت‌وگوی مستقیم مدیر، معلمان و مشاوران کانون</span></div>`;
+      const rows = staffPeers.filter((p) => {
+        if (!filter) return true;
+        const hay = norm(`${p.full_name} ${p.role_label || ''} ${p.last_message?.body || ''}`);
+        return hay.includes(filter);
+      });
+      groupListEl.innerHTML = hint + (rows.length
+        ? rows.map(renderPvItemHtml).join('')
+        : `<div class="tg-list-empty">${svg(filter ? 'search' : 'users')}<b>${filter ? 'همکاری با این نام پیدا نشد' : 'هنوز همکار دیگری در این کانون ثبت نشده است'}</b></div>`);
+      return;
+    }
+
     if (activeTab === 'pv') {
       const hint = studentOnlyClassmates
         ? `<div class="tg-pv-hint"><span>گفت‌وگوی خصوصی با معلمان، مشاور، مدیر و همکلاسی‌ها</span></div>`
-        : `<div class="tg-pv-hint"><span>گفت‌وگوی خصوصی اعضای کانون</span><button type="button" class="tg-new-btn" id="tgNewPvBtn" style="height:26px;padding:0 9px;font-size:11px!important">${svg('plus')}<span>پی‌وی جدید</span></button></div>`;
+        : `<div class="tg-pv-hint"><span>پی‌وی با دانش‌آموزان کانون</span><button type="button" class="tg-new-btn" id="tgNewPvBtn" style="height:26px;padding:0 9px;font-size:11px!important">${svg('plus')}<span>پی‌وی جدید</span></button></div>`;
 
-      let rows = pvPeers.filter((p) => {
+      let rows = (isStaff ? nonStaffPeers : pvPeers).filter((p) => {
         if (!filter) return true;
         const hay = norm(`${p.full_name} ${p.role_label || ''} ${p.class_name || ''} ${p.last_message?.body || ''}`);
         return hay.includes(filter);
       });
-      // برای کادر در حالت بدون جست‌وجو: اول گفت‌وگوهای فعال، و اگر خالی بود همه مخاطبین (تا ۶۰ نفر اول)
+      // برای کادر در حالت بدون جست‌وجو: اول گفت‌وگوهای فعال، و اگر خالی بود همه دانش‌آموزان (تا ۶۰ نفر اول)
       if (!studentOnlyClassmates && !filter) {
         const started = rows.filter((p) => p.last_message || p.unread || (activeMode === 'pv' && p.id === activeId));
         if (started.length) rows = started;
@@ -446,7 +466,7 @@ export async function messagesView(el, params = {}) {
 
       groupListEl.innerHTML = hint + (rows.length
         ? rows.map(renderPvItemHtml).join('')
-        : `<div class="tg-list-empty">${svg(filter ? 'search' : 'chat')}<b>${filter ? 'کاربری پیدا نشد' : studentOnlyClassmates ? 'مخاطبی در دسترس نیست' : 'هنوز گفت‌وگوی خصوصی ندارید'}</b><small>${studentOnlyClassmates ? 'به‌محض ثبت کلاس، معلمان، مشاور، مدیر و همکلاسی‌های شما اینجا نمایش داده می‌شوند.' : 'روی «پی‌وی جدید» بزنید و هر عضو کانون را انتخاب کنید.'}</small></div>`);
+        : `<div class="tg-list-empty">${svg(filter ? 'search' : 'chat')}<b>${filter ? 'کاربری پیدا نشد' : studentOnlyClassmates ? 'مخاطبی در دسترس نیست' : 'هنوز گفت‌وگوی خصوصی با دانش‌آموزان ندارید'}</b><small>${studentOnlyClassmates ? 'به‌محض ثبت کلاس، معلمان، مشاور، مدیر و همکلاسی‌های شما اینجا نمایش داده می‌شوند.' : 'روی «پی‌وی جدید» بزنید و دانش‌آموز موردنظر را انتخاب کنید.'}</small></div>`);
       return;
     }
 
@@ -685,6 +705,10 @@ export async function messagesView(el, params = {}) {
     pvPeerData = pvObj;
     pvMuted = Boolean(pvObj.muted);
     pvCanSend = pvObj.can_send !== false;
+    if (isStaff && (pvObj.role === 'manager' || pvObj.role === 'teacher' || pvObj.role === 'counselor')) {
+      activeTab = 'staff';
+      renderSidebar();
+    }
   }
 
   const curGroup = () => groups.find((g) => g.id === activeId) || groupObj;
@@ -1131,7 +1155,7 @@ export async function messagesView(el, params = {}) {
         <div class="tg-info-hero">
           ${groupAvatarHtml(d, 'lg')}
           <h3>${esc(d.title)}</h3>
-          <div class="tg-info-sub">${fa(d.member_count)} عضو${d.grade ? ` · پایه ${gradeName(d.grade)}` : ''}${d.kind === 'class' ? ' · گروه رسمی کلاس' : ' · گروه اختصاصی'}</div>
+          <div class="tg-info-sub">${fa(d.member_count)} عضو${d.grade ? ` · پایه ${gradeName(d.grade)}` : ''}${d.kind === 'class' ? ' · گروه رسمی کلاس' : d.kind === 'teachers' ? ' · گروه رسمی معلمان' : d.kind === 'counselors' ? ' · گروه رسمی مشاوران' : ' · گروه اختصاصی'}</div>
           ${d.description ? `<p class="tg-info-desc">${esc(d.description)}</p>` : ''}
           <div class="tg-info-stats">
             <span class="tg-info-stat">${fa(d.photos_count || 0)} تصویر</span>
