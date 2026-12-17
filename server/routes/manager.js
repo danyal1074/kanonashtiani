@@ -1729,7 +1729,7 @@ export default function register(r) {
         `,
           centerId,
           examId,
-          item.exam_title || examTitle,
+          examTitle,
           grade,
           stu.id,
           candidateCode || `STU_${stu.id}`,
@@ -1799,7 +1799,7 @@ export default function register(r) {
 
     const grade = clampStr(b.grade, 20) || item?.grade || 'نهم';
     const stage = b.stage ? String(b.stage).trim() : '';
-    const examTitle = clampStr(b.exam_title, 120) || item?.exam_title || (stage ? `مرحله ${stage} برپا | پایه ${grade}` : `آزمون برپا | پایه ${grade}`);
+    const examTitle = clampStr(b.exam_title, 120) || (stage ? `مرحله ${stage} برپا | پایه ${grade}` : item?.exam_title) || `آزمون برپا | پایه ${grade}`;
     let examId = clampStr(b.exam_id, 80);
     if (!examId) {
       const cleanTitle = examTitle.replace(/[^\w\u0600-\u06FF]+/g, '_').replace(/^_+|_+$/g, '');
