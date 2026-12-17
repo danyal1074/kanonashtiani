@@ -3,7 +3,7 @@ import { buildSelfExamQuestions, sanitizeQuestionsForStudent, evaluateSelfExam }
 import { LEVELS } from '../logic.js';
 // پنل دانش‌آموز
 import { all, get, run, tx } from '../db.js';
-import { fail, saveUpload, ymd, addDays, weekStart, faWeekday, nowIso, clampStr, parseBirthDate, normalizeIranianMobile } from '../util.js';
+import { fail, saveUpload, ymd, addDays, weekStart, faWeekday, nowIso, clampStr, parseBirthDate, normalizeIranianMobile, normalizeNationalCode, isValidNationalCode } from '../util.js';
 import { counselorCanSee } from '../counselor-access.js';
 import { totalPoints, levelOf, rankOf, studentRankings, addPoints, feeStatus, ensureLearningPath, saveExamResult, gradeExam } from '../logic.js';
 import { studentInfo, centerOf } from './common.js';
@@ -388,13 +388,34 @@ export default function register(r) {
     const purchased = all('SELECT items, created_at, tracking_code FROM orders WHERE user_id=? ORDER BY id DESC', u.id).flatMap((o) => JSON.parse(o.items).map((i) => ({ ...i, tracking_code: o.tracking_code })));
     const sum = (f) => ledger.filter(f).reduce((a, x) => a + x.amount, 0);
     return {
-      info: { full_name: u.full_name, national_code: u.national_code, school: s.school, grade: s.grade, class_name: s.class_name, birth_date: s.birth_date, avatar: s.avatar },
+      info: {
+        full_name: u.full_name, national_code: u.national_code, gender: u.gender,
+        school: s.school, grade: s.grade, class_name: s.class_name, birth_date: s.birth_date,
+        father_name: s.father_name, mother_name: s.mother_name, parent_phone: s.parent_phone,
+        phone2: s.phone2, address: s.address, avatar: s.avatar,
+      },
       ledger, positive: sum((x) => x.amount > 0), negative: sum((x) => x.amount < 0), schedule, materials, purchased,
     };
   });
-  // تکمیل اختیاری اطلاعات پروفایل: هر فیلدی که فرستاده و پر باشد ذخیره می‌شود؛ خالی‌ها دست‌نخورده می‌مانند
+  // تکمیل و ویرایش اطلاعات پروفایل توسط دانش‌آموز
   r.put('/api/student/info', { ...S, allowLocked: true }, (ctx) => {
     const b = ctx.body, set = [], vals = [];
+    const uSet = [], uVals = [];
+    if (b.full_name !== undefined && String(b.full_name).trim()) {
+      const fn = clampStr(b.full_name, 80);
+      if (fn.length < 2) fail(400, 'نام و نام خانوادگی را کامل وارد کنید');
+      uSet.push('full_name=?'); uVals.push(fn);
+    }
+    if (b.gender !== undefined && (b.gender === 'm' || b.gender === 'f')) {
+      uSet.push('gender=?'); uVals.push(b.gender);
+    }
+    if (b.national_code !== undefined && String(b.national_code).trim()) {
+      const nc = normalizeNationalCode(b.national_code);
+      if (!isValidNationalCode(nc)) fail(400, 'کد ملی ۱۰ رقمی معتبر نیست');
+      const dup = get("SELECT id FROM users WHERE role='student' AND national_code=? AND id<>?", nc, ctx.user.id);
+      if (dup) fail(400, 'این کد ملی قبلاً برای دانش‌آموز دیگری ثبت شده است');
+      uSet.push('national_code=?'); uVals.push(nc);
+    }
     const text = (key, col, max, label) => { const v = clampStr(b[key], max); if (String(b[key] ?? '').trim()) { if (v.length < 2) fail(400, `${label} را کامل وارد کنید`); set.push(`${col}=?`); vals.push(v); } };
     text('school', 'school', 100, 'نام مدرسه'); text('address', 'address', 300, 'نشانی'); text('father_name', 'father_name', 80, 'نام پدر'); text('mother_name', 'mother_name', 80, 'نام مادر');
     if (String(b.birth_date ?? '').trim()) { let birth; try { birth = parseBirthDate(b.birth_date); } catch (e) { fail(400, e.message); } set.push('birth_date=?'); vals.push(birth); }
@@ -404,8 +425,11 @@ export default function register(r) {
       if (!p) fail(400, 'شمارهٔ تماس باید ۱۱ رقم و با ۰۹ شروع شود');
       set.push(`${col}=?`); vals.push(p);
     }
-    if (!set.length) fail(400, 'چیزی برای ذخیره نیست');
-    run(`UPDATE students SET ${set.join(', ')} WHERE user_id=?`, ...vals, ctx.user.id);
+    if (!set.length && !uSet.length) fail(400, 'چیزی برای ذخیره نیست');
+    tx(() => {
+      if (uSet.length) run(`UPDATE users SET ${uSet.join(', ')} WHERE id=?`, ...uVals, ctx.user.id);
+      if (set.length) run(`UPDATE students SET ${set.join(', ')} WHERE user_id=?`, ...vals, ctx.user.id);
+    });
     return { ok: true };
   });
   r.get('/api/student/payment', { ...S, allowLocked: true }, (ctx) => {

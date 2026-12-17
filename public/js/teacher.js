@@ -441,7 +441,9 @@ async function students(el) {
       title: 'ثبت دستی دانش‌آموز جدید',
       body: `<form id="tAddStForm" class="stack">
         <div class="field"><label for="tStName">نام و نام خانوادگی *</label><input class="input" id="tStName" name="full_name" required maxlength="80" placeholder="مثلاً محمد رضایی"></div>
-        <div class="field"><label for="tStNc">کد ملی (۱۰ رقم - نام کاربری و رمز ورود اولیه) *</label><input class="input ltr num" id="tStNc" name="national_code" required maxlength="10" placeholder="0123456789"></div>
+        <div class="field"><label for="tStUser">نام کاربری *</label><input class="input ltr" id="tStUser" name="username" required maxlength="40" placeholder="مثلاً m.rezaei"></div>
+        <div class="field"><label for="tStPass">رمز عبور اولیه *</label><input class="input ltr" id="tStPass" name="password" required minlength="4" maxlength="64" placeholder="حداقل ۴ کاراکتر"></div>
+        <div class="field"><label for="tStNc">کد ملی (۱۰ رقم - اختیاری)</label><input class="input ltr num" id="tStNc" name="national_code" maxlength="10" placeholder="0123456789"></div>
         <div class="field"><label for="tStCls">کلاس *</label><select class="input" id="tStCls" name="class_id">${classes.map((c) => `<option value="${c.id}">${gradeName(c.grade)} ${esc(c.name)}</option>`).join('')}</select></div>
         <div class="field"><label for="tStGen">جنسیت</label><select class="input" id="tStGen" name="gender"><option value="m">پسر</option><option value="f">دختر</option></select></div>
         <div class="field"><label for="tStSchoolSel">مدرسه</label>
@@ -474,7 +476,8 @@ async function students(el) {
             const school = f.school_sel ? (f.school_sel.value === '__new__' ? (f.school_new?.value || '').trim() : f.school_sel.value) : (d.school || '');
             d.school = school;
             if (!d.full_name?.trim()) { toast('نام و نام خانوادگی را وارد کنید', 'err'); return false; }
-            if (!d.national_code?.trim()) { toast('کد ملی را وارد کنید', 'err'); return false; }
+            if (!d.username?.trim() || d.username.trim().length < 3) { toast('نام کاربری باید حداقل ۳ کاراکتر باشد', 'err'); return false; }
+            if (!d.password || String(d.password).length < 4) { toast('رمز عبور باید حداقل ۴ کاراکتر باشد', 'err'); return false; }
             try {
               const r = await post('/api/teacher/students', d);
               toast('دانش‌آموز با موفقیت ثبت شد', 'ok');

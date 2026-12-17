@@ -427,16 +427,29 @@ export default function register(r) {
     const b = ctx.body;
     const full_name = clampStr(b.full_name, 80);
     if (!full_name) fail(400, 'نام و نام خانوادگی را وارد کنید');
-    const national_code = normalizeNationalCode(b.national_code);
-    if (!isValidNationalCode(national_code)) fail(400, 'کد ملی ۱۰ رقمی معتبر نیست');
+
+    const rawNc = String(b.national_code ?? '').trim();
+    let national_code = null;
+    if (rawNc) {
+      national_code = normalizeNationalCode(rawNc);
+      if (!isValidNationalCode(national_code)) fail(400, 'کد ملی ۱۰ رقمی معتبر نیست');
+      const dupNc = get(`SELECT u.id, u.full_name, c.name class_name FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id WHERE u.role='student' AND u.national_code=?`, national_code);
+      if (dupNc) fail(400, `دانش‌آموزی با این کد ملی قبلاً با نام «${dupNc.full_name}» ${dupNc.class_name ? `در کلاس «${dupNc.class_name}»` : ''} ثبت شده است`);
+    }
+
+    const rawUsername = clampStr(b.username || '', 40);
+    const username = rawUsername || national_code;
+    if (!username || username.length < 3) fail(400, 'نام کاربری حداقل ۳ کاراکتر باید باشد');
+    const dupUser = get(`SELECT id FROM users WHERE username=? OR national_code=?`, username, username);
+    if (dupUser) fail(400, 'این نام کاربری قبلاً ثبت شده است');
+
+    const rawPassword = String(b.password ?? '');
+    const password = rawPassword || national_code || '';
+    if (password.length < 4) fail(400, 'رمز عبور باید حداقل ۴ کاراکتر باشد');
 
     const cls = ownClass(ctx.user.id, b.class_id);
 
-    // ۱. بررسی تکراری نبودن کد ملی در کل کانون
-    const dupNc = get(`SELECT u.id, u.full_name, c.name class_name FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id WHERE u.role='student' AND u.national_code=?`, national_code);
-    if (dupNc) fail(400, `دانش‌آموزی با این کد ملی قبلاً با نام «${dupNc.full_name}» ${dupNc.class_name ? `در کلاس «${dupNc.class_name}»` : ''} ثبت شده است`);
-
-    // ۲. بررسی تکراری نبودن نام و نام خانوادگی در همان کلاس
+    // بررسی تکراری نبودن نام و نام خانوادگی در همان کلاس
     const dupName = get(`SELECT u.id FROM users u JOIN students s ON s.user_id=u.id WHERE u.center_id=? AND u.role='student' AND u.full_name=? AND s.class_id=?`, ctx.user.center_id, full_name, cls.id);
     if (dupName) fail(400, `دانش‌آموزی با نام «${full_name}» قبلاً در این کلاس ثبت شده است`);
 
@@ -452,8 +465,8 @@ export default function register(r) {
     const gender = b.gender === 'f' ? 'f' : 'm';
 
     const id = tx(() => {
-      const res = run(`INSERT INTO users (center_id, role, national_code, pass_hash, full_name, gender, must_change_password) VALUES (?,?,?,?,?,?,1)`,
-        ctx.user.center_id, 'student', national_code, hashPassword(national_code), full_name, gender);
+      const res = run(`INSERT INTO users (center_id, role, username, national_code, pass_hash, full_name, gender, must_change_password) VALUES (?,?,?,?,?,?,?,1)`,
+        ctx.user.center_id, 'student', username, national_code, hashPassword(password), full_name, gender);
       const uid = Number(res.lastInsertRowid);
       run('INSERT INTO students (user_id, school, grade, class_id, birth_date, parent_phone, address, avatar, profile_done) VALUES (?,?,?,?,?,?,?,?,?)',
         uid, school, cls.grade, cls.id, birth_date, parent_phone, '', 'sprout', 0);
@@ -461,7 +474,7 @@ export default function register(r) {
     });
 
     syncStudentsLater([id]);
-    return { ok: true, id, credentials: { student: `نام کاربری و رمز اولیه: کد ملی (${national_code})` } };
+    return { ok: true, id, credentials: { student: `نام کاربری: ${username} | رمز ورود اولیه: ${password}` } };
   });
 
   r.post('/api/teacher/students/:id/move', T, (ctx) => {
