@@ -16,6 +16,7 @@ import { setSession } from './common.js';
 import { parseQuestions, examWithResults, performanceList, studentDetail } from './teacher.js';
 import { buildXlsx } from '../qb-xlsx.js';
 import { ensureClassGroups, syncClassGroupOnRename } from '../group-access.js';
+import { managerActivityStats } from '../activity.js';
 
 const M = { roles: ['manager'] };
 const GRADES = [4, 5, 6, 7, 8, 9];
@@ -183,6 +184,8 @@ export default function register(r) {
     if (analyticsCache.size > 50) analyticsCache.clear();
     return out;
   });
+  r.get('/api/manager/activity', M, (ctx) => managerActivityStats(ctx.user.center_id));
+
   r.get('/api/manager/dashboard', M, (ctx) => {
     const cid = ctx.user.center_id, today = ymd();
     const rows = all(`SELECT s.grade, ${paymentStateSql()} st FROM users u JOIN students s ON s.user_id=u.id WHERE u.center_id=? AND u.role='student' AND u.active=1`, cid);

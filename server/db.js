@@ -1305,6 +1305,30 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
       }
     }
   },
+  // نسخه ۳۹: ردیابی حضور آنلاین و آمار بازدید روزانه، هفتگی و ماهانه دانش‌آموزان
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS student_presence (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+        last_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+        last_page TEXT NOT NULL DEFAULT '',
+        last_seen_date TEXT NOT NULL DEFAULT ''
+      );
+      CREATE INDEX IF NOT EXISTS ix_sp_center_seen ON student_presence(center_id, last_seen_at);
+
+      CREATE TABLE IF NOT EXISTS student_daily_visits (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+        visit_date TEXT NOT NULL,
+        hits INTEGER NOT NULL DEFAULT 1,
+        first_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+        last_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (user_id, visit_date)
+      );
+      CREATE INDEX IF NOT EXISTS ix_sdv_center_date ON student_daily_visits(center_id, visit_date);
+    `);
+  },
 ];
 
 export function migrate(database = db) {

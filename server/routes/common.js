@@ -11,6 +11,7 @@ import { feeStatus, announcementsFor, contactsOf, levelOf, totalPoints } from '.
 import { counselorCanSee, counselorScope } from '../counselor-access.js';
 import { canReadStudentReport } from '../record-access.js';
 import { unreadGroupsCount, unreadPvCount } from '../group-access.js';
+import { recordStudentActivity } from '../activity.js';
 
 // محدودیت تلاش ناموفق ورود: هر (آی‌پی، شناسه) ۸ بار در ۱۰ دقیقه؛ و سقف کلی هر آی‌پی (مدرسه‌ای با ده‌ها دانش‌آموز پشت یک آی‌پی)
 const attempts = new Map();
@@ -128,6 +129,13 @@ export default function register(r) {
     try { out.counselor_grades = JSON.parse(u.counselor_grades_json || '[]'); } catch { out.counselor_grades = []; }
     if (u.role === 'counselor' || u.is_counselor) out.counselor_class_ids = counselorScope(u).classes;
     return out;
+  });
+
+  r.post('/api/me/ping', { allowLocked: true }, (ctx) => {
+    if (ctx.user?.role === 'student' && !ctx.impersonator) {
+      recordStudentActivity(ctx.user, clampStr(ctx.body?.page || '/home', 80), { force: true });
+    }
+    return { ok: true };
   });
 
   r.post('/api/me/password', { allowLocked: true }, async (ctx) => {

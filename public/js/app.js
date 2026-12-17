@@ -13,6 +13,7 @@ import * as manager from './manager.js';
 import * as admin from './admin.js';
 import * as counselor from './counselor.js';
 import { leaveMessages } from './messenger.js';
+import { mountManagerActivity } from './manager-activity.js';
 
 const PANELS = { student, teacher, counselor, manager, admin };
 document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.contact, tr[data-href], tr.click, .feature-tile[onclick]')) { e.preventDefault(); e.target.click(); } });
@@ -168,12 +169,20 @@ async function render() {
   }
   if (me.fee?.locked && !found.r.open) { location.hash = '#/payment'; return; }
   markActive(path);
-  if (me.user.role === 'student') student.prepareStudentPage(path);
+  if (me.user.role === 'student') {
+    student.prepareStudentPage(path);
+    if (!me.impersonator) {
+      fetch('/api/me/ping', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ page: path }), credentials: 'same-origin' }).catch(() => {});
+    }
+  }
   if (me.user.role === 'teacher') {
     if (lookModules.look === 'new') lookModules.ui.prepareTeacher(me, path);
     else prepareTeacher(me, path);
   }
-  if (me.user.role === 'manager') lookModules.ui.prepareManager(me);
+  if (me.user.role === 'manager') {
+    lookModules.ui.prepareManager(me);
+    mountManagerActivity();
+  }
   if (me.user.role === 'counselor') counselor.prepareCounselor(me, path);
   // عنصر تازه برای هر نما تا شنونده‌های نمای قبلی باقی نمانند
   const view = $('#view').cloneNode(false);
@@ -312,4 +321,10 @@ window.addEventListener('roshd:locked', async () => { await loadMe(); root.inner
 window.roshdRefresh = refreshMe;
 startPwa();
 boot();
+setInterval(() => {
+  if (state.me?.user?.role === 'student' && !state.me.impersonator && !document.hidden) {
+    const p = (location.hash.replace(/^#/, '') || '/home').split('?')[0];
+    fetch('/api/me/ping', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ page: p }), credentials: 'same-origin' }).catch(() => {});
+  }
+}, 75_000);
 
