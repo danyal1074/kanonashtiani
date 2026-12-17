@@ -1017,7 +1017,7 @@ export async function mgrBarpa(el) {
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <input type="file" id="barpaPdfInput" accept=".pdf" style="display:none">
+          <input type="file" id="barpaPdfInput" accept=".pdf" multiple style="display:none">
           <button class="btn soft" id="barpaPickBtn" type="button" style="background:#fff">
             ${icon('file-text', { size: 16 })} انتخاب فایل PDF نتایج
           </button>
@@ -1031,7 +1031,7 @@ export async function mgrBarpa(el) {
         <div class="field" style="flex:1 1 120px"><label for="bpUpGrade">پایه</label><select class="input" id="bpUpGrade">${['چهارم', 'پنجم', 'ششم', 'هفتم', 'هشتم', 'نهم'].map((g) => `<option${g === 'نهم' ? ' selected' : ''}>${g}</option>`).join('')}</select></div>
         <div class="field" style="flex:1 1 100px"><label for="bpUpStage">مرحله</label><input class="input" id="bpUpStage" type="number" min="1" max="20" inputmode="numeric"></div>
       </div>
-      <div class="tiny muted" style="margin-top:6px">کارنامه‌ها اول با کد ملی یا نام کاربری و در صورت نبودن با نام و نام خانوادگی دانش‌آموز تطبیق داده می‌شوند و حساب جدیدی ساخته نمی‌شود.</div>
+      <div class="tiny muted" style="margin-top:6px">کارنامه‌ها اول با کد ملی یا نام کاربری و در صورت نبودن با نام و نام خانوادگی دانش‌آموز تطبیق داده می‌شوند و حساب جدیدی ساخته نمی‌شود. <b>می‌توانید چند فایل PDF را هم‌زمان انتخاب کنید؛ پایه و مرحلهٔ هر فایل از نام آن تشخیص داده می‌شود.</b></div>
       <div id="barpaUploadStatus" class="small bold" style="margin-top:10px;display:none;color:#1e40af"></div>
     </section>
 
@@ -1116,41 +1116,62 @@ export async function mgrBarpa(el) {
   const pickBtn = $('#barpaPickBtn', el);
   const uploadBtn = $('#barpaStartUploadBtn', el);
   const statusDiv = $('#barpaUploadStatus', el);
-  let selectedFile = null;
+  let selectedFiles = [];
+  const STAGE_WORDS = { 'اول': 1, 'دوم': 2, 'سوم': 3, 'چهارم': 4, 'پنجم': 5, 'ششم': 6, 'هفتم': 7, 'هشتم': 8, 'نهم': 9, 'دهم': 10 };
+  const GRADE_WORDS = ['چهارم', 'پنجم', 'ششم', 'هفتم', 'هشتم', 'نهم'];
+  const fileMeta = (file) => {
+    const name = String(file.name || '').replace(/\.pdf$/i, '').replace(/[_\-]+/g, ' ');
+    const grade = GRADE_WORDS.find((g) => name.includes(g)) || $('#bpUpGrade', el).value || 'نهم';
+    let stage = '';
+    const m = name.match(/(?:مرحله|stage)\s*([0-9۰-۹]+|اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)/i);
+    if (m) {
+      const raw = m[1];
+      stage = STAGE_WORDS[raw] || raw.replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+    }
+    const globalStage = $('#bpUpStage', el).value.trim();
+    return { grade, stage: String(stage || globalStage || ''), title: $('#bpUpTitle', el).value.trim() || undefined };
+  };
 
   pickBtn.onclick = () => fileInput.click();
 
   fileInput.onchange = () => {
-    if (fileInput.files && fileInput.files[0]) {
-      selectedFile = fileInput.files[0];
-      statusDiv.style.display = 'block';
-      statusDiv.textContent = `فایل انتخاب‌شده: ${selectedFile.name} (${Math.round(selectedFile.size / 1024)} کیلوبایت)`;
-      uploadBtn.disabled = false;
-    }
+    selectedFiles = Array.from(fileInput.files || []).slice(0, 30);
+    if (!selectedFiles.length) { uploadBtn.disabled = true; statusDiv.style.display = 'none'; return; }
+    statusDiv.style.display = 'block';
+    statusDiv.innerHTML = `<div>${fa(selectedFiles.length)} فایل انتخاب شد:</div><div style="font-weight:500;margin-top:4px">${selectedFiles.map((f) => {
+      const m = fileMeta(f);
+      return `${esc(f.name)} <span class="muted">(${Math.round(f.size / 1024)} کیلوبایت · پایه ${esc(m.grade)}${m.stage ? ` · مرحله ${fa(m.stage)}` : ''})</span>`;
+    }).join('<br>')}</div>`;
+    uploadBtn.disabled = false;
   };
 
   uploadBtn.onclick = () => busy(uploadBtn, async () => {
-    if (!selectedFile) return;
-    statusDiv.textContent = 'در حال ارسال و تفکیک خودکار صفحات کارنامه با موتور پایتون... لطفاً شکیبا باشید.';
-    const reader = new FileReader();
-    reader.onload = async () => {
+    if (!selectedFiles.length) return;
+    const files = selectedFiles.slice();
+    let total = 0, byName = 0, unmatched = 0, failed = 0;
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const meta = fileMeta(file);
+      statusDiv.textContent = `در حال ارسال فایل ${fa(i + 1)} از ${fa(files.length)}: ${file.name} — لطفاً شکیبا باشید...`;
       try {
-        const dataUrl = reader.result;
+        const dataUrl = await fileToData(file, 50);
         const res = await post('/api/manager/barpa-exams/upload', {
-          file: { data: dataUrl, name: selectedFile.name },
-          exam_title: $('#bpUpTitle', el).value.trim() || undefined,
-          grade: $('#bpUpGrade', el).value,
-          stage: $('#bpUpStage', el).value || undefined,
+          file: { data: dataUrl, name: file.name },
+          exam_title: meta.title,
+          grade: meta.grade,
+          stage: meta.stage || undefined,
         });
-        toast(`${fa(res.count || 0)} کارنامه ثبت شد${res.matched_by_name ? ` (${fa(res.matched_by_name)} مورد با نام و نام خانوادگی تطبیق خورد)` : ''}${res.unmatched_count ? ` · ${fa(res.unmatched_count)} مورد تطبیق داده نشد` : ''}`, res.unmatched_count ? 'error' : 'ok');
-        await mgrBarpa(el);
-        $('#bpUnmatched', el)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        total += Number(res.count || 0);
+        byName += Number(res.matched_by_name || 0);
+        unmatched += Number(res.unmatched_count || 0);
       } catch (err) {
-        statusDiv.textContent = `خطا در پردازش: ${err.message}`;
-        toast(`خطا در پردازش فایل: ${err.message}`, 'error');
+        failed++;
+        console.error('barpa upload failed', file.name, err);
       }
-    };
-    reader.readAsDataURL(selectedFile);
+    }
+    toast(`${fa(total)} کارنامه از ${fa(files.length - failed)} فایل ثبت شد${byName ? ` (${fa(byName)} مورد با نام تطبیق خورد)` : ''}${unmatched ? ` · ${fa(unmatched)} مورد تطبیق داده نشد` : ''}${failed ? ` · ${fa(failed)} فایل خطا داشت` : ''}`, unmatched || failed ? 'error' : 'ok');
+    await mgrBarpa(el);
+    if (unmatched) $('#bpUnmatched', el)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
   on(el, 'click', '[data-delexam]', async (e, b) => {
