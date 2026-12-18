@@ -263,6 +263,8 @@ async function openInfoForm(me) {
 // اطلاعیهٔ غیراجباری: دانش‌آموزی که هنوز رمز اولیه (کد ملی) را عوض نکرده، یک‌بار در هر نشست یادآوری می‌شود
 async function passwordHint(me) {
   if (me.user.role !== 'student' || !me.must_change_password) return;
+  // اگر پاپ‌آپ تکمیل پروفایل نمایش داده می‌شود، پیام رمز روی آن نیفتد
+  if (me.student?.missing?.length) return;
   try { if (sessionStorage.getItem('roshd-pw-hint')) return; sessionStorage.setItem('roshd-pw-hint', '1'); } catch { /* */ }
   toast('رمز عبور فعلی‌ات همان کد ملی است. برای امنیت بیشتر می‌توانی از «پروفایل من» آن را تغییر بدهی (اجباری نیست).', '', 9000);
 }
