@@ -11,6 +11,7 @@ import { feeStatus, announcementsFor, contactsOf, levelOf, totalPoints } from '.
 import { notificationCounts, markNotifSeen, NOTIF_KEYS } from '../notifications.js';
 import { counselorCanSee, counselorScope } from '../counselor-access.js';
 import { canReadStudentReport } from '../record-access.js';
+import { recordStudentCredentials } from '../student-credentials.js';
 
 // محدودیت تلاش ناموفق ورود: هر (آی‌پی، شناسه) ۸ بار در ۱۰ دقیقه؛ و سقف کلی هر آی‌پی (مدرسه‌ای با ده‌ها دانش‌آموز پشت یک آی‌پی)
 const attempts = new Map();
@@ -134,6 +135,7 @@ export default function register(r) {
     if (ctx.user.must_change_password && row.national_code && toEnDigits(String(next)) === row.national_code) fail(400, 'رمز جدید نباید با رمز اولیه یکسان باشد');
     const h = await hashPasswordAsync(next);
     run('UPDATE users SET pass_hash=?, must_change_password=0 WHERE id=?', h, ctx.user.id); if (ctx.user) ctx.user.must_change_password = 0;
+      if (ctx.user.role === 'student') { const un = get('SELECT username FROM users WHERE id=?', ctx.user.id)?.username; recordStudentCredentials(ctx.user.id, un, next, ctx.user.id); }
     setSession(ctx, { id: ctx.user.id, pass_hash: h });
     return { ok: true };
   });

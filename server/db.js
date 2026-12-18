@@ -1402,6 +1402,17 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
     const cols = database.prepare('PRAGMA table_info(online_sessions)').all().map((c) => c.name);
     if (!cols.includes('target_students')) database.exec('ALTER TABLE online_sessions ADD COLUMN target_students TEXT');
   },
+  // نسخه ۵۶: آخرین نام کاربری و رمز تغییر یافتهٔ دانش‌آموز برای نمایش به مدیر
+  (database) => {
+    database.exec(`CREATE TABLE IF NOT EXISTS student_credentials (
+      student_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      username TEXT,
+      password_enc TEXT,
+      changed_by INTEGER,
+      updated_at TEXT DEFAULT (datetime('now'))
+    )`);
+  },
+
 ];
 
 export function migrate(database = db) {

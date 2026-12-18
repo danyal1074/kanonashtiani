@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseBarpaPdfFile } from '../../scripts/barpa-parser.mjs';
 import { all, get, run, tx, ROOT, UPLOAD_DIR } from '../db.js';
-import { fail, ymd, addDays, clampStr, hashPassword, isValidNationalCode, normalizeNationalCode, normalizeIranianMobile, parseBirthDate, toEnDigits, j2g, jMonthOf, JMONTHS, saveUpload } from '../util.js';
+import { fail, ymd, addDays, clampStr, hashPassword, isValidNationalCode, normalizeNationalCode, normalizeIranianMobile, parseBirthDate, toEnDigits, j2g, jMonthOf, JMONTHS, saveUpload, decryptSecret } from '../util.js';
+import { recordStudentCredentials } from '../student-credentials.js';
 import { feeStatus, announcementAudience, saveExamResult, recalcInvoice, markFeePaid, unmarkFeePaid, backfillZeroPayments, periodLabel, jalaliMonthContext, markSeminarAttendance, recentJalaliMonths } from '../logic.js';
 export { recalcInvoice };
 import { importStudents } from '../importer.js';
@@ -348,6 +349,17 @@ export default function register(r) {
   });
 
   // ---------- مدیریت دانش‌آموزان ----------
+  // ---------- آخرین نام کاربری و رمز دانش‌آموزان (فقط مدیر کانون) ----------
+  r.get('/api/manager/student-credentials', M, (ctx) => {
+    const rows = all(`SELECT u.id, u.full_name, u.username, u.national_code, u.must_change_password, s.grade, c.name class_name,
+        sc.username last_username, sc.password_enc, sc.updated_at, sc.changed_by, cb.full_name changed_by_name
+      FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id
+      LEFT JOIN student_credentials sc ON sc.student_id=u.id LEFT JOIN users cb ON cb.id=sc.changed_by
+      WHERE u.center_id=? AND u.role='student' AND u.active=1
+      ORDER BY (sc.updated_at IS NULL), sc.updated_at DESC, u.full_name LIMIT 500`, ctx.user.center_id);
+    return rows.map((r) => ({ ...r, password_enc: undefined, last_password: r.password_enc ? decryptSecret(r.password_enc) : null }));
+  });
+
   r.get('/api/manager/students', M, (ctx) => {
     const q = ctx.query, where = [`u.center_id=?`, `u.role='student'`], p = [ctx.user.center_id];
     if (q.q) { where.push('(u.full_name LIKE ? OR u.national_code LIKE ?)'); const s = `%${toEnDigits(q.q).trim()}%`; p.push(s, s); }
@@ -611,6 +623,7 @@ export default function register(r) {
       return uid;
     });
     syncStudentsLater([id]);
+    recordStudentCredentials(id, d.username, d.password || d.national_code, ctx.user.id);
     return { ok: true, id, credentials: { student: `نام کاربری: ${d.username} — رمز عبور: ${d.password || d.national_code}` } };
   });
   // ثبت‌نام گروهی از CSV؛ با dry_run فقط اعتبارسنجی و گزارش خطای هر سطر بدون ثبت
@@ -630,6 +643,7 @@ export default function register(r) {
       run('UPDATE students SET school=?, grade=?, class_id=?, birth_date=?, parent_phone=?, address=? WHERE user_id=?', d.school, d.grade, d.class_id, d.birth_date, d.parent_phone, d.address, s.id);
     });
     syncStudentsLater([s.id]);
+    if (d.username || d.password) recordStudentCredentials(s.id, d.username || s.username, d.password || null, ctx.user.id);
     return { ok: true };
   });
   // ورود به پنل دانش‌آموز (مشاهده‌به‌جای دانش‌آموز)؛ بازگشت از نوار بالای صفحه
@@ -824,6 +838,7 @@ export default function register(r) {
   r.post('/api/manager/students/:id/reset-password', M, (ctx) => {
     const s = ownStudent(ctx, ctx.params.id);
     run('UPDATE users SET pass_hash=?, must_change_password=1 WHERE id=?', hashPassword(s.national_code), s.id);
+    recordStudentCredentials(s.id, s.username, s.national_code, ctx.user.id);
     return { ok: true };
   });
 

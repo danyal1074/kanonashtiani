@@ -755,6 +755,21 @@ async function profile(el, _p, me) {
     <div class="card"><div class="card-title"><span class="ib sun">${icon('bag', { size: 18 })}</span>خریدهای من</div>
       <div class="list">${d.purchased.map((p) => `<div class="list-item"><span class="ib">${icon(p.kind === 'video' ? 'video' : 'book', { size: 18 })}</span><div class="grow"><div class="small bold ellipsis">${esc(p.title)}</div><div class="tiny muted">کد پیگیری: ${esc(p.tracking_code)}</div></div>${p.download_url ? `<a class="btn sm soft" href="${esc(p.download_url)}" download>${icon('download', { size: 16 })}</a>` : ''}</div>`).join('') || empty('bag', '<a href="#/shop">سری به فروشگاه بزن</a>')}</div></div>
   </div>
+  <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('user', { size: 18 })}</span>ویرایش مشخصات من</div>
+    <form id="stuInfoForm" class="stack"><div class="form-grid">
+      <div class="field"><label>نام و نام خانوادگی</label><input class="input" name="full_name" value="${esc(d.info.full_name || '')}" required maxlength="80"></div>
+      <div class="field"><label>کد ملی</label><input class="input ltr" name="national_code" value="${esc(d.info.national_code || '')}" maxlength="10" inputmode="numeric" required></div>
+      <div class="field"><label>نام کاربری</label><input class="input ltr" name="username" value="${esc(d.info.username || '')}" maxlength="40" placeholder="خالی = بدون تغییر (۳ تا ۴۰ حرف انگلیسی یا عدد)"></div>
+      <div class="field"><label>مدرسه</label><input class="input" name="school" value="${esc(d.info.school || '')}" maxlength="100"></div>
+      <div class="field"><label>تاریخ تولد</label>${dateField('birth', d.info.birth_date, { minYear: 1380, maxYear: 1400 })}</div>
+      <div class="field"><label>شماره تماس والدین</label><input class="input ltr" name="phone" value="${esc(d.info.phone || '')}" maxlength="11" inputmode="tel"></div>
+      <div class="field"><label>شماره تماس دوم</label><input class="input ltr" name="phone2" value="${esc(d.info.phone2 || '')}" maxlength="11" inputmode="tel"></div>
+      <div class="field"><label>نام پدر</label><input class="input" name="father_name" value="${esc(d.info.father_name || '')}" maxlength="80"></div>
+      <div class="field"><label>نام مادر</label><input class="input" name="mother_name" value="${esc(d.info.mother_name || '')}" maxlength="80"></div>
+    </div>
+    <div class="field"><label>نشانی</label><textarea class="input" name="address" maxlength="300">${esc(d.info.address || '')}</textarea></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn" type="submit">ذخیره مشخصات</button></div></form></div>
+  ${passwordCard()}
   <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib slate">${icon('calendar', { size: 18 })}</span>تقویم هفتگی کلاس‌ها</div>
     <div class="week-cal">${WEEKDAYS.map((w, i) => `<div class="day ${i === today ? 'today' : ''}"><div class="dn">${w}</div>${d.schedule.filter((s) => s.weekday === i).map((s) => `<div class="ses"><b>${subjIcon(s.subject)} ${esc(s.subject)}</b>${fa(s.start)} تا ${fa(s.end)}<div class="tiny muted">${esc(s.teacher || '')}</div></div>`).join('') || '<div class="tiny muted center">—</div>'}</div>`).join('')}</div></div>
   <div class="grid c2" style="margin-top:18px">
@@ -766,6 +781,8 @@ async function profile(el, _p, me) {
   </div>
   <div class="grid c2" style="margin-top:18px"><div class="card tint-yellow row wrap"><span class="ib">${icon('card', { size: 18 })}</span><div class="grow"><b>حق عضویت</b><div class="small muted">پرداخت کارت‌به‌کارت و بارگذاری رسید</div></div><a class="btn" href="#/payment">مشاهده</a></div>${passwordCard()}</div>`;
   bindPassword(el);
+  const infoForm = $('#stuInfoForm', el);
+  if (infoForm) infoForm.onsubmit = (e) => { e.preventDefault(); busy(e.submitter, async () => { const b = formData(infoForm); b.birth_date = readDate(el, 'birth'); await put('/api/student/info', b); toast('مشخصات ذخیره شد', 'ok'); window.roshdRefresh?.(); }); };
   const pickAv = () => modal({
     title: 'آواتارت را انتخاب کن', body: `<div class="av-grid" role="listbox" aria-label="آواتارها">${AVATARS.map((a) => `<button class="av-pick" data-av="${a}" aria-label="${a}">${icon(a, { size: 26 })}</button>`).join('')}</div>`,
     onOpen: (m, close) => on(m, 'click', '[data-av]', async (e, b) => { await put('/api/me/avatar', { avatar: b.dataset.av }); close(); toast('آواتار عوض شد', 'ok'); window.roshdRefresh(); }),

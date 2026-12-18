@@ -13,6 +13,7 @@ import { questionBankView, qbBookDetailView } from './qb-teacher.js';
 export const nav = (me) => [
   { path: '/home', icon: 'chart', label: 'داشبورد' },
   { path: '/students', icon: 'users', label: 'مدیریت دانش‌آموزان' },
+  { path: '/student-credentials', icon: 'key', label: 'نام کاربری و رمز دانش‌آموزان' },
   { path: '/exams', icon: 'file-check', label: 'آزمون‌های کانون' },
   { path: '/archive', icon: 'inbox', label: 'بایگانی دانش‌آموزان' },
   { path: '/database', icon: 'database', label: 'بانک اطلاعاتی کانون' },
@@ -2121,12 +2122,31 @@ document.addEventListener('click', async (e) => {
   } catch (err) { toast(err.message || 'خروجی ناموفق بود', 'err'); }
   finally { b.disabled = false; }
 });
+async function studentCredentials(el) {
+  setHead('نام کاربری و رمز دانش‌آموزان', 'آخرین نام کاربری و رمز عبوری که دانش‌آموز یا مدیر ثبت کرده است');
+  const rows = await api('/api/manager/student-credentials').catch(() => []);
+  let q = '';
+  const draw = () => {
+    const list = !q.trim() ? rows : rows.filter((r) => [r.full_name, r.username, r.national_code, r.class_name].some((v) => String(v || '').toLowerCase().includes(q.trim().toLowerCase())));
+    $('#credBox', el).innerHTML = '<div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>دانش‌آموز</th><th>پایه/کلاس</th><th>نام کاربری فعلی</th><th>آخرین رمز عبور</th><th>آخرین تغییر</th></tr></thead><tbody>' +
+      (list.length ? list.map((r) => {
+        const pw = r.last_password || (r.must_change_password ? r.national_code : null);
+        return '<tr><td><b>' + esc(r.full_name) + '</b><div class="tiny muted">کد ملی: ' + fa(r.national_code || '—') + '</div></td><td class="small">' + (r.grade ? 'پایه ' + fa(r.grade) + (r.class_name ? ' · ' + esc(r.class_name) : '') : '—') + '</td><td><bdi class="ltr">' + esc(r.username || r.national_code || '—') + '</bdi></td><td>' + (pw ? '<code class="ltr" style="direction:ltr">' + esc(pw) + '</code>' : '<span class="badge gray">ثبت نشده</span>') + (r.must_change_password && !r.last_password ? ' <span class="tiny muted">(کد ملی)</span>' : '') + '</td><td class="small">' + (r.updated_at ? jdate(r.updated_at) + (r.changed_by_name ? '<div class="tiny muted">توسط ' + esc(r.changed_by_name) + '</div>' : '') : '—') + '</td></tr>';
+      }).join('') : '<tr><td colspan="5">' + empty('users', 'دانش‌آموزی یافت نشد') + '</td></tr>') +
+      '</tbody></table></div></div>';
+  };
+  el.innerHTML = '<div class="card" style="margin-bottom:12px"><input class="input" id="credQ" placeholder="جستجوی نام، نام کاربری، کد ملی یا کلاس…" aria-label="جستجو در فهرست"></div><div id="credBox"></div>';
+  $('#credQ', el).oninput = (e) => { q = e.target.value; draw(); };
+  draw();
+}
+
 export const routes = [
   { path: '/home', view: home },
   { path: '/counselors', view: counselors },
   { path: '/meetings', view: meetings },
   { path: '/seminars', view: L.mgrSeminars },
   { path: '/students', view: (el, p, me) => (isNewLook() ? students : studentsClassic)(el, p, me) },
+  { path: '/student-credentials', view: studentCredentials },
   { path: '/database', view: centerDatabase },
   { path: '/staff', view: staff },
   { path: '/timetable', view: managerTimetable },

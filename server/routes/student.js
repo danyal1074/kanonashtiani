@@ -4,7 +4,8 @@ import { buildSelfExamQuestions, sanitizeQuestionsForStudent, evaluateSelfExam }
 import { LEVELS } from '../logic.js';
 // پنل دانش‌آموز
 import { all, get, run, tx } from '../db.js';
-import { fail, saveUpload, ymd, addDays, weekStart, faWeekday, nowIso, clampStr, parseBirthDate, normalizeIranianMobile } from '../util.js';
+import { fail, saveUpload, ymd, addDays, weekStart, faWeekday, nowIso, clampStr, parseBirthDate, normalizeIranianMobile, isValidNationalCode, normalizeNationalCode, toEnDigits } from '../util.js';
+import { recordStudentCredentials } from '../student-credentials.js';
 import { counselorCanSee } from '../counselor-access.js';
 import { totalPoints, levelOf, rankOf, studentRankings, addPoints, feeStatus, ensureLearningPath, saveExamResult, gradeExam } from '../logic.js';
 import { studentInfo, centerOf } from './common.js';
@@ -620,13 +621,31 @@ export default function register(r) {
     const purchased = all('SELECT items, created_at, tracking_code FROM orders WHERE user_id=? ORDER BY id DESC', u.id).flatMap((o) => JSON.parse(o.items).map((i) => ({ ...i, tracking_code: o.tracking_code })));
     const sum = (f) => ledger.filter(f).reduce((a, x) => a + x.amount, 0);
     return {
-      info: { full_name: u.full_name, national_code: u.national_code, school: s.school, grade: s.grade, class_name: s.class_name, birth_date: s.birth_date, avatar: s.avatar },
+      info: { full_name: u.full_name, national_code: u.national_code, username: u.username || '', school: s.school, grade: s.grade, class_name: s.class_name, birth_date: s.birth_date, avatar: s.avatar, address: s.address || '', father_name: s.father_name || '', mother_name: s.mother_name || '', phone: s.parent_phone || '', phone2: s.phone2 || '' },
       ledger, positive: sum((x) => x.amount > 0), negative: sum((x) => x.amount < 0), schedule, materials, purchased,
     };
   });
   // تکمیل اختیاری اطلاعات پروفایل: هر فیلدی که فرستاده و پر باشد ذخیره می‌شود؛ خالی‌ها دست‌نخورده می‌مانند
   r.put('/api/student/info', { ...S, allowLocked: true }, (ctx) => {
-    const b = ctx.body, set = [], vals = [];
+    const b = ctx.body, uSet = [], uVals = [], set = [], vals = [];
+    let usernameChanged = null;
+    if (String(b.full_name ?? '').trim()) {
+      const v = clampStr(b.full_name, 80);
+      if (v.length < 2) fail(400, 'نام و نام خانوادگی را کامل وارد کنید');
+      uSet.push('full_name=?'); uVals.push(v);
+    }
+    if (String(b.national_code ?? '').trim()) {
+      const nc = normalizeNationalCode(b.national_code);
+      if (!isValidNationalCode(nc)) fail(400, 'کد ملی ۱۰ رقمی معتبر نیست');
+      if (get("SELECT id FROM users WHERE role='student' AND national_code=? AND id<>?", nc, ctx.user.id)) fail(400, 'این کد ملی قبلاً ثبت شده است');
+      uSet.push('national_code=?'); uVals.push(nc);
+    }
+    if (String(b.username ?? '').trim()) {
+      const un = toEnDigits(clampStr(b.username, 40)).trim().toLowerCase();
+      if (!/^[a-zA-Z0-9_.-]{3,40}$/.test(un)) fail(400, 'نام کاربری باید ۳ تا ۴۰ حرف انگلیسی/عدد باشد');
+      if (get("SELECT id FROM users WHERE role='student' AND (username=? OR national_code=?) AND id<>?", un, un, ctx.user.id)) fail(400, 'این نام کاربری قبلاً استفاده شده است');
+      uSet.push('username=?'); uVals.push(un); usernameChanged = un;
+    }
     const text = (key, col, max, label) => { const v = clampStr(b[key], max); if (String(b[key] ?? '').trim()) { if (v.length < 2) fail(400, `${label} را کامل وارد کنید`); set.push(`${col}=?`); vals.push(v); } };
     text('school', 'school', 100, 'نام مدرسه'); text('address', 'address', 300, 'نشانی'); text('father_name', 'father_name', 80, 'نام پدر'); text('mother_name', 'mother_name', 80, 'نام مادر');
     if (String(b.birth_date ?? '').trim()) { let birth; try { birth = parseBirthDate(b.birth_date); } catch (e) { fail(400, e.message); } set.push('birth_date=?'); vals.push(birth); }
@@ -636,8 +655,12 @@ export default function register(r) {
       if (!p) fail(400, 'شمارهٔ تماس باید ۱۱ رقم و با ۰۹ شروع شود');
       set.push(`${col}=?`); vals.push(p);
     }
-    if (!set.length) fail(400, 'چیزی برای ذخیره نیست');
-    run(`UPDATE students SET ${set.join(', ')} WHERE user_id=?`, ...vals, ctx.user.id);
+    if (!uSet.length && !set.length) fail(400, 'چیزی برای ذخیره نیست');
+    tx(() => {
+      if (uSet.length) run(`UPDATE users SET ${uSet.join(', ')} WHERE id=?`, ...uVals, ctx.user.id);
+      if (set.length) run(`UPDATE students SET ${set.join(', ')} WHERE user_id=?`, ...vals, ctx.user.id);
+    });
+    if (usernameChanged) recordStudentCredentials(ctx.user.id, usernameChanged, null, ctx.user.id);
     return { ok: true };
   });
   r.get('/api/student/payment', { ...S, allowLocked: true }, (ctx) => {
