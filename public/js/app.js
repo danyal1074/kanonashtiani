@@ -171,7 +171,7 @@ async function render() {
   let found = matchPanel(panel.routes, path);
   if (!found) { location.hash = '#/home'; return; }
   if (me.user?.role === 'student') {
-    passwordHint(me);
+    if (path === '/profile') passwordHint(me);
     $('.profile-hint')?.remove();
   }
   if (me.fee?.locked && !found.r.open) { location.hash = '#/payment'; return; }
@@ -195,7 +195,7 @@ async function render() {
   window.scrollTo({ top: 0 });
   try {
     await found.r.view(view, found.params, me);
-    if (token === rendering && ['/home', '/profile'].includes(path) && me.user.role === 'student') profileBanner(me);
+    if (token === rendering && path === '/profile' && me.user.role === 'student') profileBanner(me);
     if (token === rendering) {
       if (path === '/home' && !['student', 'teacher', 'manager', 'counselor'].includes(me.user.role)) decorateDashboard(view, me, panel.nav(me));
       if (me.user.role === 'manager') lookModules.ui.decorateManager(view, me, path, panel.nav(me));
