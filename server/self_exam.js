@@ -168,6 +168,10 @@ const validSelfQuestion = (q) => {
   if (/\d+\s*[-+×÷*/]\s*\d+/.test(qtext) && qtext.length < 60) return false;
   if (/(تومان|ریال)/.test(qtext) && /(چند|قیمت)/.test(qtext)) return false;
   if (/^(اگر\s+)?[۰-۹0-9]+\s*(دفتر|مداد|کتاب|پاک‌کن|خودکار)/.test(qtext)) return false;
+  if (/الگوی عددی/.test(qtext)) return false;
+  if (/برای نمایش/.test(qtext) && /کارت/.test(qtext)) return false;
+  if (/کدام کسر/.test(qtext)) return false;
+  if (qtext.length < 35) return false;
   if (!Array.isArray(q.options) || q.options.length !== 4 || q.options.some((o) => !String(o).trim())) return false;
   if (new Set(q.options.map((o) => String(o).trim())).size !== 4) return false;
   const ans = Number(q.answer);
@@ -180,36 +184,42 @@ export function buildSelfExamQuestions({ subject = null, count = 5, grade = null
   const pool = [];
   const bankPool = [];
 
-  // ۰) بانک سؤال با سطح دشواری بالاتر (۳ و ۴)
+  // ۰) بانک سؤال: ابتدا سؤالات سطح ۴، در صورت کمبود سطح ۳
   try {
-    const where = ["q.type='single_choice'", 'q.difficulty>=2'];
-    const params = [];
-    if (grade) { where.push('b.grade=?'); params.push(Number(grade)); }
-    if (subject && subject !== 'عمومی') { where.push('(b.subject_key LIKE ? OR b.title LIKE ?)'); params.push(`%${subject}%`, `%${subject}%`); }
-    const rows = all(`SELECT q.id, q.stem, q.options_json, q.answer_json, q.difficulty, q.explanation, b.subject_key
-      FROM questions q JOIN textbooks b ON b.id=q.book_id
-      WHERE ${where.join(' AND ')} ORDER BY RANDOM() LIMIT ?`, ...params, Math.max(30, count * 4));
-    for (const r of rows) {
-      let opts = [], optObjs = [];
-      try {
-        const parsed = JSON.parse(r.options_json || '[]');
-        optObjs = Array.isArray(parsed) ? parsed : [];
-        opts = optObjs.map((o) => (typeof o === 'string' ? o : (o && o.text) || '')).filter(Boolean);
-      } catch { opts = []; optObjs = []; }
-      let ans = null;
-      try {
-        const a = JSON.parse(r.answer_json);
-        if (Array.isArray(a)) ans = Number(a[0]);
-        else if (a && typeof a === 'object') {
-          const cid = Array.isArray(a.correct_option_ids) ? a.correct_option_ids[0] : a.correct_option_id;
-          if (cid != null) ans = optObjs.findIndex((o) => o && String(o.id) === String(cid));
-          else if (a.index != null) ans = Number(a.index);
-          else if (a.answer != null) ans = Number(a.answer);
-        } else ans = Number(a);
-      } catch { ans = null; }
-      const q = { text: r.stem, options: opts.slice(0, 4), answer: ans, subject: r.subject_key || subject || 'عمومی', explanation: r.explanation || 'بر اساس مفاهیم کتاب درسی.', difficulty: r.difficulty };
-      if (validSelfQuestion(q)) { bankPool.push(q); pool.push(q); }
-    }
+    const bankSeen = new Set();
+    const loadBank = (minDiff) => {
+      const where = ["q.type='single_choice'", 'q.difficulty>=?'];
+      const params = [minDiff];
+      if (grade) { where.push('b.grade=?'); params.push(Number(grade)); }
+      if (subject && subject !== 'عمومی') { where.push('(b.subject_key LIKE ? OR b.title LIKE ?)'); params.push(`%${subject}%`, `%${subject}%`); }
+      const rows = all(`SELECT q.id, q.stem, q.options_json, q.answer_json, q.difficulty, q.explanation, b.subject_key
+        FROM questions q JOIN textbooks b ON b.id=q.book_id
+        WHERE ${where.join(' AND ')} ORDER BY RANDOM() LIMIT ?`, ...params, Math.max(40, count * 6));
+      for (const r of rows) {
+        let opts = [], optObjs = [];
+        try {
+          const parsed = JSON.parse(r.options_json || '[]');
+          optObjs = Array.isArray(parsed) ? parsed : [];
+          opts = optObjs.map((o) => (typeof o === 'string' ? o : (o && o.text) || '')).filter(Boolean);
+        } catch { opts = []; optObjs = []; }
+        let ans = null;
+        try {
+          const a = JSON.parse(r.answer_json);
+          if (Array.isArray(a)) ans = Number(a[0]);
+          else if (a && typeof a === 'object') {
+            const cid = Array.isArray(a.correct_option_ids) ? a.correct_option_ids[0] : a.correct_option_id;
+            if (cid != null) ans = optObjs.findIndex((o) => o && String(o.id) === String(cid));
+            else if (a.index != null) ans = Number(a.index);
+            else if (a.answer != null) ans = Number(a.answer);
+          } else ans = Number(a);
+        } catch { ans = null; }
+        const q = { text: r.stem, options: opts.slice(0, 4), answer: ans, subject: r.subject_key || subject || 'عمومی', explanation: r.explanation || 'بر اساس مفاهیم کتاب درسی.', difficulty: r.difficulty };
+        const key = String(q.text || '').trim();
+        if (validSelfQuestion(q) && !bankSeen.has(key)) { bankSeen.add(key); bankPool.push(q); pool.push(q); }
+      }
+    };
+    loadBank(4);
+    if (bankPool.length < count) loadBank(3);
   } catch { /* ignore */ }
 
   // ۱) استخراج سوالات پایگاه داده از آزمون‌های موجود
