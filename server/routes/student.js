@@ -560,7 +560,7 @@ export default function register(r) {
       run('INSERT INTO pomodoros (student_id, subject, minutes, date) VALUES (?,?,?,?)', ctx.user.id, subject, minutes, today);
       addPoints(ctx.user.id, 2, 'ساعت مطالعه', `یک پومودوروی ${minutes} دقیقه‌ای ${subject}`);
     });
-    return { ok: true, today: get('SELECT COALESCE(SUM(minutes),0) m FROM pomodoros WHERE student_id=? AND date=?', ctx.user.id, today).m };
+    return { ok: true, today: get('SELECT COALESCE(SUM(minutes),0) m FROM pomodoros WHERE student_id=? AND date=?', ctx.user.id, today).m, points: totalPoints(ctx.user.id) };
   });
 
   // ---------- گزارش دستی مطالعه روزانه به مشاور ----------

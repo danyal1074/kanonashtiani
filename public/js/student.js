@@ -496,7 +496,14 @@ setInterval(async () => {
   beep(t.phase === 'focus' ? 4 : 2);
   if (t.phase === 'focus') {
     if (!t.demo) {
-      try { const r = await post('/api/student/pomodoro', { subject: t.subject, minutes: 25 }); toast(`یک پومودورو ${t.subject} ثبت شد! +۲ امتیاز (امروز: ${fa(r.today)} دقیقه)`, 'ok'); } catch (e) { toast(e.message, 'err'); }
+      try {
+        const r = await post('/api/student/pomodoro', { subject: t.subject, minutes: 25 });
+        if (r.points != null) {
+          try { if (state.me?.student) state.me.student.points = r.points; } catch { /* */ }
+          const pt = document.querySelector('[data-student-points]'); if (pt) pt.textContent = num(r.points);
+        }
+        toast(`یک پومودورو ${t.subject} ثبت شد! +۲ امتیاز${r.points != null ? ` (امتیاز کل: ${fa(r.points)})` : ''} — امروز: ${fa(r.today)} دقیقه`, 'ok');
+      } catch (e) { toast(e.message, 'err'); }
     } else toast(' دوره تمرکز (حالت تست) تمام شد — در حالت تست، زمان ثبت نمی‌شود', 'ok');
     if (document.hidden && 'Notification' in window && Notification.permission === 'granted') new Notification('پایان پومودورو ', { body: 'آفرین! حالا ۵ دقیقه استراحت کن.' });
     timer.set({ ...t, phase: 'break', finishing: false, endAt: Date.now() + (t.demo ? POMO.demoBreak : POMO.brk) * 1000, total: t.demo ? POMO.demoBreak : POMO.brk, count: (t.count || 0) + 1 });
