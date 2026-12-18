@@ -9,7 +9,7 @@ body.student-ui { --student-header-size:92px; --student-dock-space:104px; backgr
 .student-icon-v2 { object-fit:contain; background:none!important; clip-path:none!important; filter:drop-shadow(0 2px 1px #2b28661a); }
 .student-art-v2 { object-fit:contain; filter:drop-shadow(0 3px 2px #3b3a7a1a); }
 .student-dashboard { gap:18px; }
-.student-first-screen { height:calc(100svh - var(--student-header-size)); padding-bottom:var(--student-dock-space); display:grid; grid-template-rows:minmax(0,1.15fr) minmax(0,.7fr) minmax(0,1.1fr) minmax(0,.95fr); gap:14px; }
+.student-first-screen { height:calc(100vh - var(--student-header-size)); height:calc(100svh - var(--student-header-size)); padding-bottom:var(--student-dock-space); display:grid; grid-template-rows:minmax(0,1.15fr) minmax(0,.7fr) minmax(0,1.1fr) minmax(0,.95fr); gap:14px; }
 .student-first-screen > * { min-height:0; }
 .student-welcome { position:relative; display:grid; grid-template-columns:1.15fr 1fr; align-items:center; height:auto; margin:0; border-radius:30px; background:radial-gradient(ellipse at 20% 80%,#addbd94d,transparent 45%),radial-gradient(ellipse at 5% 10%,#d4c4ff88,transparent 70%),linear-gradient(115deg,#d0edff88,#f8fcffcc); border:1px solid #fff; overflow:visible; isolation:isolate; }
 .student-welcome::after { display:none; }
@@ -235,7 +235,7 @@ body.student-secondary .student-brand > img { width:52px; height:52px; flex:none
 body.student-secondary .student-brand > span { min-width:0; }
 body.student-secondary .student-brand b { font-size:15px; line-height:1.6; }
 body.student-secondary .student-brand small { display:block; max-width:none; font-size:14px; font-weight:750; line-height:1.7; text-wrap:balance; }
-body.student-secondary .student-first-screen { height:calc(100svh - var(--student-header-size) - var(--student-dock-space)); padding:12px 0 0; }
+body.student-secondary .student-first-screen { height:calc(100vh - var(--student-header-size) - var(--student-dock-space)); height:calc(100svh - var(--student-header-size) - var(--student-dock-space)); padding:12px 0 0; }
 body.student-secondary .student-welcome { overflow:hidden; container:student-greeting / size; }
 body.student-secondary .student-welcome-copy { align-self:center; padding-block:8px; }
 body.student-secondary .student-welcome-kicker { white-space:normal; font-size:11px; }

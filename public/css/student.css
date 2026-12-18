@@ -6,7 +6,7 @@ body.student-ui {
   --green-600:#079b39; --green-500:#14dc43; --green-100:#e3fbe5; --shadow:0 5px 8px #2c8cf333,inset 0 2px 3px #fff;
   --focus:0 0 0 3px #fff,0 0 0 5px #075bf1;
   background:radial-gradient(ellipse at 50% 5%,#f0faff 0,transparent 48%),linear-gradient(115deg,#c6e7ff,#e5f3ff 48%,#bfe3ff);
-  background-attachment:fixed; color:var(--ink); min-height:100dvh;
+  background-attachment:fixed; color:var(--ink); min-height:100vh; min-height:100dvh;
 }
 .student-ui .app { display:block; max-width:1080px; padding:0 24px; min-height:0; }
 .student-ui .main { padding:0 0 124px; max-width:none; }

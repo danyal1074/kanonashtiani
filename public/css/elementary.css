@@ -74,7 +74,7 @@ body.student-elementary .elementary-native .stat b { font-size:24px; }
 body.student-elementary .elementary-native .stat img { width:40px;height:40px;object-fit:contain; }
 body.student-elementary .elementary-native .mtile { min-height:105px; }
 body.student-elementary .elementary-native .mtile img { width:54px;height:54px;object-fit:contain; }
-body.student-elementary .elementary-native .w3 { position:relative; height:calc(100svh - var(--ep-header) - 90px); min-height:270px; border-radius:20px; }
+body.student-elementary .elementary-native .w3 { position:relative; height:calc(100vh - var(--ep-header) - 90px); height:calc(100svh - var(--ep-header) - 90px); min-height:270px; border-radius:20px; }
 body.student-elementary .elementary-native .w3-fail { padding:20px 12px 80px; }
 body.student-elementary .elementary-native .w3-fail .row { margin-bottom:9px; }
 body.student-elementary .elementary-native .w3-fail[hidden] { display:none; }
@@ -305,7 +305,7 @@ body.student-elementary .elementary-shell-header .brand { flex-direction:row-rev
 body.student-elementary .elementary-shell-header .brand img { width:44px; height:48px; flex:none; }
 body.student-elementary .elementary-shell-header .brand .t { font-size:12px; font-weight:900; line-height:1.6; min-width:0; }
 body.student-elementary .elementary-shell-header .brand .t span { display:block; font-size:12px; line-height:1.6; text-wrap:balance; }
-body.student-elementary .elementary-first-screen { height:calc(100svh - var(--ep-header) - var(--ep-dock)); padding:10px 0 0; }
+body.student-elementary .elementary-first-screen { height:calc(100vh - var(--ep-header) - var(--ep-dock)); height:calc(100svh - var(--ep-header) - var(--ep-dock)); padding:10px 0 0; }
 body.student-elementary .elementary-native .scene { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; gap:7px 0; padding:8px 10px 0 0; overflow:hidden; container:elementary-greeting / size; }
 body.student-elementary .elementary-native .school { height:88%; opacity:var(--school-op); }
 body.student-elementary .elementary-native .avwrap { position:relative; grid-column:2; grid-row:1 / 3; align-self:stretch; width:100%; height:100%; max-height:none; top:auto; left:auto; min-height:0; overflow:hidden; isolation:isolate; -webkit-mask-image:linear-gradient(90deg,#000 86%,transparent); mask-image:linear-gradient(90deg,#000 86%,transparent); }
