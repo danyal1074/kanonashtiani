@@ -1236,26 +1236,46 @@ async function teacherBarpaList(el) {
 
 async function teacherSms(el) {
   const classes = await myClasses();
-  setHead('سامانه پیامک', 'ارسال پیامک به والدین یا دانش‌آموزان هر کلاس و مشاهدهٔ تاریخچه');
+  setHead('سامانه پیامک', 'ارسال پیامک به کلاس یا دانش‌آموز خاص و مشاهدهٔ تاریخچه');
   if (!classes.length) { el.innerHTML = '<div class="card">' + empty('users', 'کلاسی به شما اختصاص داده نشده') + '</div>'; return; }
-  const outbox = await api('/api/teacher/sms-outbox').catch(() => []);
-  let classId = classes[0].id;
+  const [outbox, students] = await Promise.all([
+    api('/api/teacher/sms-outbox').catch(() => []),
+    api('/api/teacher/students').catch(() => []),
+  ]);
   const statusBadge = { sent: '<span class="badge green">ارسال شد</span>', failed: '<span class="badge red">ناموفق</span>', pending: '<span class="badge orange">در صف</span>' };
+  const history = outbox.length ? outbox.map((m) => '<tr><td class="small">' + esc(m.student_name || '—') + '</td><td class="ltr small">' + esc(m.recipient_phone) + '</td><td class="small">' + esc(m.content) + '</td><td>' + (statusBadge[m.status] || esc(m.status)) + '</td></tr>').join('') : '<tr><td colspan="4">' + empty('inbox', 'هنوز پیامکی از پنل شما ارسال نشده') + '</td></tr>';
   el.innerHTML = '<div class="grid c2"><div class="card"><div class="card-title">' + icon('message', { size: 18 }) + ' ارسال پیامک جدید</div>' +
-    '<div class="stack" style="gap:10px"><div class="field"><label for="tSmsClass">کلاس</label><select class="input" id="tSmsClass">' + classes.map((c) => '<option value="' + c.id + '">' + esc(clsLabel(c)) + '</option>').join('') + '</select></div>' +
+    '<div class="stack" style="gap:10px"><div class="field"><label for="tSmsTargetType">ارسال به</label><select class="input" id="tSmsTargetType"><option value="class">یک کلاس</option><option value="student">دانش‌آموز خاص (انفرادی)</option></select></div>' +
+    '<div class="field" id="tSmsClassField"><label for="tSmsClass">کلاس</label><select class="input" id="tSmsClass">' + classes.map((c) => '<option value="' + c.id + '">' + esc(clsLabel(c)) + '</option>').join('') + '</select></div>' +
+    '<div class="field" id="tSmsStudentField" hidden><label for="tSmsStudent">دانش‌آموز</label><select class="input" id="tSmsStudent">' + (students.length ? students.map((s) => '<option value="' + s.id + '">' + esc(s.full_name) + (s.class_name ? ' — ' + esc(s.class_name) : '') + '</option>').join('') : '<option value="">دانش‌آموزی یافت نشد</option>') + '</select></div>' +
     '<div class="field"><label for="tSmsRecipient">گیرنده</label><select class="input" id="tSmsRecipient"><option value="parent">والدین</option><option value="student">خود دانش‌آموز</option><option value="both">والدین و دانش‌آموز</option></select></div>' +
     '<div class="field"><label for="tSmsText">متن پیامک</label><textarea class="input" id="tSmsText" rows="5" maxlength="500" placeholder="متن پیامک را بنویسید؛ می‌توانید از {نام} برای درج نام دانش‌آموز استفاده کنید."></textarea><div class="tiny muted" id="tSmsCount">۰ کاراکتر</div></div>' +
     '<button class="btn" id="tSmsSend" type="button">' + icon('send', { size: 16 }) + ' ارسال پیامک</button></div></div>' +
-    '<div class="card"><div class="card-title">' + icon('inbox', { size: 18 }) + ' تاریخچه پیامک‌ها</div><div class="table-wrap" style="max-height:420px"><table class="table"><thead><tr><th>دانش‌آموز</th><th>شماره</th><th>متن</th><th>وضعیت</th></tr></thead><tbody>' +
-    (outbox.length ? outbox.map((m) => '<tr><td class="small">' + esc(m.student_name || '—') + '</td><td class="ltr small">' + esc(m.recipient_phone) + '</td><td class="small">' + esc(m.content) + '</td><td>' + (statusBadge[m.status] || esc(m.status)) + '</td></tr>').join('') : '<tr><td colspan="4">' + empty('inbox', 'هنوز پیامکی از پنل شما ارسال نشده') + '</td></tr>') +
-    '</tbody></table></div></div></div>';
+    '<div class="card"><div class="card-title">' + icon('inbox', { size: 18 }) + ' تاریخچه پیامک‌ها</div><div class="table-wrap" style="max-height:420px"><table class="table"><thead><tr><th>دانش‌آموز</th><th>شماره</th><th>متن</th><th>وضعیت</th></tr></thead><tbody>' + history + '</tbody></table></div></div></div>';
+  const syncMode = () => {
+    const individual = $('#tSmsTargetType', el).value === 'student';
+    $('#tSmsClassField', el).hidden = individual;
+    $('#tSmsStudentField', el).hidden = !individual;
+  };
+  $('#tSmsTargetType', el).onchange = syncMode; syncMode();
   $('#tSmsText', el).oninput = (e) => { const len = e.target.value.length; $('#tSmsCount', el).textContent = fa(len) + ' کاراکتر'; };
   $('#tSmsSend', el).onclick = (e) => busy(e.currentTarget, async () => {
     const text = $('#tSmsText', el).value.trim();
     if (!text) return toast('متن پیامک را وارد کنید', 'err');
-    const cls = classes.find((c) => c.id === Number($('#tSmsClass', el).value));
-    if (!(await confirmBox('پیامک برای کلاس «' + (cls ? clsLabel(cls) : '') + '» به گیرندگان انتخاب‌شده ارسال شود؟', 'ارسال پیامک'))) return;
-    const r = await post('/api/teacher/sms/send', { target_type: 'class', target_value: Number($('#tSmsClass', el).value), recipient: $('#tSmsRecipient', el).value, text });
+    const mode = $('#tSmsTargetType', el).value;
+    let targetValue = 0, label = '';
+    if (mode === 'student') {
+      targetValue = Number($('#tSmsStudent', el).value);
+      if (!targetValue) return toast('دانش‌آموز را انتخاب کنید', 'err');
+      const st = students.find((s) => s.id === targetValue);
+      label = st ? st.full_name : 'دانش‌آموز انتخاب‌شده';
+    } else {
+      targetValue = Number($('#tSmsClass', el).value);
+      const cls = classes.find((c) => c.id === targetValue);
+      label = 'کلاس ' + (cls ? clsLabel(cls) : '');
+    }
+    if (!(await confirmBox('پیامک برای ' + label + ' به گیرندگان انتخاب‌شده ارسال شود؟', 'ارسال پیامک'))) return;
+    const r = await post('/api/teacher/sms/send', { target_type: mode, target_value: targetValue, recipient: $('#tSmsRecipient', el).value, text });
     toast(r.simulated ? 'ارسال شبیه‌سازی شد: ' + fa(r.sent) + ' پیامک' : fa(r.sent) + ' پیامک ارسال شد' + (r.failed ? '، ' + fa(r.failed) + ' ناموفق' : ''), r.failed ? 'error' : 'ok');
     await teacherSms(el);
   });
