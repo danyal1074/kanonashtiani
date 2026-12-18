@@ -539,7 +539,7 @@ export async function barpaDetail(el, p) {
 
 // ================= دانش‌آموز: خودسنجی =================
 export async function selfExams(el) {
-  setHead('آزمون خودسنجی', 'آزمون شخصی بساز، بدون استرس تمرین کن و امتیاز بگیر');
+  setHead('آزمون خودسنجی', 'آزمون شخصی بساز و بدون استرس تمرین کن');
   const list = await api('/api/student/self-exams');
   el.innerHTML = `<div class="grid c3"><section class="card" aria-labelledby="seN"><div class="card-title"><span class="ib green">${icon('sparkles', { size: 18 })}</span><span id="seN">آزمون تازه</span></div>
     <form id="seForm" class="stack"><div class="field"><label for="seSub">درس</label><select class="input" id="seSub" name="subject">${['ریاضی', 'علوم', 'فارسی', 'هوش و استعداد', 'عمومی'].map((s) => `<option>${s}</option>`).join('')}</select></div>
@@ -564,7 +564,7 @@ export async function selfExam(el, p) {
   <button class="btn" type="submit">${icon('check-circle', { size: 16 })} ثبت پاسخ‌ها</button></form>`;
   const submit = (btn) => busy(btn, async () => {
     const r = await post(`/api/student/self-exams/${e.id}/submit`, { answers: ans });
-    clearInterval(timer); toast(`ثبت شد؛ ${fa(r.pointsAwarded)} امتیاز گرفتی`, 'ok'); selfExamResult(el, r, e);
+    clearInterval(timer); toast('پاسخ‌ها ثبت شد', 'ok'); selfExamResult(el, r, e);
   });
   on(el, 'change', 'input[type=radio]', (ev, r) => { ans[r.name.slice(1)] = Number(r.value); const n = Object.keys(ans).length; $('#seDone', el).textContent = `${fa(n)} از ${fa(e.questions.length)} پاسخ داده شد`; $('.progress i', el).style.width = `${(n / e.questions.length) * 100}%`; });
   $('#seQ', el).onsubmit = (ev) => { ev.preventDefault(); submit(ev.submitter); };

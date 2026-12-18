@@ -128,6 +128,8 @@ function studentForm(m, s = {}) {
   return `<form class="stack" id="stForm"><div class="form-grid">
     <div class="field"><label>نام و نام خانوادگی *</label><input class="input" name="full_name" value="${esc(s.full_name || '')}" required></div>
     <div class="field"><label>کد ملی ۱۰ رقمی *</label><input class="input ltr" name="national_code" value="${esc(s.national_code || '')}" maxlength="10" inputmode="numeric" required></div>
+    <div class="field"><label>نام کاربری (اختیاری — پیش‌فرض: کد ملی)</label><input class="input ltr" name="username" value="${esc(s.username || '')}" maxlength="40" autocomplete="off" placeholder="مثلاً student1 یا 4021"></div>
+    <div class="field"><label>رمز عبور (اختیاری — پیش‌فرض: کد ملی)</label><input class="input ltr" type="password" name="password" maxlength="100" autocomplete="new-password" placeholder="حداقل ۴ کاراکتر"></div>
     <div class="field"><label>جنسیت</label><select class="input" name="gender"><option value="m" ${s.gender !== 'f' ? 'selected' : ''}>پسر</option><option value="f" ${s.gender === 'f' ? 'selected' : ''}>دختر</option></select></div>
     <div class="field"><label>مدرسه</label>
       <select class="input" name="school_sel" id="stSchoolSel">

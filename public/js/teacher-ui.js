@@ -45,6 +45,7 @@ export const nav = (me) => [
   { path: '/insights', icon: 'chart', label: 'دستیار تحلیل' },
   { path: '/archive', icon: 'inbox', label: 'بایگانی دانش‌آموزان' },
   { path: '/online', icon: 'video', label: 'کلاس آنلاین' },
+  { path: '/barpa', icon: 'award', label: 'کارنامه‌های برپا' },
   { path: '/announcements', icon: 'megaphone', label: 'اطلاعیه‌ها' },
   { path: '/search', icon: 'search', label: 'جست‌وجو' },
   { path: '/assignments', icon: 'clipboard', label: 'تکالیف' },
@@ -320,8 +321,15 @@ export async function attendance(el, params) {
   $('#allPresent', el).onclick = () => { rows.forEach((r) => { r.status = 'present'; }); drawStats(); drawRows(); };
   $('#saveAtt', el).onclick = (e) => busy(e.currentTarget, async () => {
     const r = await post('/api/teacher/attendance', { class_id: classId, date, records: rows.map((x) => ({ student_id: x.id, status: x.status })) });
+    const smsAction = r.sms ? { label: 'ارسال پیامک غایبین', primary: true, onClick: async () => {
+      const ok = await confirmBox('برای ' + fa(r.sms) + ' والد پیامک غیبت ارسال شود؟', 'ارسال پیامک');
+      if (!ok) return false;
+      const x = await post('/api/teacher/attendance/sms', { class_id: classId, date });
+      toast('پیامک غیبت: ' + fa(x.sent) + ' ارسال' + (x.failed ? '، ' + fa(x.failed) + ' ناموفق' : '') + (x.simulated ? ' (شبیه‌سازی)' : ''), x.failed ? 'error' : 'ok');
+      return true;
+    } } : null;
     await modal({ title: 'حضور و غیاب ثبت شد', body: `<div class="grid c3 center"><div class="card flat"><div class="pos" style="font-size:26px">${fa(r.present)}</div><div class="small">حاضر</div></div><div class="card flat"><div class="neg" style="font-size:26px">${fa(r.absent)}</div><div class="small">غایب</div></div><div class="card flat"><div style="font-size:26px;color:#a16207;font-weight:800">${fa(r.excused)}</div><div class="small">غایب با اطلاع</div></div></div>
-      <div class="card tint-orange" style="margin-top:14px"><div class="row"><span class="ib">${icon('phone', { size: 18 })}</span><div><b>تعداد پیامک غیبت برای ارسال به والدین: ${fa(r.sms)}</b><div class="small muted">ارسال پیامک از داشبورد مدیر کانون انجام می‌شود. غیبت بدون اطلاع ۵ امتیاز منفی دارد.</div></div></div></div>`, actions: [{ label: 'باشه', value: true }] });
+      <div class="card tint-orange" style="margin-top:14px"><div class="row"><span class="ib">${icon('phone', { size: 18 })}</span><div><b>تعداد پیامک غیبت آماده برای ارسال به والدین: ${fa(r.sms)}</b><div class="small muted">می‌توانید همین حالا از این پنجره برای والدین غایبین پیامک بفرستید. غیبت بدون اطلاع ۵ امتیاز منفی دارد.</div></div></div></div>`, actions: [{ label: 'باشه', value: true }, ...(smsAction ? [smsAction] : [])] });
     load();
   });
   await load();

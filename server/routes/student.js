@@ -63,7 +63,10 @@ export function studyWeek(sid, classId) {
   const ws = weekStart();
   const plan = all('SELECT subject, target FROM study_plans WHERE class_id=? AND week_start=?', classId, ws);
   const done = Object.fromEntries(all('SELECT subject, COUNT(*) n FROM pomodoros WHERE student_id=? AND date>=? GROUP BY subject', sid, ws).map((r) => [r.subject, r.n]));
-  return { week_start: ws, plan: plan.map((p) => ({ ...p, done: done[p.subject] || 0 })) };
+  const monthKey = ws.slice(0, 8) + '01';
+  const monthPlan = all('SELECT subject, target FROM study_plans WHERE class_id=? AND week_start=? ORDER BY subject', classId, monthKey);
+  const doneMonth = Object.fromEntries(all('SELECT subject, COUNT(*) n FROM pomodoros WHERE student_id=? AND date>=? GROUP BY subject', sid, monthKey).map((r) => [r.subject, r.n]));
+  return { week_start: ws, plan: plan.map((p) => ({ ...p, done: done[p.subject] || 0 })), month_start: monthKey, month_plan: monthPlan.map((p) => ({ ...p, done: doneMonth[p.subject] || 0 })) };
 }
 
 export function studentResults(sid) {
@@ -775,19 +778,8 @@ export default function register(r) {
     const answers = (typeof ctx.body.answers === 'object' && ctx.body.answers !== null) ? ctx.body.answers : {};
     const evalResult = evaluateSelfExam(questions, answers, exam.negative_marking === 1);
 
-    // ۱. بررسی اتمام مدت آزمون (+ ۳۰ ثانیه مهلت ارسال)
-    const createdMs = new Date(exam.created_at.includes('T') ? exam.created_at : exam.created_at.replace(' ', 'T') + 'Z').getTime();
-    const isExpired = Date.now() - createdMs > (exam.duration_minutes * 60 + 30) * 1000;
-
-    // ۲. بررسی سقف روزانه: حداکثر ۳ آزمون دارای امتیاز در یک روز
-    const todayPointExams = get(`
-      SELECT COUNT(*) n FROM self_exams
-      WHERE student_id=? AND points_awarded > 0 AND date(finished_at) = date('now')
-    `, ctx.user.id).n;
-
-    if (isExpired || todayPointExams >= 3) {
-      evalResult.pointsAwarded = 0;
-    }
+    // امتیاز آزمون‌های خودسنجی فعلاً غیرفعال است
+    evalResult.pointsAwarded = 0;
 
     tx(() => {
       run(`
@@ -805,9 +797,6 @@ export default function register(r) {
       `, JSON.stringify(answers), evalResult.score, evalResult.percentage, evalResult.correctCount,
          evalResult.wrongCount, evalResult.blankCount, evalResult.pointsAwarded, exam.id);
 
-      if (evalResult.pointsAwarded > 0) {
-        addPoints(ctx.user.id, evalResult.pointsAwarded, 'آزمون', `شرکت در خودسنجی: ${exam.title}`, `self_exam:${exam.id}`);
-      }
     });
 
     return {

@@ -51,8 +51,17 @@ function studentPayload(ctx, b, existingId = null) {
   }
   const dup = get(`SELECT id FROM users WHERE role='student' AND national_code=? AND id<>?`, national_code, existingId ?? -1);
   if (dup) fail(400, 'دانش‌آموزی با این کد ملی قبلاً ثبت شده است');
+  const rawUsername = String(b.username ?? '').trim();
+  const username = rawUsername ? toEnDigits(rawUsername).toLowerCase() : (existingId ? null : national_code);
+  if (username && !/^[a-zA-Z0-9_.-]{3,40}$/.test(username)) fail(400, 'نام کاربری باید ۳ تا ۴۰ حرف انگلیسی/عدد/نقطه باشد');
+  if (username) {
+    const dupUser = get(`SELECT id FROM users WHERE role='student' AND (username=? OR national_code=?) AND id<>?`, username, username, existingId ?? -1);
+    if (dupUser) fail(400, 'این نام کاربری قبلاً برای دانش‌آموز دیگری استفاده شده است');
+  }
+  const password = b.password ? String(b.password) : '';
+  if (password && password.length < 4) fail(400, 'رمز عبور باید حداقل ۴ کاراکتر باشد');
   return { full_name, national_code, parent_phone, grade, class_id: cls?.id ?? null, school: clampStr(b.school, 100), birth_date,
-    address: clampStr(b.address, 300), gender: b.gender === 'f' ? 'f' : 'm' };
+    address: clampStr(b.address, 300), gender: b.gender === 'f' ? 'f' : 'm', username, password };
 }
 
 function currentPeriodSql(alias = 'p') {
@@ -596,13 +605,13 @@ export default function register(r) {
   r.post('/api/manager/students', M, (ctx) => {
     const d = studentPayload(ctx, ctx.body);
     const id = tx(() => {
-      const res = run(`INSERT INTO users (center_id, role, national_code, pass_hash, full_name, gender, must_change_password) VALUES (?,?,?,?,?,?,1)`, ctx.user.center_id, 'student', d.national_code, hashPassword(d.national_code), d.full_name, d.gender);
+      const res = run(`INSERT INTO users (center_id, role, national_code, username, pass_hash, full_name, gender, must_change_password) VALUES (?,?,?,?,?,?,?,?)`, ctx.user.center_id, 'student', d.national_code, d.username, hashPassword(d.password || d.national_code), d.full_name, d.gender, d.password ? 0 : 1);
       const uid = Number(res.lastInsertRowid);
       run('INSERT INTO students (user_id, school, grade, class_id, birth_date, parent_phone, address, avatar, profile_done) VALUES (?,?,?,?,?,?,?,?,?)', uid, d.school, d.grade, d.class_id, d.birth_date, d.parent_phone, d.address, 'sprout', d.school && d.birth_date && d.address ? 1 : 0);
       return uid;
     });
     syncStudentsLater([id]);
-    return { ok: true, id, credentials: { student: `نام کاربری و رمز اولیه دانش‌آموز: کد ملی (${d.national_code})` } };
+    return { ok: true, id, credentials: { student: `نام کاربری: ${d.username} — رمز عبور: ${d.password || d.national_code}` } };
   });
   // ثبت‌نام گروهی از CSV؛ با dry_run فقط اعتبارسنجی و گزارش خطای هر سطر بدون ثبت
   r.post('/api/manager/students/import', M, async (ctx) => {
@@ -616,6 +625,8 @@ export default function register(r) {
     const d = studentPayload(ctx, ctx.body, s.id);
     tx(() => {
       run('UPDATE users SET full_name=?, national_code=?, gender=? WHERE id=?', d.full_name, d.national_code, d.gender, s.id);
+      if (d.username) run('UPDATE users SET username=? WHERE id=?', d.username, s.id);
+      if (d.password) run('UPDATE users SET pass_hash=?, must_change_password=0 WHERE id=?', hashPassword(d.password), s.id);
       run('UPDATE students SET school=?, grade=?, class_id=?, birth_date=?, parent_phone=?, address=? WHERE user_id=?', d.school, d.grade, d.class_id, d.birth_date, d.parent_phone, d.address, s.id);
     });
     syncStudentsLater([s.id]);

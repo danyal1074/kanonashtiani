@@ -3,7 +3,7 @@
 import { put } from './core.js';
 
 export const lookModules = { look: null, role: null, ui: null };
-const CSS = { new: '/css/admin.css?v=20261217b', classic: '/css/manager-classic.css?v=20261217b' };
+const CSS = { new: '/css/admin.css?v=20261218b', classic: '/css/manager-classic.css?v=20261218b' };
 
 function loadCss(href) {
   return new Promise((resolve) => {
@@ -26,7 +26,7 @@ export async function applyLook(me) {
     if (look === 'new') {
       const [ui, icons] = await Promise.all([import('./teacher-minimal.js'), import('./outline-icons.js'), loadCss(CSS.new)]);
       (await import('./manager-icons.js')).setOutline(icons.OUTLINE);
-      await loadCss('/css/teacher-minimal.css?v=20261217b');
+      await loadCss('/css/teacher-minimal.css?v=20261218b');
       lookModules.ui = ui;
     } else {
       lookModules.ui = await import('./teacher-ui.js');

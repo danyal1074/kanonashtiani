@@ -620,6 +620,14 @@ async function teacherOnlineClassesView(el) {
   }));
 }
 
+async function teacherOnlineAll(el) {
+  await teacherOnlineClassesView(el);
+  const extra = document.createElement('div');
+  extra.id = 'teacherOwnOnline';
+  el.append(extra);
+  await teacherOnlineView(extra);
+}
+
 async function teacherOnlineView(el) {
   const d = await api('/api/teacher/online-sessions');
   const classes = d.classes || [];
@@ -682,10 +690,24 @@ async function teacherAnnouncements(el) {
   setHead('اطلاعیه‌ها', 'ارسال پیام گروهی به کلاس، پایه یا همهٔ دانش‌آموزان', `<button class="btn sm" id="newAnn">${icon('megaphone', { size: 16 })} اطلاعیهٔ جدید</button>`);
   el.innerHTML = list.length ? `<div class="stack" style="gap:10px">${list.map((a) => `<div class="card"><div class="row between wrap" style="gap:8px">
       <div class="grow"><b>${esc(a.emoji || '📢')} ${esc(a.title)}</b>
-        <div class="tiny muted">به: ${esc(targetText(a))} · ${jdate(a.created_at)}</div>
-        <p class="small" style="margin:6px 0 0;white-space:pre-wrap">${esc(a.body)}</p></div></div></div>`).join('')}</div>`
+        <div class="tiny muted">به: ${esc(targetText(a))} · ${jdate(a.created_at)} · دیده‌شده: ${fa(a.seen || 0)} از ${fa(a.audience || 0)}</div>
+        <p class="small" style="margin:6px 0 0;white-space:pre-wrap">${esc(a.body)}</p>
+        <div class="row wrap" style="gap:6px;margin-top:8px"><button type="button" class="btn sm soft" data-ann-view="${a.id}">${icon('eye', { size: 14 })} گزارش بازدید</button><button type="button" class="btn sm soft" data-ann-sms="${a.id}">${icon('message', { size: 14 })} پیامک به والدین</button></div></div></div></div>`).join('')}</div>`
     : `<div class="card">${empty('megaphone', 'هنوز اطلاعیه‌ای نفرستاده‌اید.')}</div>`;
 
+  on(el, 'click', '[data-ann-view]', async (_e, b) => {
+    const a = await api('/api/teacher/announcements/' + b.dataset.annView);
+    const people = a.people || [];
+    const rows = people.slice().sort((x, y) => String(y.seen_at || '').localeCompare(String(x.seen_at || ''))).map((p) => `<div class="list-item"><span class="ib ${p.seen_at ? 'green' : 'sun'}">${icon('eye', { size: 15 })}</span><div class="grow"><b class="small">${esc(p.full_name)}</b><div class="tiny muted">${p.role === 'parent' ? 'والد' : p.role === 'teacher' ? 'معلم' : 'دانش‌آموز'}${p.class_name ? ' · ' + esc(p.class_name) : ''}</div></div><span class="badge ${p.seen_at ? 'green' : 'gray'}">${p.seen_at ? 'دیده: ' + jdate(p.seen_at) : 'ندیده'}</span></div>`).join('');
+    modal({ title: `${icon('eye', { size: 16 })} گزارش بازدید «${esc(a.title)}»`, wide: true, body: rows ? `<div class="list" style="max-height:65vh;overflow:auto">${rows}</div>` : '<div class="card">' + empty('users', 'مخاطبی برای این اطلاعیه پیدا نشد') + '</div>' });
+  });
+  on(el, 'click', '[data-ann-sms]', async (_e, b) => {
+    const pre = await post('/api/teacher/announcements/' + b.dataset.annSms + '/sms', {});
+    if (!pre.audience) return toast('برای مخاطبان این اطلاعیه شماره‌ای ثبت نشده است', 'err');
+    if (!(await confirmBox(`برای ${fa(pre.audience)} نفر پیامک ارسال شود؟${pre.simulated ? ' (حالت شبیه‌سازی)' : ''}`, 'ارسال پیامک'))) return;
+    const r = await post('/api/teacher/announcements/' + b.dataset.annSms + '/sms', { confirm_send: true });
+    toast(`پیامک: ${fa(r.sent)} ارسال${r.failed ? '، ' + fa(r.failed) + ' ناموفق' : ''}${r.simulated ? ' (شبیه‌سازی)' : ''}`, r.failed ? 'error' : 'ok');
+  });
   $('#newAnn').onclick = () => {
     if (!classes.length) return toast('کلاسی برای شما تعریف نشده است', 'err');
     modal({
@@ -843,7 +865,9 @@ async function students(el) {
       title: 'ثبت دستی دانش‌آموز جدید',
       body: `<form id="tAddStForm" class="stack">
         <div class="field"><label for="tStName">نام و نام خانوادگی *</label><input class="input" id="tStName" name="full_name" required maxlength="80" placeholder="مثلاً محمد رضایی"></div>
-        <div class="field"><label for="tStNc">کد ملی (۱۰ رقم - نام کاربری و رمز ورود اولیه) *</label><input class="input ltr num" id="tStNc" name="national_code" required maxlength="10" placeholder="0123456789"></div>
+        <div class="field"><label for="tStNc">کد ملی (۱۰ رقم) *</label><input class="input ltr num" id="tStNc" name="national_code" required maxlength="10" placeholder="0123456789"></div>
+        <div class="field"><label for="tStUser">نام کاربری (اختیاری — پیش‌فرض: کد ملی)</label><input class="input ltr" id="tStUser" name="username" maxlength="40" autocomplete="off" placeholder="مثلاً student1 یا 4021"></div>
+        <div class="field"><label for="tStPass">رمز عبور (اختیاری — پیش‌فرض: کد ملی)</label><input class="input ltr" id="tStPass" name="password" type="password" maxlength="100" autocomplete="new-password" placeholder="حداقل ۴ کاراکتر"></div>
         <div class="field"><label for="tStCls">کلاس *</label><select class="input" id="tStCls" name="class_id">${classes.map((c) => `<option value="${c.id}">${gradeName(c.grade)} ${esc(c.name)}</option>`).join('')}</select></div>
         <div class="field"><label for="tStGen">جنسیت</label><select class="input" id="tStGen" name="gender"><option value="m">پسر</option><option value="f">دختر</option></select></div>
         <div class="field"><label for="tStSchoolSel">مدرسه</label>
@@ -999,25 +1023,27 @@ async function studentDetail(el, { id }) {
 // ================= برنامه پومودوروی هفتگی =================
 async function plans(el) {
   const classes = await myClasses();
-  let classId = classes[0]?.id, week = null;
-  setHead('برنامه پومودوروی هفتگی', 'تعیین تعداد پومودوروی هر درس برای هفته و بررسی اجرای آن');
+  let classId = classes[0]?.id, week = null, period = 'week';
+  const shiftMonth = (key, delta) => { const [y, m] = key.split('-').map(Number); const dt = new Date(Date.UTC(y, m - 1 + delta, 1)); return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-01`; };
+  setHead('برنامه پومودورو', 'تعیین تعداد پومودوروی هر درس به‌صورت هفتگی یا ماهانه و بررسی اجرای آن');
   if (!classes.length) { el.innerHTML = `<div class="card">${empty('users', 'کلاسی به شما اختصاص داده نشده')}</div>`; return; }
   const planRow = ({ subject, target }, index) => `<div class="row">
     <span class="grow">${subject ? subjIcon(subject) : icon('book', { size: 16 })} <input class="input" data-ps="${index}" value="${esc(subject)}" placeholder="نام درس" aria-label="نام درس ردیف ${fa(index + 1)}" style="display:inline-block;width:calc(100% - 30px)"></span>
     <input class="input" type="number" min="0" max="30" data-pt="${index}" value="${target}" aria-label="تعداد پومودورو برای ${esc(subject || 'درس ردیف ' + fa(index + 1))}" style="width:80px">
   </div>`;
   const load = async () => {
-    const d = await api(`/api/teacher/study-plans?class_id=${classId}${week ? `&week=${week}` : ''}`);
+    const d = await api(`/api/teacher/study-plans?class_id=${classId}&period=${period}${week ? `&week=${week}` : ''}`);
     week = d.week_start;
-    const isCurrent = week >= addDays(state.me.today, -6);
+    const isCurrent = period === 'month' ? week >= state.me.today.slice(0, 8) + '01' : week >= addDays(state.me.today, -6);
+    setHead(period === 'month' ? 'برنامه پومودوروی ماهانه' : 'برنامه پومودوروی هفتگی', 'تعیین تعداد پومودوروی هر درس و بررسی اجرای دانش‌آموزان');
     const total = d.plan.reduce((a, p) => a + p.target, 0);
     const items = d.plan.length ? d.plan : d.subjects.map((s) => ({ subject: s, target: 0 }));
-    el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="row wrap"><div class="chips">${classes.map((c) => `<button class="chip ${c.id === classId ? 'on' : ''}" data-cls="${c.id}">کلاس ${clsLabel(c)}</button>`).join('')}</div><span class="grow"></span>
-      <div class="row"><button class="btn ghost sm" id="prevW">→ هفته قبل</button><b class="small">هفته ${jdate(week, { year: false })}</b><button class="btn ghost sm" id="nextW" ${isCurrent ? 'disabled' : ''}>هفته بعد ←</button></div></div></div>
+    el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="row wrap"><div class="chips">${classes.map((c) => `<button class="chip ${c.id === classId ? 'on' : ''}" data-cls="${c.id}">کلاس ${clsLabel(c)}</button>`).join('')}</div><div class="seg"><button data-period="week" class="${period === 'week' ? 'on' : ''}">هفتگی</button><button data-period="month" class="${period === 'month' ? 'on' : ''}">ماهانه</button></div><span class="grow"></span>
+      <div class="row"><button class="btn ghost sm" id="prevW">→ ${period === 'month' ? 'ماه قبل' : 'هفته قبل'}</button><b class="small">${period === 'month' ? 'ماه ' : 'هفته '}${jdate(week, { year: false })}</b><button class="btn ghost sm" id="nextW" ${isCurrent ? 'disabled' : ''}>${period === 'month' ? 'ماه بعد' : 'هفته بعد'} ←</button></div></div></div>
       <div class="grid c3"><div class="card"><div class="card-title"><span class="ib sun">${icon('target', { size: 18 })}</span>برنامه هفته (${fa(total)} پومودورو)</div>
         <div class="stack" id="planItems">${items.map(planRow).join('')}</div>
         <div class="row" style="margin-top:12px"><button class="btn ghost sm" id="addP">${icon('plus', { size: 16 })} درس</button><span class="grow"></span><button class="btn" id="saveP">${icon('check', { size: 16 })} ذخیره برنامه</button></div>
-        <div class="tiny muted" style="margin-top:8px">در پایان هفته، دانش‌آموزانی که برنامه را کامل اجرا نکنند ۱۰ امتیاز منفی می‌گیرند.</div></div>
+        <div class="tiny muted" style="margin-top:8px">${period === 'week' ? 'در پایان هفته، دانش‌آموزانی که برنامه را کامل اجرا نکنند ۱۰ امتیاز منفی می‌گیرند.' : 'برنامهٔ ماهانه برای ثبت هدف ماهانه و پیگیری اجرای دانش‌آموزان است.'}</div></div>
       <div class="card span2"><div class="card-title"><span class="ib">${icon('search', { size: 18 })}</span>بررسی هفتگی اجرای برنامه</div><div class="table-wrap" style="max-height:520px"><table class="table"><thead><tr><th>دانش‌آموز</th>${d.plan.map((p) => `<th>${esc(p.subject)}</th>`).join('')}<th style="min-width:140px">پیشرفت</th></tr></thead><tbody>
         ${d.students.sort((a, b) => b.rate - a.rate).map((s) => `<tr><td>${esc(s.full_name)}</td>${d.plan.map((p) => `<td class="${(s.done[p.subject] || 0) >= p.target ? 'pos' : ''}">${fa(s.done[p.subject] || 0)} از ${fa(p.target)}</td>`).join('')}<td><div class="row">${progress(s.rate, s.rate >= 100 ? 'green sm' : 'orange sm')}<b class="small">${pct(s.rate)}</b></div></td></tr>`).join('')}</tbody></table></div></div></div>`;
     const read = () => $$('[data-ps]', el).map((inp, i) => ({ subject: inp.value.trim(), target: Number(en($(`[data-pt="${i}"]`, el).value)) || 0 }));
@@ -1027,14 +1053,15 @@ async function plans(el) {
       $(`[data-ps="${index}"]`, el).focus();
     };
     $('#saveP', el).onclick = (e) => busy(e.currentTarget, async () => {
-      await post('/api/teacher/study-plans', { class_id: classId, week, items: read() });
+      await post('/api/teacher/study-plans', { class_id: classId, week, period, items: read() });
       toast('برنامه هفته ذخیره شد', 'ok');
       await load();
     });
-    $('#prevW', el).onclick = () => { week = addDays(week, -7); load(); };
-    $('#nextW', el).onclick = () => { week = addDays(week, 7); load(); };
+    $('#prevW', el).onclick = () => { week = period === 'month' ? shiftMonth(week, -1) : addDays(week, -7); load(); };
+    $('#nextW', el).onclick = () => { week = period === 'month' ? shiftMonth(week, 1) : addDays(week, 7); load(); };
   };
   on(el, 'click', '[data-cls]', (e, b) => { classId = Number(b.dataset.cls); load(); });
+  on(el, 'click', '[data-period]', (e, b) => { period = b.dataset.period; week = null; load(); });
   await load();
 }
 
@@ -1193,6 +1220,12 @@ async function materials(el) {
   });
 }
 
+async function teacherBarpaList(el) {
+  const rows = await api('/api/barpa-exams/reports').catch(() => []);
+  setHead('کارنامه‌های برپا', 'کارنامه‌های آزمون جامع طرح برپا برای دانش‌آموزان کلاس‌های شما');
+  el.innerHTML = rows.length ? L.barpaList(rows) : '<div class="card">' + empty('award', 'هنوز کارنامهٔ برپایی برای دانش‌آموزان شما ثبت نشده است.') + '</div>';
+}
+
 async function teacherCounselorHub(el, _p, me) {
   if (!me.is_counselor) { el.innerHTML = empty('lock', 'دسترسی مشاور برای حساب شما فعال نشده است'); return; }
   const TABS = [
@@ -1246,7 +1279,9 @@ export const routes = [
   { path: '/textbook-papers', view: papersView },
   { path: '/textbook-papers/:id', view: paperView },
   { path: '/announcements', view: teacherAnnouncements },
-  { path: '/online', view: teacherOnlineClassesView },
+  { path: '/online', view: teacherOnlineAll },
+  { path: '/barpa', view: teacherBarpaList },
+  { path: '/barpa/:id', view: L.barpaView },
   { path: '/search', view: teacherSearch },
   { path: '/classes/split', view: classSplitView },
   { path: '/classes', view: UI.classes },

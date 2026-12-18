@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { all, get, run, tx, UPLOAD_DIR } from '../db.js';
-import { fail, ymd, addDays, weekStart, faWeekday, clampStr, saveUpload, hashPassword, isValidNationalCode, normalizeNationalCode, normalizeIranianMobile, parseBirthDate } from '../util.js';
-import { addPoints, totalPoints, levelOf, gradeRanking, saveExamResult, ensureLearningPath, generateLearningPath, subjectScores, markExamAbsence, examPoints } from '../logic.js';
+import { fail, ymd, addDays, weekStart, faWeekday, clampStr, saveUpload, hashPassword, isValidNationalCode, normalizeNationalCode, normalizeIranianMobile, parseBirthDate, toEnDigits } from '../util.js';
+import { addPoints, totalPoints, levelOf, gradeRanking, saveExamResult, ensureLearningPath, generateLearningPath, subjectScores, markExamAbsence, examPoints, announcementAudience } from '../logic.js';
 import { studentResults, studyWeek } from './student.js';
 import { syncStudentsLater } from '../classroom.js';
 import { progressAnalysis } from '../progress.js';
@@ -257,6 +257,24 @@ export function examWithResults(e) {
 
 export default function register(r) {
   // کلاس‌های آنلاینی که مدیر برای این معلم تعریف کرده (از سامانهٔ کلاس مجازی)
+  // ارسال پیامک غیبت از سوی معلم برای کلاس خودش
+  r.post('/api/teacher/attendance/sms', T, async (ctx) => {
+    const c = ownClass(ctx.user.id, ctx.body?.class_id);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(ctx.body?.date || '') ? ctx.body.date : ymd();
+    const rows = all(`SELECT a.id, a.student_id, a.date, u.full_name, s.parent_phone, c.name class_name FROM attendance a JOIN classes c ON c.id=a.class_id
+      JOIN users u ON u.id=a.student_id JOIN students s ON s.user_id=u.id
+      WHERE a.class_id=? AND a.date=? AND a.status='absent' AND a.sms_sent=0`, c.id, date);
+    const center = get('SELECT name FROM centers WHERE id=?', ctx.user.center_id);
+    const result = { ok: true, sent: 0, failed: 0, total: rows.length, simulated: smsProvider() === 'simulated', errors: [] };
+    for (let i = 0; i < rows.length; i += 5) {
+      await Promise.all(rows.slice(i, i + 5).map(async (a) => {
+        const text = `${center?.name || 'کانون'}: ${a.full_name} در کلاس ${a.class_name} در تاریخ ${a.date} غایب بود.`;
+        const r = await sendSms(a.parent_phone, text, { center_id: ctx.user.center_id, student_id: a.student_id, message_type: 'absence' });
+        if (r.ok) { run('UPDATE attendance SET sms_sent=1 WHERE id=?', a.id); result.sent++; } else { result.failed++; if (result.errors.length < 3) result.errors.push(r.error); }
+      }));
+    }
+    return result;
+  });
   r.get('/api/teacher/online-classes', T, (ctx) => {
     ensureOnlineTable();
     return { classes: listTeacherOnlineClasses(ctx.user.id) };
@@ -385,7 +403,7 @@ export default function register(r) {
     if (Math.abs(amount) > 100) fail(400, 'حداکثر ۱۰۰ امتیاز در هر ثبت مجاز است');
     const reason = clampStr(ctx.body?.reason, 120) || (amount > 0 ? 'امتیاز مثبت معلم' : 'امتیاز منفی معلم');
     const category = amount > 0 ? 'امتیاز مثبت معلم' : 'امتیاز منفی معلم';
-    addPoints(st.id, amount, category, `${reason} — ${ctx.user.full_name}`, null);
+    addPoints(st.id, amount * 2, category, `${reason} — ${ctx.user.full_name} (ضریب ۲)`, null);
     return { ok: true, student: st.full_name, amount, total: totalPoints(st.id) };
   });
 
@@ -447,7 +465,36 @@ export default function register(r) {
   });
 
   // ---------- اطلاعیه: ارسال کلاس‌به‌کلاس (یا پایه/همه) ----------
-  r.get('/api/teacher/announcements', T, (ctx) => all('SELECT * FROM announcements WHERE center_id=? AND author_id=? ORDER BY id DESC LIMIT 100', ctx.user.center_id, ctx.user.id));
+  r.get('/api/teacher/announcements', T, (ctx) => all('SELECT * FROM announcements WHERE center_id=? AND author_id=? ORDER BY id DESC LIMIT 100', ctx.user.center_id, ctx.user.id).map((a) => {
+    const aud = announcementAudience(a);
+    return { ...a, audience: aud.length, seen: aud.filter((x) => x.seen_at).length };
+  }));
+  r.get('/api/teacher/announcements/:id', T, (ctx) => {
+    const a = get('SELECT * FROM announcements WHERE id=? AND center_id=? AND author_id=?', Number(ctx.params.id), ctx.user.center_id, ctx.user.id);
+    if (!a) fail(404, 'اطلاعیه یافت نشد');
+    return { ...a, people: announcementAudience(a) };
+  });
+  r.post('/api/teacher/announcements/:id/sms', T, async (ctx) => {
+    const a = get('SELECT * FROM announcements WHERE id=? AND center_id=? AND author_id=?', Number(ctx.params.id), ctx.user.center_id, ctx.user.id);
+    if (!a) fail(404, 'اطلاعیه یافت نشد');
+    const audience = announcementAudience(a).filter((x) => x.role === 'student').map((x) => x.id);
+    if (!audience.length) fail(400, 'این اطلاعیه مخاطب دانش‌آموزی ندارد');
+    const phones = all(`SELECT u.mobile, s.parent_phone FROM students s JOIN users u ON u.id=s.user_id WHERE u.id IN (${audience.map(() => '?').join(',')})`, ...audience)
+      .map((r) => String(r.mobile || r.parent_phone || '').trim()).filter(Boolean);
+    const list = [...new Set(phones)];
+    const provider = smsProvider();
+    if (ctx.body?.confirm_send !== true) return { needs_confirm: true, audience: list.length, skipped: audience.length - list.length, simulated: provider === 'simulated', provider };
+    const center = get('SELECT name FROM centers WHERE id=?', ctx.user.center_id);
+    const text = `${center?.name || 'کانون'}: ${a.title}\n${String(a.body || '').slice(0, 220)}`;
+    const result = { ok: true, sent: 0, failed: 0, total: list.length, simulated: provider === 'simulated', errors: [] };
+    for (let i = 0; i < list.length; i += 5) {
+      await Promise.all(list.slice(i, i + 5).map(async (phone) => {
+        const r = await sendSms(phone, text, { center_id: ctx.user.center_id, message_type: 'announcement' });
+        if (r.ok) result.sent++; else { result.failed++; if (result.errors.length < 3) result.errors.push(r.error); }
+      }));
+    }
+    return result;
+  });
 
   r.post('/api/teacher/announcements', T, (ctx) => {
     const b = ctx.body;
@@ -1090,10 +1137,16 @@ export default function register(r) {
     }
     const school = clampStr(b.school, 100);
     const gender = b.gender === 'f' ? 'f' : 'm';
+    const customUser = toEnDigits(clampStr(b.username || '', 40)).trim().toLowerCase() || national_code;
+    const customPass = String(b.password || '');
+    if (!/^[a-zA-Z0-9_.-]{3,40}$/.test(customUser)) fail(400, 'نام کاربری باید ۳ تا ۴۰ حرف انگلیسی/عدد باشد');
+    if (customPass && customPass.length < 4) fail(400, 'رمز عبور باید حداقل ۴ کاراکتر باشد');
+    const dupUser = get("SELECT id FROM users WHERE role='student' AND (username=? OR national_code=?) AND id<>?", customUser, customUser, -1);
+    if (dupUser) fail(400, 'این نام کاربری قبلاً برای دانش‌آموز دیگری استفاده شده است');
 
     const id = tx(() => {
-      const res = run(`INSERT INTO users (center_id, role, national_code, pass_hash, full_name, gender, must_change_password) VALUES (?,?,?,?,?,?,1)`,
-        ctx.user.center_id, 'student', national_code, hashPassword(national_code), full_name, gender);
+      const res = run(`INSERT INTO users (center_id, role, national_code, username, pass_hash, full_name, gender, must_change_password) VALUES (?,?,?,?,?,?,?,?)`,
+        ctx.user.center_id, 'student', national_code, customUser, hashPassword(customPass || national_code), full_name, gender, customPass ? 0 : 1);
       const uid = Number(res.lastInsertRowid);
       run('INSERT INTO students (user_id, school, grade, class_id, birth_date, parent_phone, address, avatar, profile_done) VALUES (?,?,?,?,?,?,?,?,?)',
         uid, school, cls.grade, cls.id, birth_date, parent_phone, '', 'sprout', 0);
@@ -1101,7 +1154,7 @@ export default function register(r) {
     });
 
     syncStudentsLater([id]);
-    return { ok: true, id, credentials: { student: `نام کاربری و رمز اولیه: کد ملی (${national_code})` } };
+    return { ok: true, id, credentials: { student: `نام کاربری: ${customUser} — رمز عبور: ${customPass || national_code}` } };
   });
 
   r.post('/api/teacher/students/:id/move', T, (ctx) => {
@@ -1151,33 +1204,39 @@ export default function register(r) {
     const s = ownStudent(ctx.user.id, ctx.params.id);
     const amount = Math.round(Number(ctx.body.amount));
     if (!amount || Math.abs(amount) > 20) fail(400, 'امتیاز باید بین ۲۰- و ۲۰ باشد');
-    addPoints(s.id, amount, 'فعالیت', clampStr(ctx.body.reason, 200) || (amount > 0 ? 'فعالیت کلاسی' : 'تذکر کلاسی'));
+    addPoints(s.id, amount * 2, 'فعالیت', clampStr(ctx.body.reason, 200) || (amount > 0 ? 'فعالیت کلاسی' : 'تذکر کلاسی'));
     return { ok: true };
   });
 
-  // ---------- برنامه پومودوروی هفتگی ----------
+  // ---------- برنامه پومودوروی هفتگی/ماهانه ----------
+  const planMonthEnd = (key) => { const [y, m] = key.split('-').map(Number); return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`; };
   r.get('/api/teacher/study-plans', T, (ctx) => {
     const c = ownClass(ctx.user.id, ctx.query.class_id);
-    const ws = /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.week || '') ? ctx.query.week : weekStart();
+    const period = ctx.query.period === 'month' ? 'month' : 'week';
+    let ws = /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.week || '') ? ctx.query.week : (period === 'month' ? ymd().slice(0, 8) + '01' : weekStart());
+    if (period === 'month') ws = ws.slice(0, 8) + '01';
+    const end = period === 'month' ? planMonthEnd(ws) : addDays(ws, 7);
     const plan = all('SELECT subject, target FROM study_plans WHERE class_id=? AND week_start=? ORDER BY subject', c.id, ws);
     const students = all(`SELECT u.id, u.full_name, s.avatar FROM students s JOIN users u ON u.id=s.user_id WHERE s.class_id=? AND u.active=1 ORDER BY u.full_name`, c.id).map((s) => {
-      const done = Object.fromEntries(all('SELECT subject, COUNT(*) n FROM pomodoros WHERE student_id=? AND date>=? AND date<? GROUP BY subject', s.id, ws, addDays(ws, 7)).map((x) => [x.subject, x.n]));
+      const done = Object.fromEntries(all('SELECT subject, COUNT(*) n FROM pomodoros WHERE student_id=? AND date>=? AND date<? GROUP BY subject', s.id, ws, end).map((x) => [x.subject, x.n]));
       const target = plan.reduce((a, p) => a + p.target, 0);
       const got = plan.reduce((a, p) => a + Math.min(done[p.subject] || 0, p.target), 0);
       return { ...s, done, got, target, rate: target ? Math.round((got / target) * 100) : 0 };
     });
     const subjects = all('SELECT DISTINCT subject FROM schedule WHERE class_id=? UNION SELECT DISTINCT subject FROM teacher_classes WHERE class_id=?', c.id, c.id).map((x) => x.subject);
-    return { class: c, week_start: ws, plan, students, subjects };
+    return { class: c, period, week_start: ws, plan, students, subjects };
   });
   r.post('/api/teacher/study-plans', T, (ctx) => {
     const c = ownClass(ctx.user.id, ctx.body.class_id);
-    const ws = weekStart(/^\d{4}-\d{2}-\d{2}$/.test(ctx.body.week || '') ? ctx.body.week : ymd());
+    const period = ctx.body.period === 'month' ? 'month' : 'week';
+    let ws = /^\d{4}-\d{2}-\d{2}$/.test(ctx.body.week || '') ? ctx.body.week : (period === 'month' ? ymd().slice(0, 8) + '01' : ymd());
+    if (period === 'month') ws = ws.slice(0, 8) + '01'; else ws = weekStart(ws);
     const items = (ctx.body.items || []).filter((x) => clampStr(x.subject, 40) && Number(x.target) > 0).slice(0, 12);
     tx(() => {
       run('DELETE FROM study_plans WHERE class_id=? AND week_start=?', c.id, ws);
       for (const it of items) run('INSERT INTO study_plans (class_id, week_start, subject, target, teacher_id) VALUES (?,?,?,?,?)', c.id, ws, clampStr(it.subject, 40), Math.min(30, Number(it.target)), ctx.user.id);
     });
-    return { ok: true };
+    return { ok: true, period, week_start: ws };
   });
 
   // ---------- ویدیو و جزوه ----------

@@ -532,6 +532,9 @@ async function study(el) {
         ${d.week.plan.length ? d.week.plan.map((p) => `<div style="margin-bottom:12px"><div class="row between small"><b>${subjIcon(p.subject)} ${esc(p.subject)}</b><span>${fa(Math.min(p.done, p.target))} از ${fa(p.target)} ${p.done >= p.target ? icon('check-circle', { size: 14 }) : ''}</span></div>
           <div class="seg-bar" role="img" aria-label="${fa(Math.min(p.done, p.target))} از ${fa(p.target)}">${Array.from({ length: p.target }, (_, i) => `<i class="${i < p.done ? 'on' : ''}"></i>`).join('')}</div></div>`).join('') : empty('calendar', 'معلم هنوز برنامه هفتگی تعیین نکرده')}
         <div class="tiny muted">برنامه هر هفته توسط معلم تعیین و آخر هفته بررسی می‌شود؛ اجرا نکردن برنامه امتیاز منفی دارد.</div></div>
+      <div class="card"><div class="card-title"><span class="ib">${icon('calendar', { size: 18 })}</span>برنامه پومودوروی این ماه</div>
+        ${(d.week.month_plan || []).length ? d.week.month_plan.map((p) => `<div style="margin-bottom:12px"><div class="row between small"><b>${subjIcon(p.subject)} ${esc(p.subject)}</b><span>${fa(Math.min(p.done, p.target))} از ${fa(p.target)} ${p.done >= p.target ? icon('check-circle', { size: 14 }) : ''}</span></div>
+          <div class="seg-bar" role="img" aria-label="${fa(Math.min(p.done, p.target))} از ${fa(p.target)}">${Array.from({ length: p.target }, (_, i) => `<i class="${i < p.done ? 'on' : ''}"></i>`).join('')}</div></div>`).join('') : empty('calendar', 'معلم هنوز برنامه ماهانه تعیین نکرده')}</div>
     </div>
     <div class="card span2"><div class="card-title"><span class="ib slate">${icon('trend', { size: 18 })}</span>دقیقه‌های مطالعه ۷ روز اخیر</div>
       ${barChart(d.days.map((x) => ({ label: WEEKDAYS[faWeekday(x.date)], values: [x.minutes] })), [{ name: 'دقیقه مطالعه', color: '#0E9157' }], { height: 200, fmt: (v) => fa(Math.round(v)) })}

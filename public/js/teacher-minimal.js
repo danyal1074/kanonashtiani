@@ -4,7 +4,7 @@ import { lookToggleHtml } from './look.js';
 
 const GROUPS = [
   { paths: ['/home', '/classes', '/students', '/databank', '/insights', '/archive', '/search'] },
-  { title: 'آموزش', paths: ['/attendance', '/assignments', '/exams', '/question-bank', '/materials', '/textbooks'] },
+  { title: 'آموزش', paths: ['/attendance', '/assignments', '/exams', '/barpa', '/question-bank', '/materials', '/textbooks'] },
   { title: 'برنامه‌ریزی و ارتباطات', paths: ['/timetable', '/plans', '/messages', '/announcements', '/online', '/counselor', '/more'] },
 ];
 const ICONS = { '/home': 'dashboard', '/classes': 'users', '/attendance': 'user-check', '/assignments': 'clipboard', '/exams': 'file-check', '/reports': 'chart', '/materials': 'book', '/textbooks': 'book', '/timetable': 'calendar', '/plans': 'timer', '/counselor': 'users', '/messages': 'message', '/more': 'grid', '/account': 'user', '/databank': 'users', '/insights': 'chart', '/archive': 'inbox' };
