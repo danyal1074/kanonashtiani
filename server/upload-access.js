@@ -8,9 +8,9 @@ export function canReadUpload(user, name) {
   const url = `/uploads/${name}`;
   const payment = get('SELECT p.student_id,u.center_id FROM payments p JOIN users u ON u.id=p.student_id WHERE p.receipt_path=? OR p.receipt_path=?',name,url);
   if (payment) return user.role === 'admin' || (user.center_id === payment.center_id && (user.role === 'manager' || (user.role === 'student' && user.id === payment.student_id)));
-  // پیوست تکالیف برای دانش‌آموزان همان کلاس (و معلم/مدیر مربوطه) قابل مشاهده است
-  const assignment = get('SELECT center_id, class_id, teacher_id, target_students FROM assignments WHERE attachment_path=? OR attachment_path=?', name, url);
-  if (assignment) {
+  // پیوست تکالیف: ممکن است یک فایل برای چند کلاس/تکلیف استفاده شود، پس همهٔ رکوردها بررسی می‌شوند
+  const assignmentRows = all('SELECT center_id, class_id, teacher_id, target_students FROM assignments WHERE attachment_path=? OR attachment_path=?', name, url);
+  if (assignmentRows.length) return assignmentRows.some((assignment) => {
     if (user.role === 'admin') return true;
     if (user.center_id !== assignment.center_id) return false;
     if (user.role === 'manager') return true;
@@ -22,7 +22,7 @@ export function canReadUpload(user, name) {
       return true;
     }
     return false;
-  }
+  });
   const submissions = all('SELECT s.student_id,a.center_id,a.class_id,a.teacher_id FROM submissions s JOIN assignments a ON a.id=s.assignment_id WHERE s.file_path=? OR s.file_path=?',name,url);
   if (submissions.length) return submissions.some(s => user.role === 'admin' || (user.center_id === s.center_id && (user.role === 'manager' || user.id === s.student_id || (user.role === 'teacher' && (s.teacher_id === user.id || get('SELECT 1 FROM teacher_classes WHERE teacher_id=? AND class_id=?',user.id,s.class_id) || get('SELECT 1 FROM schedule WHERE teacher_id=? AND class_id=?',user.id,s.class_id))))));
   const hwUploads = all('SELECT student_id,teacher_id,center_id FROM homework_uploads WHERE file_path=? OR file_path=?',name,url);

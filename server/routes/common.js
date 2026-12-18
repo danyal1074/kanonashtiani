@@ -127,6 +127,10 @@ export default function register(r) {
     return out;
   });
 
+  r.post('/api/me/ping', { allowLocked: true }, (ctx) => {
+    try { run("UPDATE users SET last_seen_at=datetime('now') WHERE id=?", ctx.user.id); } catch { /* ignore */ }
+    return { ok: true };
+  });
   r.post('/api/me/password', { allowLocked: true }, async (ctx) => {
     const { current, next } = ctx.body;
     const row = get('SELECT pass_hash, national_code FROM users WHERE id=?', ctx.user.id);
