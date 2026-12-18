@@ -275,6 +275,46 @@ export default function register(r) {
     }
     return result;
   });
+  // ---------- سامانهٔ پیامک معلم (کلاس‌به‌کلاس) ----------
+  r.get('/api/teacher/sms-outbox', T, (ctx) => {
+    const ids = all(`SELECT s.user_id id FROM students s JOIN classes c ON c.id=s.class_id JOIN teacher_classes tc ON tc.class_id=c.id WHERE tc.teacher_id=?`, ctx.user.id).map((x) => x.id);
+    if (!ids.length) return [];
+    return all(`SELECT m.id, m.recipient_phone, m.student_id, m.message_type, m.content, m.status, m.error_message, m.created_at, m.sent_at, u.full_name student_name
+      FROM sms_outbox m LEFT JOIN users u ON u.id=m.student_id
+      WHERE m.center_id=? AND m.student_id IN (${ids.map(() => '?').join(',')}) ORDER BY m.id DESC LIMIT 300`, ctx.user.center_id, ...ids);
+  });
+  r.post('/api/teacher/sms/send', T, async (ctx) => {
+    const b = ctx.body || {};
+    const text = clampStr(b.text || '', 500);
+    if (!text) fail(400, 'متن پیامک را وارد کنید');
+    const recipient = ['parent', 'student', 'both'].includes(b.recipient) ? b.recipient : 'parent';
+    let students = [];
+    if (b.target_type === 'student') {
+      const st = ownStudent(ctx.user.id, Number(b.target_value));
+      students = [get('SELECT u.id, u.full_name, u.mobile, s.parent_phone FROM users u JOIN students s ON s.user_id=u.id WHERE u.id=?', st.id)];
+    } else {
+      const c = ownClass(ctx.user.id, b.target_value);
+      students = all('SELECT u.id, u.full_name, u.mobile, s.parent_phone FROM users u JOIN students s ON s.user_id=u.id WHERE s.class_id=? AND u.center_id=? AND u.role=? AND u.active=1', c.id, ctx.user.center_id, 'student');
+    }
+    if (!students.length) fail(400, 'مخاطبی برای ارسال پیامک در این کلاس یافت نشد');
+    const queue = [];
+    for (const st of students) {
+      const txt = text.replace(/\{نام\}|\{name\}/gi, st.full_name);
+      if ((recipient === 'parent' || recipient === 'both') && st.parent_phone) queue.push({ phone: st.parent_phone, student_id: st.id, text: txt });
+      if ((recipient === 'student' || recipient === 'both') && st.mobile) queue.push({ phone: st.mobile, student_id: st.id, text: txt });
+    }
+    const seen = new Set(); const q = [];
+    for (const it of queue) { const ph = String(it.phone).trim(); if (ph && !seen.has(ph)) { seen.add(ph); q.push({ ...it, phone: ph }); } }
+    if (!q.length) fail(400, 'شماره موبایلی برای مخاطبان انتخاب‌شده ثبت نشده است');
+    const result = { ok: true, total: q.length, sent: 0, failed: 0, simulated: smsProvider() === 'simulated', errors: [] };
+    for (let i = 0; i < q.length; i += 5) {
+      await Promise.all(q.slice(i, i + 5).map(async (it) => {
+        const r = await sendSms(it.phone, it.text, { center_id: ctx.user.center_id, student_id: it.student_id, message_type: 'teacher_sms' });
+        if (r.ok) result.sent++; else { result.failed++; if (result.errors.length < 3) result.errors.push(r.error); }
+      }));
+    }
+    return result;
+  });
   r.get('/api/teacher/online-classes', T, (ctx) => {
     ensureOnlineTable();
     return { classes: listTeacherOnlineClasses(ctx.user.id) };

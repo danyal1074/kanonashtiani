@@ -46,6 +46,7 @@ export const nav = (me) => [
   { path: '/archive', icon: 'inbox', label: 'بایگانی دانش‌آموزان' },
   { path: '/online', icon: 'video', label: 'کلاس آنلاین' },
   { path: '/barpa', icon: 'award', label: 'کارنامه‌های برپا' },
+  { path: '/sms', icon: 'message', label: 'سامانه پیامک' },
   { path: '/announcements', icon: 'megaphone', label: 'اطلاعیه‌ها' },
   { path: '/search', icon: 'search', label: 'جست‌وجو' },
   { path: '/assignments', icon: 'clipboard', label: 'تکالیف' },

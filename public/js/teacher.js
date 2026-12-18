@@ -1223,7 +1223,42 @@ async function materials(el) {
 async function teacherBarpaList(el) {
   const rows = await api('/api/barpa-exams/reports').catch(() => []);
   setHead('کارنامه‌های برپا', 'کارنامه‌های آزمون جامع طرح برپا برای دانش‌آموزان کلاس‌های شما');
-  el.innerHTML = rows.length ? L.barpaList(rows) : '<div class="card">' + empty('award', 'هنوز کارنامهٔ برپایی برای دانش‌آموزان شما ثبت نشده است.') + '</div>';
+  let q = '';
+  const draw = () => {
+    const list = !q.trim() ? rows : rows.filter((r) => [r.student_name, r.exam_title, r.grade, r.candidate_code, r.school_name].some((v) => String(v || '').toLowerCase().includes(q.trim().toLowerCase())));
+    $('#barpaListBox', el).innerHTML = !rows.length ? '<div class="card">' + empty('award', 'هنوز کارنامهٔ برپایی برای دانش‌آموزان شما ثبت نشده است.') + '</div>'
+      : (list.length ? L.barpaList(list) : '<div class="card">' + empty('search', 'کارنامه‌ای با این جستجو پیدا نشد.') + '</div>');
+  };
+  el.innerHTML = '<div class="card" style="margin-bottom:12px"><div class="row wrap" style="gap:8px"><input class="input grow" id="barpaSearch" placeholder="جستجوی نام دانش‌آموز، عنوان آزمون، پایه یا کد داوطلبی…" aria-label="جستجوی کارنامه‌های برپا"></div></div><div id="barpaListBox"></div>';
+  $('#barpaSearch', el).oninput = (e) => { q = e.target.value; draw(); };
+  draw();
+}
+
+async function teacherSms(el) {
+  const classes = await myClasses();
+  setHead('سامانه پیامک', 'ارسال پیامک به والدین یا دانش‌آموزان هر کلاس و مشاهدهٔ تاریخچه');
+  if (!classes.length) { el.innerHTML = '<div class="card">' + empty('users', 'کلاسی به شما اختصاص داده نشده') + '</div>'; return; }
+  const outbox = await api('/api/teacher/sms-outbox').catch(() => []);
+  let classId = classes[0].id;
+  const statusBadge = { sent: '<span class="badge green">ارسال شد</span>', failed: '<span class="badge red">ناموفق</span>', pending: '<span class="badge orange">در صف</span>' };
+  el.innerHTML = '<div class="grid c2"><div class="card"><div class="card-title">' + icon('message', { size: 18 }) + ' ارسال پیامک جدید</div>' +
+    '<div class="stack" style="gap:10px"><div class="field"><label for="tSmsClass">کلاس</label><select class="input" id="tSmsClass">' + classes.map((c) => '<option value="' + c.id + '">' + esc(clsLabel(c)) + '</option>').join('') + '</select></div>' +
+    '<div class="field"><label for="tSmsRecipient">گیرنده</label><select class="input" id="tSmsRecipient"><option value="parent">والدین</option><option value="student">خود دانش‌آموز</option><option value="both">والدین و دانش‌آموز</option></select></div>' +
+    '<div class="field"><label for="tSmsText">متن پیامک</label><textarea class="input" id="tSmsText" rows="5" maxlength="500" placeholder="متن پیامک را بنویسید؛ می‌توانید از {نام} برای درج نام دانش‌آموز استفاده کنید."></textarea><div class="tiny muted" id="tSmsCount">۰ کاراکتر</div></div>' +
+    '<button class="btn" id="tSmsSend" type="button">' + icon('send', { size: 16 }) + ' ارسال پیامک</button></div></div>' +
+    '<div class="card"><div class="card-title">' + icon('inbox', { size: 18 }) + ' تاریخچه پیامک‌ها</div><div class="table-wrap" style="max-height:420px"><table class="table"><thead><tr><th>دانش‌آموز</th><th>شماره</th><th>متن</th><th>وضعیت</th></tr></thead><tbody>' +
+    (outbox.length ? outbox.map((m) => '<tr><td class="small">' + esc(m.student_name || '—') + '</td><td class="ltr small">' + esc(m.recipient_phone) + '</td><td class="small">' + esc(m.content) + '</td><td>' + (statusBadge[m.status] || esc(m.status)) + '</td></tr>').join('') : '<tr><td colspan="4">' + empty('inbox', 'هنوز پیامکی از پنل شما ارسال نشده') + '</td></tr>') +
+    '</tbody></table></div></div></div>';
+  $('#tSmsText', el).oninput = (e) => { const len = e.target.value.length; $('#tSmsCount', el).textContent = fa(len) + ' کاراکتر'; };
+  $('#tSmsSend', el).onclick = (e) => busy(e.currentTarget, async () => {
+    const text = $('#tSmsText', el).value.trim();
+    if (!text) return toast('متن پیامک را وارد کنید', 'err');
+    const cls = classes.find((c) => c.id === Number($('#tSmsClass', el).value));
+    if (!(await confirmBox('پیامک برای کلاس «' + (cls ? clsLabel(cls) : '') + '» به گیرندگان انتخاب‌شده ارسال شود؟', 'ارسال پیامک'))) return;
+    const r = await post('/api/teacher/sms/send', { target_type: 'class', target_value: Number($('#tSmsClass', el).value), recipient: $('#tSmsRecipient', el).value, text });
+    toast(r.simulated ? 'ارسال شبیه‌سازی شد: ' + fa(r.sent) + ' پیامک' : fa(r.sent) + ' پیامک ارسال شد' + (r.failed ? '، ' + fa(r.failed) + ' ناموفق' : ''), r.failed ? 'error' : 'ok');
+    await teacherSms(el);
+  });
 }
 
 async function teacherCounselorHub(el, _p, me) {
@@ -1280,6 +1315,7 @@ export const routes = [
   { path: '/textbook-papers/:id', view: paperView },
   { path: '/announcements', view: teacherAnnouncements },
   { path: '/online', view: teacherOnlineAll },
+  { path: '/sms', view: teacherSms },
   { path: '/barpa', view: teacherBarpaList },
   { path: '/barpa/:id', view: L.barpaView },
   { path: '/search', view: teacherSearch },
