@@ -1281,6 +1281,14 @@ async function teacherSms(el) {
   });
 }
 
+async function teacherLastSeen(el) {
+  const rows = await api('/api/teacher/last-seen').catch(() => []);
+  setHead('آخرین بازدیدها', 'آخرین زمان ورود دانش‌آموزان به سامانه');
+  el.innerHTML = rows.length ? '<div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>دانش‌آموز</th><th>پایه و کلاس</th><th>آخرین بازدید</th></tr></thead><tbody>' +
+    rows.map((s) => '<tr><td><b>' + esc(s.full_name) + '</b>' + (s.username ? '<div class="tiny muted ltr">' + esc(s.username) + '</div>' : '') + '</td><td>' + gradeName(s.grade) + (s.class_name ? ' · ' + esc(s.class_name) : '') + '</td><td>' + (s.last_seen_at ? '<span class="badge green">' + esc(timeAgo(s.last_seen_at)) + '</span><div class="tiny muted">' + jdate(s.last_seen_at) + '</div>' : '<span class="badge gray">هنوز وارد نشده</span>') + '</td></tr>').join('') +
+    '</tbody></table></div></div>' : '<div class="card">' + empty('users', 'دانش‌آموزی در کلاس‌های شما نیست') + '</div>';
+}
+
 async function teacherCounselorHub(el, _p, me) {
   if (!me.is_counselor) { el.innerHTML = empty('lock', 'دسترسی مشاور برای حساب شما فعال نشده است'); return; }
   const TABS = [
@@ -1336,6 +1344,7 @@ export const routes = [
   { path: '/announcements', view: teacherAnnouncements },
   { path: '/online', view: teacherOnlineAll },
   { path: '/sms', view: teacherSms },
+  { path: '/last-seen', view: teacherLastSeen },
   { path: '/barpa', view: teacherBarpaList },
   { path: '/barpa/:id', view: L.barpaView },
   { path: '/search', view: teacherSearch },

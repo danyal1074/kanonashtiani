@@ -2,7 +2,7 @@
 import './env.js'; // باید اول باشد (اندازه استخر نخ‌ها)
 import http from 'node:http';
 import path from 'node:path';
-import { ROOT, UPLOAD_DIR, get, db, closeDb } from './db.js';
+import { ROOT, UPLOAD_DIR, get, run, db, closeDb } from './db.js';
 import { Router, parseCookies, readBody, sendJson, serveFile, safeJoin, clientIp, isHttps, COOKIE } from './http.js';
 import { canReadUpload } from './upload-access.js';
 import { HttpError, readToken } from './util.js';
@@ -45,6 +45,7 @@ router.get('/api/health', { auth: false }, () => {
   return { ok: true, uptime_s: Math.round((Date.now() - metrics.started) / 1000) };
 });
 
+const lastSeenTouch = new Map();
 function loadUser(req) {
   const tok = parseCookies(req.headers.cookie)[COOKIE];
   const p = readToken(tok);
@@ -55,6 +56,11 @@ function loadUser(req) {
   // اعتبار توکن پس از تغییر رمز از بین می‌رود
   if (p.pv && p.pv !== user.pass_hash.slice(-8)) return {};
   delete user.pass_hash;
+  // ثبت آخرین بازدید (حداکثر هر ۶۰ ثانیه یک‌بار برای هر کاربر)
+  try {
+    const now = Date.now(), last = lastSeenTouch.get(user.id) || 0;
+    if (now - last > 60000) { lastSeenTouch.set(user.id, now); run("UPDATE users SET last_seen_at=datetime('now') WHERE id=?", user.id); }
+  } catch { /* ignore */ }
   // مشاهده‌به‌جای کاربر: مدیر سامانه (هر کاربر) یا مدیر کانون (فقط دانش‌آموزان کانون خودش)
   const impersonator = p.imp ? get(`SELECT id, full_name, role FROM users WHERE id=? AND active=1 AND (role='admin' OR (role='manager' AND center_id=? AND ?='student'))`, p.imp, user.center_id, user.role) : null;
   return { user, impersonator };

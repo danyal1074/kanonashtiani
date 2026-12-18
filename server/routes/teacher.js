@@ -1149,6 +1149,14 @@ export default function register(r) {
       ORDER BY u.archived_at DESC`, ctx.user.center_id, ...ids);
   });
 
+  r.get('/api/teacher/last-seen', T, (ctx) => {
+    const ids = teacherClassIds(ctx.user.id);
+    if (!ids.length) return [];
+    return all(`SELECT u.id, u.full_name, u.username, s.grade, s.class_id, c.name class_name, s.avatar, u.last_seen_at
+      FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id
+      WHERE u.center_id=? AND u.role='student' AND u.active=1 AND s.class_id IN (${ids.map(() => '?').join(',')})
+      ORDER BY (u.last_seen_at IS NULL), u.last_seen_at DESC, u.full_name`, ctx.user.center_id, ...ids);
+  });
   r.get('/api/teacher/students', T, (ctx) => performanceList(ctx.user.center_id, classFilter(ctx.user.id, ctx.query).map((c) => c.id)));
   r.post('/api/teacher/students', T, (ctx) => {
     const b = ctx.body;

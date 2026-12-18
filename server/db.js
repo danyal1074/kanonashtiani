@@ -1413,6 +1413,12 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
     )`);
   },
 
+  // نسخه ۵۷: آخرین بازدید کاربر از سامانه
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+    if (!cols.includes('last_seen_at')) database.exec('ALTER TABLE users ADD COLUMN last_seen_at TEXT');
+  },
+
 ];
 
 export function migrate(database = db) {
