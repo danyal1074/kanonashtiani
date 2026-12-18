@@ -554,6 +554,7 @@ async function study(el) {
       <form class="card span2 stack" id="srForm" style="gap:12px">
         <div class="card-title"><span class="ib">${icon('file-text', { size: 18 })}</span>ثبت گزارش دستی مطالعه روزانه به مشاور</div>
         <p class="small muted" style="margin:0">زمان مطالعه و تعداد تست هر درس را جداگانه وارد کنید تا مشاور دقیقاً گزارش روزانه شما را ببیند.</p>
+        <div class="tiny muted">هر ۲۵ دقیقه مطالعه ۲ امتیاز دارد؛ سقف امتیاز ثبت دستی هر روز ۲۰ امتیاز است.</div>
         <div class="field" style="max-width:300px"><label>تاریخ مطالعه (شمسی)</label><div id="srDateWrap">${dateField('srDate', todayYmd, { minYear: 1403, maxYear: 1407 })}</div></div>
         <datalist id="srSubjList">${subjects.map((s) => `<option value="${esc(s)}">`).join('')}</datalist>
         <div class="stack" id="srRows" style="gap:10px"></div>
@@ -646,12 +647,13 @@ async function study(el) {
         note: $('[data-sr-note]', row).value.trim(),
       })).filter((x) => x.subject && x.minutes > 0);
       if (!items.length) throw Error('حداقل یک درس و مدت مطالعه معتبر وارد کنید');
-      await post('/api/student/study-reports', { report_date, items, note: $('#srNote', el).value.trim() });
+      const sr = await post('/api/student/study-reports', { report_date, items, note: $('#srNote', el).value.trim() });
       reportsCache = await api('/api/student/study-reports');
       renderSrList();
       const tabBtn = $('#studyModeTabs [data-smode="manual"]', el);
       if (tabBtn) tabBtn.innerHTML = `${icon('file-text', { size: 16 })} مدل ۲: گزارش دستی به مشاور (${fa(reportsCache.length)})`;
-      toast('گزارش مطالعه روزانه برای مشاور ثبت و ارسال شد', 'ok');
+      if (sr.points_total != null) { try { if (state.me?.student) state.me.student.points = sr.points_total; } catch { /* */ } const pt = document.querySelector('[data-student-points]'); if (pt) pt.textContent = num(sr.points_total); }
+      toast(`گزارش ثبت شد${sr.points_awarded ? ` — ${fa(sr.points_awarded)} امتیاز` : ''}${sr.points_total != null ? ` (امتیاز کل: ${fa(sr.points_total)})` : ''}`, 'ok');
     });
   };
   on(el, 'change', '[data-counselor-plan]', async (_e, checkbox) => {

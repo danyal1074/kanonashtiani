@@ -575,6 +575,7 @@ export default function register(r) {
 
   r.post('/api/student/study-reports', S, (ctx) => {
     const reportDate = /^\d{4}-\d{2}-\d{2}$/.test(String(ctx.body.report_date || '')) ? String(ctx.body.report_date) : ymd();
+    if (reportDate > ymd()) fail(400, 'تاریخ گزارش نمی‌تواند در آینده باشد');
     const rawItems = Array.isArray(ctx.body.items) ? ctx.body.items : [];
     const items = [];
     let totalMinutes = 0;
@@ -591,24 +592,31 @@ export default function register(r) {
     if (!items.length) fail(400, 'حداقل یک درس با مدت مطالعه وارد کنید');
     if (totalMinutes > 1440) fail(400, 'مجموع مطالعه یک روز نمی‌تواند بیشتر از ۱۴۴۰ دقیقه باشد');
     const note = clampStr(ctx.body.note || '', 1000);
-    run(
-      `INSERT INTO study_reports (center_id, student_id, report_date, items_json, total_minutes, note, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
-       ON CONFLICT(student_id, report_date) DO UPDATE SET
-         items_json = excluded.items_json,
-         total_minutes = excluded.total_minutes,
-         note = excluded.note,
-         updated_at = datetime('now')`,
-      ctx.user.center_id, ctx.user.id, reportDate, JSON.stringify(items), totalMinutes, note
-    );
+    const awardRef = `manual_study:${reportDate}`;
+    const pointsAwarded = Math.min(20, Math.floor(totalMinutes / 25) * 2);
+    tx(() => {
+      run(
+        `INSERT INTO study_reports (center_id, student_id, report_date, items_json, total_minutes, note, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+         ON CONFLICT(student_id, report_date) DO UPDATE SET
+           items_json = excluded.items_json,
+           total_minutes = excluded.total_minutes,
+           note = excluded.note,
+           updated_at = datetime('now')`,
+        ctx.user.center_id, ctx.user.id, reportDate, JSON.stringify(items), totalMinutes, note
+      );
+      run('DELETE FROM points WHERE student_id=? AND ref=?', ctx.user.id, awardRef);
+      if (pointsAwarded > 0) addPoints(ctx.user.id, pointsAwarded, 'ساعت مطالعه', `گزارش دستی مطالعه ${reportDate} (${totalMinutes} دقیقه)`, awardRef);
+    });
     const saved = get('SELECT id, report_date, items_json, total_minutes, note, updated_at FROM study_reports WHERE student_id=? AND report_date=?', ctx.user.id, reportDate);
-    return { ok: true, report: { ...saved, items } };
+    return { ok: true, report: { ...saved, items }, points_awarded: pointsAwarded, points_total: totalPoints(ctx.user.id) };
   });
 
   r.del('/api/student/study-reports/:id', S, (ctx) => {
-    const row = get('SELECT id FROM study_reports WHERE id=? AND student_id=?', Number(ctx.params.id), ctx.user.id);
+    const row = get('SELECT id, report_date FROM study_reports WHERE id=? AND student_id=?', Number(ctx.params.id), ctx.user.id);
     if (!row) fail(404, 'گزارش یافت نشد');
     run('DELETE FROM study_reports WHERE id=?', row.id);
+    run('DELETE FROM points WHERE student_id=? AND ref=?', ctx.user.id, `manual_study:${row.report_date}`);
     return { ok: true };
   });
 
