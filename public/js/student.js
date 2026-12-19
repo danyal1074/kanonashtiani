@@ -126,11 +126,13 @@ async function assignments(el) {
       title: `${icon('upload', { size: 16 })} ارسال «${esc(a.title)}»`,
       body: `${late ? '<div class="badge red" style="margin-bottom:10px">مهلت تمام شده؛ ارسال با برچسب دیرکرد ثبت می‌شود</div>' : `<div style="margin-bottom:10px">${cdHtml(a.deadline)}</div>`}
         <div class="stack"><div class="field"><label>یادداشت برای معلم</label><textarea class="input" name="note" placeholder="مثلاً: پاسخ تمرین ۳ را با دو روش نوشتم">${esc(a.note || '')}</textarea></div>
-        <div class="field"><label>فایل تکلیف (تصویر، PDF، Word یا ZIP — حداکثر ۸ مگابایت)</label><input class="input" type="file" name="file" accept="image/*,.pdf,.doc,.docx,.zip,.txt"></div></div>`,
+        <div class="field"><label>فایل یا عکس‌های تکلیف (امکان انتخاب چند عکس — حداکثر ۸ مگابایت برای هر فایل)</label><input class="input" type="file" name="file" accept="image/*,.pdf,.doc,.docx,.zip,.txt" multiple></div></div>`,
       actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
         label: 'ارسال تکلیف ', onClick: async (m) => {
-          const file = await fileToData(m.querySelector('[name=file]').files[0]);
-          const r = await post(`/api/student/assignments/${a.id}/submit`, { note: m.querySelector('[name=note]').value, file });
+          const fl = [...(m.querySelector('[name=file]').files || [])].slice(0, 10);
+          const files = [];
+          for (const f of fl) files.push(await fileToData(f));
+          const r = await post(`/api/student/assignments/${a.id}/submit`, { note: m.querySelector('[name=note]').value, file: files[0] || null, files });
           if (r.reward) { confetti(60); toast(`آفرین! ${fa(r.reward)} امتیاز تشویقی گرفتی`, 'ok'); } else toast(r.late ? 'تکلیف با برچسب دیرکرد ثبت شد' : 'تکلیف ثبت شد', r.late ? '' : 'ok');
           assignments(el);
         },

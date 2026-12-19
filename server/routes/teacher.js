@@ -264,14 +264,33 @@ export default function register(r) {
     });
     return { ok: true };
   });
+  let subFilesColReady = false;
+  const ensureSubFilesCol = () => {
+    if (subFilesColReady) return;
+    try {
+      const cols = all('PRAGMA table_info(submissions)').map((c) => c.name);
+      if (!cols.includes('files_json')) run('ALTER TABLE submissions ADD COLUMN files_json TEXT');
+    } catch {}
+    subFilesColReady = true;
+  };
   r.get('/api/teacher/assignments/:id', T, (ctx) => {
+    ensureSubFilesCol();
     const a = get('SELECT a.*, c.name class_name, c.grade FROM assignments a JOIN classes c ON c.id=a.class_id WHERE a.id=?', Number(ctx.params.id));
     if (!a) fail(404, 'تکلیف یافت نشد');
     ownClass(ctx.user.id, a.class_id);
-    a.students = all(`SELECT u.id, u.full_name, s.avatar, sb.id sub_id, sb.note, sb.file_path, sb.file_name, sb.submitted_at, sb.late,
+    a.students = all(`SELECT u.id, u.full_name, s.avatar, sb.id sub_id, sb.note, sb.file_path, sb.file_name, sb.files_json, sb.submitted_at, sb.late,
       sb.review_status, sb.teacher_comment, sb.reviewed_at
       FROM students s JOIN users u ON u.id=s.user_id
-      LEFT JOIN submissions sb ON sb.assignment_id=? AND sb.student_id=u.id WHERE s.class_id=? AND u.active=1 ORDER BY sb.submitted_at IS NULL, u.full_name`, a.id, a.class_id);
+      LEFT JOIN submissions sb ON sb.assignment_id=? AND sb.student_id=u.id WHERE s.class_id=? AND u.active=1 ORDER BY sb.submitted_at IS NULL, u.full_name`, a.id, a.class_id)
+      .map((st) => {
+        let files = [];
+        try { if (st.files_json) files = JSON.parse(st.files_json); } catch {}
+        if (!Array.isArray(files) || !files.length) {
+          files = st.file_path ? [{ file_path: st.file_path, file_name: st.file_name || 'فایل', note: '' }] : [];
+        }
+        delete st.files_json;
+        return { ...st, files };
+      });
     return a;
   });
   r.post('/api/teacher/submissions/:id/review', T, (ctx) => {

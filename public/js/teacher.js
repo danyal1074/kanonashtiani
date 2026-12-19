@@ -87,7 +87,19 @@ async function assignments(el) {
       title: `${icon('inbox', { size: 16 })} ${esc(a.title)}`, wide: true,
       body: `<div class="small muted" style="margin-bottom:10px">کلاس ${gradeName(a.grade)} ${esc(a.class_name)} • مهلت ${jdate(a.deadline)} ${jtime(a.deadline)}</div><div class="table-wrap"><table class="table"><thead><tr><th>دانش‌آموز</th><th>وضعیت ارسال</th><th>فایل و یادداشت</th><th>بررسی و تأیید معلم</th></tr></thead><tbody>
       ${a.students.map((s) => `<tr data-sub-row="${s.sub_id || ''}"><td><b>${esc(s.full_name)}</b><div class="tiny muted">${s.submitted_at ? `${jshort(s.submitted_at)} ${jtime(s.submitted_at)}` : '—'}</div></td><td>${s.submitted_at ? (s.late ? '<span class="badge orange">با تأخیر</span>' : '<span class="badge green">به‌موقع</span>') : '<span class="badge red">ارسال نشده</span>'}<div style="margin-top:4px" data-sub-badge>${s.sub_id ? tReviewBadge(s.review_status) : ''}</div></td>
-      <td class="small">${s.note ? `<div>«${esc(s.note)}»</div>` : ''}${s.file_path ? `<div style="margin-top:4px"><a href="/uploads/${esc(s.file_path)}" target="_blank">${icon('file-text', { size: 15 })} ${esc(s.file_name || 'فایل')}</a></div>${isImgFile(s.file_path) ? `<a href="/uploads/${esc(s.file_path)}" target="_blank"><img src="/uploads/${esc(s.file_path)}" alt="${esc(s.file_name || 'تکلیف')}" style="max-height:80px;border-radius:8px;margin-top:4px;border:1px solid var(--line)"></a>` : ''}` : (!s.note ? '—' : '')}</td>
+      <td class="small">${(() => {
+        const files = Array.isArray(s.files) && s.files.length ? s.files : (s.file_path ? [{ file_path: s.file_path, file_name: s.file_name || 'فایل', note: '' }] : []);
+        const noteHtml = s.note ? `<div style="margin-bottom:6px">«${esc(s.note)}»</div>` : '';
+        if (!files.length) return noteHtml || '—';
+        const gallery = `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px">${files.map((f, idx) => `
+          <div style="background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:6px;max-width:165px;display:flex;flex-direction:column;gap:4px">
+            ${isImgFile(f.file_path) ? `<a href="/uploads/${esc(f.file_path)}" target="_blank" title="مشاهده تصویر کامل"><img src="/uploads/${esc(f.file_path)}" alt="${esc(f.file_name || 'تکلیف')}" style="width:148px;height:94px;object-fit:cover;border-radius:7px;border:1px solid var(--line);display:block"></a>` : ''}
+            <a href="/uploads/${esc(f.file_path)}" target="_blank" class="tiny" style="word-break:break-all;display:flex;align-items:center;gap:4px">${icon('file-text', { size: 13 })}<span>${files.length > 1 ? `<b>فایل ${fa(idx + 1)}:</b> ` : ''}${esc(f.file_name || 'مشاهده فایل')}</span></a>
+            ${f.note ? `<div class="tiny" style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:4px 6px;color:#334155;line-height:1.5">«${esc(f.note)}»</div>` : ''}
+          </div>
+        `).join('')}</div>`;
+        return noteHtml + gallery;
+      })()}</td>
       <td>${s.sub_id ? `<div class="stack" style="gap:6px;min-width:190px"><input class="input" style="padding:6px 8px;font-size:12px" data-sub-comment="${s.sub_id}" placeholder="نظر معلم..." value="${esc(s.teacher_comment || '')}"><div class="row" style="gap:6px"><button class="btn sm" data-sub-review="${s.sub_id}" data-st="approved">تأیید</button><button class="btn soft sm" data-sub-review="${s.sub_id}" data-st="needs_revision">اصلاح</button></div></div>` : '—'}</td></tr>`).join('')}</tbody></table></div>`,
       onOpen: (m) => {
         on(m, 'click', '[data-sub-review]', async (_ev, btn) => {
