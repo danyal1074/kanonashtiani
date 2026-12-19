@@ -9,6 +9,7 @@ import { accountView } from './common.js';
 export const nav = () => [
   { path: '/home', icon: 'dashboard', label: 'نمای کلی سامانه' },
   { path: '/users', icon: 'users', label: 'کاربران و ورود به پنل' },
+  { path: '/online', icon: 'video', label: 'کلاس‌های آنلاین' },
   { path: '/monitor', icon: 'chart', label: 'مانیتورینگ و لاگ' },
   { path: '/comms', icon: 'megaphone', label: 'اعلان و پیامک' },
   { path: '/settings', icon: 'settings', label: 'تنظیمات و فایل‌ها' },
@@ -51,6 +52,8 @@ const AUDIT_LABELS = {
   'backup.restore': ['بازیابی دیتابیس', 'del'],
   'uploads.cleanup': ['پاک‌سازی فایل‌ها', 'sec'],
   'center.update': ['ویرایش کانون', ''],
+  'online.join': ['ورود به کلاس آنلاین', 'imp'],
+  'online.end': ['پایان کلاس آنلاین', 'del'],
 };
 
 async function impersonateUser(uid, btn) {
@@ -82,6 +85,7 @@ async function home(el) {
       </div>
       <div class="adm-hero-actions">
         <a class="adm-hero-btn primary" href="#/users">${icon('users', { size: 16 })} ورود به پنل کاربران</a>
+        <a class="adm-hero-btn" href="#/online">${icon('video', { size: 16 })} کلاس‌های آنلاین</a>
         <a class="adm-hero-btn" href="#/comms">${icon('megaphone', { size: 16 })} اعلان سراسری</a>
         <a class="adm-hero-btn" href="#/monitor">${icon('chart', { size: 16 })} مانیتورینگ زنده</a>
         <button class="adm-hero-btn" id="admQuickBk">${icon('database', { size: 16 })} بکاپ فوری</button>
@@ -845,10 +849,145 @@ async function backup(el) {
   };
 }
 
+// ================= کلاس‌های آنلاین (نظارت و ورود مدیر سامانه) =================
+const VIRTUAL_SUBJECTS = { MATH: 'ریاضی', SCIENCE: 'علوم', IQ: 'هوش و استعداد', ENGLISH: 'زبان انگلیسی', PERSIAN: 'فارسی و نگارش' };
+
+async function onlineClasses(el) {
+  const d = await api('/api/admin/online-classes');
+  const sessions = d.sessions || [];
+  const vClasses = (d.virtual_classes || []).filter((c) => !c.archived);
+  const liveCount = sessions.filter((s) => !s.ended_at).length;
+
+  setHead('کلاس‌های آنلاین سامانه', 'مشاهده همه کلاس‌های آنلاین زنده و ورود مستقیم به عنوان مدیر سامانه', '<button class="btn sm soft" id="admOnlRef">' + icon('refresh', { size: 15 }) + ' بروزرسانی</button>');
+
+  el.innerHTML = `
+    <div class="adm-kpi-grid" style="margin-top:0;grid-template-columns:repeat(3,minmax(0,1fr))">
+      <div class="adm-kpi">
+        <div>
+          <div class="adm-kpi-label">جلسات در حال برگزاری</div>
+          <div class="adm-kpi-val">${fa(liveCount)}</div>
+          <div class="adm-kpi-sub">آماده ورود فوری مدیر سامانه</div>
+        </div>
+        <span class="adm-kpi-ic emerald">${icon('video', { size: 22 })}</span>
+      </div>
+      <div class="adm-kpi">
+        <div>
+          <div class="adm-kpi-label">کل جلسات آنلاین ثبت‌شده</div>
+          <div class="adm-kpi-val">${fa(sessions.length)}</div>
+          <div class="adm-kpi-sub">همه کلاس‌ها و معلمان</div>
+        </div>
+        <span class="adm-kpi-ic blue">${icon('calendar', { size: 22 })}</span>
+      </div>
+      <div class="adm-kpi">
+        <div>
+          <div class="adm-kpi-label">کلاس‌های سامانه کلاس مجازی</div>
+          <div class="adm-kpi-val">${fa(vClasses.length)}</div>
+          <div class="adm-kpi-sub">${d.enabled ? 'متصل به کلاس مجازی کانون' : 'غیرفعال'}</div>
+        </div>
+        <span class="adm-kpi-ic violet">${icon('building', { size: 22 })}</span>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <div class="card-title"><span class="ib green">${icon('video', { size: 18 })}</span>جلسات آنلاین زنده و اخیر</div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>عنوان جلسه</th>
+              <th>کلاس و معلم</th>
+              <th>زمان و مدت</th>
+              <th>وضعیت و حضور</th>
+              <th style="text-align:left">ورود مدیر سامانه</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${sessions.map((s) => {
+              const isLive = !s.ended_at;
+              return `<tr>
+                <td>
+                  <div class="bold small">${esc(s.title || 'جلسه آنلاین')}</div>
+                  ${s.passcode ? `<div class="tiny muted">رمز اتاق: <code class="ltr">${esc(s.passcode)}</code></div>` : ''}
+                </td>
+                <td class="small">
+                  ${s.grade ? `پایه ${gradeName(s.grade)}` : ''} ${esc(s.class_name || '—')}
+                  <div class="tiny muted">معلم: ${esc(s.teacher_name || '—')}</div>
+                </td>
+                <td class="tiny">
+                  ${jdatetime(s.starts_at || s.created_at)}
+                  <div class="muted">${fa(s.duration_min || 45)} دقیقه</div>
+                </td>
+                <td>
+                  ${isLive ? '<span class="badge green"><span class="adm-live-dot" style="margin-left:5px"></span>در حال برگزاری</span>' : '<span class="badge">پایان‌یافته</span>'}
+                  <div class="tiny muted" style="margin-top:3px">${fa(s.attendees || 0)} شرکت‌کننده</div>
+                </td>
+                <td>
+                  <div class="adm-actions">
+                    <button class="adm-imp-btn" data-join-sess="${s.id}">${icon('video', { size: 14 })} ورود به کلاس</button>
+                    ${isLive ? `<button class="adm-ic-btn danger" data-end-sess="${s.id}" title="پایان دادن به جلسه">${icon('lock', { size: 14 })}</button>` : ''}
+                  </div>
+                </td>
+              </tr>`;
+            }).join('') || `<tr><td colspan="5">${empty('video', 'هنوز جلسه آنلاینی ثبت نشده است')}</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    ${vClasses.length ? `
+    <div class="card" style="margin-top:16px">
+      <div class="card-title"><span class="ib">${icon('building', { size: 18 })}</span>کلاس‌های سامانه کلاس مجازی کانون</div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>عنوان و درس</th><th>کلاس و معلم</th><th>دانش‌آموزان</th><th>زمان</th><th style="text-align:left">ورود</th></tr></thead>
+          <tbody>
+            ${vClasses.map((c) => `<tr>
+              <td class="small bold">${esc(c.title || VIRTUAL_SUBJECTS[c.subject] || c.subject)}<div class="tiny muted">${esc(VIRTUAL_SUBJECTS[c.subject] || c.subject)}</div></td>
+              <td class="small">پایه ${gradeName(c.grade)} ${esc(c.class_name || '')}<div class="tiny muted">معلم: ${esc(c.teacher_name || '—')}</div></td>
+              <td class="num small">${fa(c.students || 0)} نفر</td>
+              <td class="tiny">${c.starts_at ? jdatetime(c.starts_at) : '—'} (${fa(c.duration_min || 45)} دقیقه)</td>
+              <td><div class="adm-actions"><button class="adm-imp-btn" data-join-vc="${c.id}">${icon('video', { size: 14 })} ورود به کلاس مجازی</button></div></td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>` : ''}
+  `;
+
+  document.getElementById('admOnlRef').onclick = () => onlineClasses(el);
+
+  on(el, 'click', '[data-join-sess]', (e, b) => busy(b, async () => {
+    const r = await post(`/api/admin/online-sessions/${b.dataset.joinSess}/join`);
+    let targetUrl = r.room_url;
+    if (/meet\.jit\.si/i.test(targetUrl) && !targetUrl.includes('#')) {
+      targetUrl += `#userInfo.displayName=${encodeURIComponent('"مدیر سامانه"')}`;
+    }
+    if (r.passcode) toast(`رمز ورود به اتاق: ${r.passcode}`, 'ok', 7000);
+    window.open(targetUrl, '_blank', 'noopener');
+  }));
+
+  on(el, 'click', '[data-end-sess]', async (e, b) => {
+    if (await confirmBox('این جلسه آنلاین پایان داده شود؟', 'پایان جلسه')) {
+      busy(b, async () => {
+        await post(`/api/admin/online-sessions/${b.dataset.endSess}/end`);
+        toast('جلسه پایان یافت', 'ok');
+        onlineClasses(el);
+      });
+    }
+  });
+
+  on(el, 'click', '[data-join-vc]', (e, b) => busy(b, async () => {
+    const r = await post(`/api/admin/online-classes/${b.dataset.joinVc}/join`);
+    if (r?.url) window.open(r.url, '_blank', 'noopener');
+    else toast('لینک ورود دریافت نشد', 'err');
+  }));
+}
+
 export const routes = [
   { path: '/home', view: home },
   { path: '/managers', view: (el, p) => { location.hash = '#/users?role=manager'; return users(el, p); } },
   { path: '/users', view: users },
+  { path: '/online', view: onlineClasses },
   { path: '/monitor', view: monitor },
   { path: '/comms', view: comms },
   { path: '/settings', view: settings },
