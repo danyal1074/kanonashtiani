@@ -37,7 +37,7 @@ const LINE = {
 };
 export const li = (name, size = 24) => `<svg class="tp-li" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LINE[name] || ''}</svg>`;
 
-const NAV_LINE = { '/home': 'home', '/classes': 'users', '/assignments': 'clipboard', '/exams': 'exam', '/attendance': 'check', '/reports': 'chart', '/messages': 'message', '/materials': 'play', '/timetable': 'calendar', '/plans': 'calendar', '/more': 'grid', '/account': 'user' };
+const NAV_LINE = { '/home': 'home', '/classes': 'users', '/assignments': 'clipboard', '/exams': 'exam', '/attendance': 'check', '/reports': 'chart', '/messages': 'message', '/materials': 'play', '/online': 'play', '/timetable': 'calendar', '/plans': 'calendar', '/more': 'grid', '/account': 'user' };
 export const nav = (me) => [
   { path: '/home', icon: 'home', label: 'خانه' },
   { path: '/classes', icon: 'users', label: 'کلاس‌های من' },
@@ -155,7 +155,7 @@ export async function home(el, _p, me) {
   const tiles = [
     ['#/attendance', 'check-circle', 'حضور و غیاب', 'mint', 3, ''], ['#/assignments?new=1', 'clipboard', 'ثبت تکلیف', 'mint2', 1, ''],
     ['#/hoosh-studio', 'sparkles', 'استودیوی هوش', 'lilac', 2, ''], ['#/materials', 'video', 'محتوای آموزشی', 'rose', 6, ''],
-    ['#/exams', 'file-check', 'آزمون جدید', 'sand', 5, ''], ['#/messages', 'users', 'پیام به دانش‌آموزان', 'sky', 4, ''],
+    ['#/exams', 'file-check', 'آزمون جدید', 'sand', 5, ''], ['#/messages', 'users', 'پیام به دانش‌آموزان', 'sky', 4, ''], ['#/online', 'video', 'کلاس آنلاین', 'lilac', 7, ''],
   ];
   const perf = classPerformance(d.classes, students).slice(0, 3);
   const t = report.classes.reduce((a, c) => ({ o: a.o + (c.onTime || 0), l: a.l + (c.late || 0), m: a.m + (c.missing || 0) }), { o: 0, l: 0, m: 0 });
@@ -362,7 +362,7 @@ export async function reports(el) {
 // ---------- موارد بیشتر ----------
 export function more(el) {
   setHead('موارد بیشتر', 'همه‌ی بخش‌های پنل معلم');
-  const items = [['#/assignments', 'clipboard', 'تکالیف'], ['#/exams', 'file-check', 'آزمون و اسکن پاسخ‌برگ'], ['#/attendance', 'check-circle', 'حضور و غیاب'], ['#/hoosh-studio', 'sparkles', 'استودیوی هوش کمپلکس'], ['#/students', 'users', 'عملکرد دانش‌آموزان'], ['#/plans', 'timer', 'برنامه پومودوروی هفتگی'], ['#/materials', 'video', 'ویدیو و جزوه'], ['#/att-log', 'user-check', 'لاگ تغییر حضور'], ['#/messages', 'message', 'پیام‌ها'], ['#/announcements', 'megaphone', 'اطلاعیه‌ها'], ['#/account', 'sliders', 'حساب کاربری']];
+  const items = [['#/online', 'video', 'کلاس آنلاین'], ['#/assignments', 'clipboard', 'تکالیف'], ['#/exams', 'file-check', 'آزمون و اسکن پاسخ‌برگ'], ['#/attendance', 'check-circle', 'حضور و غیاب'], ['#/hoosh-studio', 'sparkles', 'استودیوی هوش کمپلکس'], ['#/students', 'users', 'عملکرد دانش‌آموزان'], ['#/plans', 'timer', 'برنامه پومودوروی هفتگی'], ['#/materials', 'video', 'ویدیو و جزوه'], ['#/att-log', 'user-check', 'لاگ تغییر حضور'], ['#/messages', 'message', 'پیام‌ها'], ['#/announcements', 'megaphone', 'اطلاعیه‌ها'], ['#/account', 'sliders', 'حساب کاربری']];
   el.innerHTML = `<div class="tp-more">${items.map(([h, i, l]) => `<a class="tp-tile sky" href="${h}"><span class="tp-ti">${icon(i, { size: 46 })}</span><b>${l}</b></a>`).join('')}<button type="button" class="tp-tile sky pwa-install" data-pwa-install><span class="tp-ti"><img src="/icons/icon-192.png" alt="" width="46" height="46"></span><b>نصب در موبایل</b></button><button type="button" class="tp-tile rose" id="tpOut"><span class="tp-ti">${icon('logout', { size: 46 })}</span><b>خروج از حساب</b></button></div>`;
   $('#tpOut', el).onclick = () => $('#logoutBtn')?.click();
 }

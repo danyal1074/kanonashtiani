@@ -31,6 +31,7 @@ export class Router {
   get(p, o, h) { this.add('GET', p, o, h); }
   post(p, o, h) { this.add('POST', p, o, h); }
   put(p, o, h) { this.add('PUT', p, o, h); }
+  patch(p, o, h) { this.add('PATCH', p, o, h); }
   del(p, o, h) { this.add('DELETE', p, o, h); }
   match(method, pathname) {
     for (const r of this.routes) {

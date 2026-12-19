@@ -8,7 +8,7 @@ import { addPoints, totalPoints, levelOf, gradeRanking, saveExamResult, ensureLe
 import { studentResults, studyWeek } from './student.js';
 import { syncStudentsLater } from '../classroom.js';
 import { progressAnalysis } from '../progress.js';
-import { ensureOnlineTable, listTeacherOnlineClasses, startOnlineClass } from '../online-classes.js';
+import { ensureOnlineTable, listTeacherOnlineClasses, startOnlineClass, createOnlineClass, archiveOnlineClass } from '../online-classes.js';
 import { sendSms, smsProvider } from '../sms.js';
 import { generateExamQuestions, extractTextExamFromBookPages } from '../exam-ai.js';
 import { buildInsights, filterInsights } from '../student-db.js';
@@ -317,7 +317,29 @@ export default function register(r) {
   });
   r.get('/api/teacher/online-classes', T, (ctx) => {
     ensureOnlineTable();
-    return { classes: listTeacherOnlineClasses(ctx.user.id) };
+    return { classes: listTeacherOnlineClasses(ctx.user.id), my_classes: teacherClasses(ctx.user.id) };
+  });
+  r.post('/api/teacher/online-classes', T, async (ctx) => {
+    const b = ctx.body || {};
+    ownClass(ctx.user.id, b.class_id);
+    try {
+      return await createOnlineClass(ctx.user.center_id, {
+        class_id: Number(b.class_id),
+        teacher_id: ctx.user.id,
+        subject: b.subject || 'MATH',
+        title: b.title || '',
+        duration_min: Number(b.duration_min) || 60,
+        starts_at: b.starts_at || new Date().toISOString(),
+      });
+    } catch (e) {
+      fail(400, e.message || 'خطا در ایجاد کلاس آنلاین');
+    }
+  });
+  r.del('/api/teacher/online-classes/:id', T, async (ctx) => {
+    const row = get('SELECT * FROM online_classes WHERE id=? AND center_id=? AND archived=0', Number(ctx.params.id), ctx.user.center_id);
+    if (!row) fail(404, 'کلاس آنلاین پیدا نشد');
+    if (row.teacher_id !== ctx.user.id) fail(403, 'این کلاس متعلق به شما نیست');
+    return await archiveOnlineClass(ctx.user.center_id, row.id);
   });
   // شروع/ورود به کلاس در سامانهٔ کلاس مجازی کانون (بدون لاگین دوم)
   r.post('/api/teacher/online-classes/:id/start', T, async (ctx) => {
@@ -620,10 +642,19 @@ export default function register(r) {
     if (!a) fail(404, 'تکلیف یافت نشد');
     a.attachment_url = a.attachment_path ? (String(a.attachment_path).startsWith('/') ? a.attachment_path : `/uploads/${a.attachment_path}`) : null;
     ownClass(ctx.user.id, a.class_id);
-    a.students = all(`SELECT u.id, u.full_name, s.avatar, sb.id sub_id, sb.note, sb.file_path, sb.file_name, sb.submitted_at, sb.late,
+    a.students = all(`SELECT u.id, u.full_name, s.avatar, sb.id sub_id, sb.note, sb.file_path, sb.file_name, sb.files_json, sb.submitted_at, sb.late,
       sb.review_status, sb.teacher_comment, sb.reviewed_at
       FROM students s JOIN users u ON u.id=s.user_id
-      LEFT JOIN submissions sb ON sb.assignment_id=? AND sb.student_id=u.id WHERE s.class_id=? AND u.active=1 ORDER BY sb.submitted_at IS NULL, u.full_name`, a.id, a.class_id);
+      LEFT JOIN submissions sb ON sb.assignment_id=? AND sb.student_id=u.id WHERE s.class_id=? AND u.active=1 ORDER BY sb.submitted_at IS NULL, u.full_name`, a.id, a.class_id)
+      .map((st) => {
+        let files = [];
+        try { if (st.files_json) files = JSON.parse(st.files_json); } catch {}
+        if (!Array.isArray(files) || !files.length) {
+          files = st.file_path ? [{ file_path: st.file_path, file_name: st.file_name || 'فایل', note: '' }] : [];
+        }
+        delete st.files_json;
+        return { ...st, files };
+      });
     return a;
   });
   r.post('/api/teacher/submissions/:id/review', T, (ctx) => {

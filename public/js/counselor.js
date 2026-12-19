@@ -4,6 +4,8 @@ import { makeStudentDbView, tierBadge } from './student-db-ui.js';
 import { examBuilderView } from './exam-builder.js';
 import { progressReportHtml } from './progress-ui.js';
 import { messagesView, accountView, announcementsView } from './common.js';
+import { renderStaffNotes } from './staff-notes.js';
+import { attendance as teacherAttendance } from './teacher-ui.js';
 
 const LINES = {
  menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
@@ -29,7 +31,7 @@ const LINES = {
 };
 export const coIcon = (name, size = 22) => `<svg class="co-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LINES[name] || LINES.chart}</svg>`;
 const NAV = [
- ['/home','home','داشبورد'], ['/students','users','دانش‌آموزان'], ['/databank','book','بانک دانش‌آموزان'], ['/insights','chart','دستیار تحلیل'], ['/submissions','book','گزارش‌های معلم و مشاور'], ['/study','timer','پومودورو و مطالعه'], ['/exams','exam','آزمون‌ها'], ['/progress','chart','وضعیت تحصیلی'], ['/plans','calendar','برنامه‌ریزی و پیگیری'], ['/exam-builder','exam','طراحی آزمون'], ['/assignments','book','ارسال تکلیف'], ['/reports','chart','گزارش‌های تحلیلی'], ['/report-cards','book','کارنامه‌ها و تحلیل'], ['/sessions','message','جلسات مشاوره'], ['/search','search','جست‌وجو'], ['/excuses','book','توجیه غیبت‌ها'], ['/calendar','calendar','تقویم جلسات'], ['/announcements','bell','پیام گروهی'], ['/online','video','جلسهٔ آنلاین'], ['/messages','mail','پیام‌ها'], ['/account','settings','تنظیمات'],
+ ['/home','home','داشبورد'], ['/students','users','دانش‌آموزان'], ['/databank','book','بانک دانش‌آموزان'], ['/insights','chart','دستیار تحلیل'], ['/submissions','book','گزارش‌های معلم و مشاور'], ['/study','timer','پومودورو و مطالعه'], ['/exams','exam','آزمون‌ها'], ['/progress','chart','وضعیت تحصیلی'], ['/plans','calendar','برنامه‌ریزی و پیگیری'], ['/exam-builder','exam','طراحی آزمون'], ['/assignments','book','ارسال تکلیف'], ['/reports','chart','گزارش‌های تحلیلی'], ['/report-cards','book','کارنامه‌ها و تحلیل'], ['/sessions','message','جلسات مشاوره'], ['/search','search','جست‌وجو'], ['/excuses','book','توجیه غیبت‌ها'], ['/attendance','check','حضور و غیاب'], ['/calendar','calendar','تقویم جلسات'], ['/announcements','bell','پیام گروهی'], ['/online','video','جلسهٔ آنلاین'], ['/notes','edit','یادداشت'], ['/messages','mail','پیام‌رسان'], ['/account','settings','تنظیمات'],
 ];
 const sectionLabel = (me) => me?.counselor_section === 'elementary' ? 'پنل اختصاصی مسئول مقطع ابتدایی (پایه‌های ۴ تا ۶)' : me?.counselor_section === 'middle' ? 'پنل اختصاصی مسئول مقطع متوسطه اول (پایه‌های ۷ تا ۹)' : 'پنل مشاور';
 export const nav = me => NAV.map(([path, icon, label]) => ({path, icon, label, ...(path === '/messages' ? {badge:me.unread} : {})}));
@@ -134,7 +136,8 @@ async function dashboard(el,_p,me) {
     ${risk.length ? `<div class="co-card co-focus-card"><div class="co-card-title">${coIcon('target',21)}<span>هشدارهای ریسک</span><a href="#/students" class="co-muted" style="margin-inline-start:auto;font-size:10.5px;text-decoration:none">همه (${fa(risk.length)})</a></div><div class="co-student-list">${risk.slice(0,5).map(r=>{const n=r.reasons.length;return `<a class="co-student-row co-risk-row" href="#/students/${r.id}"><span class="co-risk-dot ${n>=3?'red':n>=2?'orange':''}"></span><span><b>${esc(r.full_name)}</b><br><span class="co-muted">${r.reasons.map(x=>esc(x)).join(' · ')}</span></span><span class="co-risk-act">اقدام ←</span></a>`;}).join('')}</div></div>` : ''}
   </section>` : '';
   const s=data.stats, students=data.students||[];
-  el.innerHTML=`<div class="co-dashboard"><div class="co-dashboard-top"><section class="co-welcome"><div><h2>👋 سلام ${esc(me.user.full_name)}</h2><p>به <b>${sectionLabel(me)}</b> (${esc(me.center?.name||'کانون آشتیانی')}) خوش آمدید.</p><span>همراه هر دانش‌آموز، در مسیر رشد</span></div><div class="co-welcome-art" aria-hidden="true"><span class="co-art-cap">🎓</span><span class="co-art-plant">🌱</span><i class="co-art-book b1"></i><i class="co-art-book b2"></i><i class="co-art-book b3"></i></div></section><div class="co-dashboard-kpis">${kpi('تعداد دانش‌آموزان',num(s.students),'users','blue',`در ${num(new Set(students.map(x=>x.class_id).filter(Boolean)).size)} کلاس`)}${kpi('کل پومودورو',num(s.pomodoros),'tomato','pink',days===1?'امروز':`${fa(days)} روز اخیر`)}${kpi('میانگین نمرات آزمون‌ها',percent(s.exam_average),'exam','lavender')}${kpi('میانگین پیشرفت',percent(s.progress),'trophy','lavender')}</div></div>${focusHtml}<nav class="co-shortcuts" aria-label="دسترسی سریع">${[['/submissions','book','گزارش‌های معلم و مشاور'],['/exams','exam','تحلیل آزمون‌ها'],['/study','timer','پومودورو و مطالعه'],['/plans','target','برنامه مطالعاتی'],['/sessions','calendar','جلسات مشاوره']].map(([href,ic,label])=>`<a href="#${href}">${coIcon(ic,28)}<b>${label}</b></a>`).join('')}</nav><div class="co-mobile-period">${periodControls(days)}</div><div class="co-dashboard-middle">${card('نتایج آزمون‌های اخیر',data.recent_exams?.length?subjectBars(data.recent_exams.slice(0,3).map(x=>({subject:x.title,average:x.average}))):noData('هنوز آزمونی ثبت نشده است'),'exam','co-recent')}${card(`روند مطالعه (پومودورو) ${days===1?'امروز':fa(days)+' روز اخیر'}`,chart(trendRows(data.trend||[])),'timer','co-trend')}${card('وضعیت کلی دانش‌آموزان',statusDonut(students),'users','co-status')}</div><div class="co-dashboard-bottom">${card('عملکرد دانش‌آموزان',`<div class="co-table-tabs">${tabs([['all','عملکرد دانش‌آموزان'],['study','پومودورو'],['exams','آزمون‌ها'],['progress','وضعیت تحصیلی']],'all','co-performance-tabs')}<a class="co-detail" href="#/students">${coIcon('filter',15)} فیلتر</a></div>${studentTable(students,{compact:true})}<a class="co-see-all" href="#/students">مشاهده همه دانش‌آموزان ${coIcon('back',15)}</a>`,'chart','co-performance')}${card(`دانش‌آموزان نیازمند توجه <small>(${num(data.attention?.length||0)} نفر)</small>`,data.attention?.length?`<div class="co-attention-list">${data.attention.slice(0,3).map(s=>`<a href="#/students/${s.id}">${identity(s)}${badge(s.status)}${coIcon('back',16)}</a>`).join('')}</div><a class="co-see-all" href="#/students?status=attention">مشاهده همه ${coIcon('back',15)}</a>`:noData('موردی برای پیگیری ثبت نشده است'),'target','co-attention')}</div></div>`;
+  const lvlText = (v) => v == null ? 'بدون داده' : Number(v) >= 75 ? 'عالی' : Number(v) >= 60 ? 'خوب' : Number(v) >= 40 ? 'متوسط' : 'نیازمند تقویت';
+  el.innerHTML=`<div class="co-dashboard"><div class="co-dashboard-top"><section class="co-welcome"><div><h2>👋 سلام ${esc(me.user.full_name)}</h2><p>به <b>${sectionLabel(me)}</b> (${esc(me.center?.name||'کانون آشتیانی')}) خوش آمدید.</p><span>همراه هر دانش‌آموز، در مسیر رشد</span></div><div class="co-welcome-art" aria-hidden="true"><span class="co-art-cap">🎓</span><span class="co-art-plant">🌱</span><i class="co-art-book b1"></i><i class="co-art-book b2"></i><i class="co-art-book b3"></i></div></section><div class="co-dashboard-kpis">${kpi('تعداد دانش‌آموزان',num(s.students),'users','blue',`در ${num(new Set(students.map(x=>x.class_id).filter(Boolean)).size)} کلاس`)}${kpi('کل پومودورو',num(s.pomodoros),'tomato','pink',days===1?'امروز':`${fa(days)} روز اخیر`)}${kpi('میانگین نمرات آزمون‌ها',percent(s.exam_average),'exam','lavender',`${lvlText(s.exam_average)} • ${num(data.recent_exams?.length||0)} آزمون اخیر`)}${kpi('میانگین پیشرفت',percent(s.progress),'trophy','lavender',`${lvlText(s.progress)} • برآیند آزمون و مطالعه`)}</div></div>${focusHtml}<nav class="co-shortcuts" aria-label="دسترسی سریع">${[['/submissions','book','گزارش‌های معلم و مشاور'],['/exams','exam','تحلیل آزمون‌ها'],['/study','timer','پومودورو و مطالعه'],['/plans','target','برنامه مطالعاتی'],['/sessions','calendar','جلسات مشاوره'],['/attendance','check','حضور و غیاب']].map(([href,ic,label])=>`<a href="#${href}">${coIcon(ic,28)}<b>${label}</b></a>`).join('')}</nav><div class="co-mobile-period">${periodControls(days)}</div><div class="co-dashboard-middle">${card('نتایج آزمون‌های اخیر',data.recent_exams?.length?subjectBars(data.recent_exams.slice(0,3).map(x=>({subject:x.title,average:x.average}))):noData('هنوز آزمونی ثبت نشده است'),'exam','co-recent')}${card(`روند مطالعه (پومودورو) ${days===1?'امروز':fa(days)+' روز اخیر'}`,chart(trendRows(data.trend||[])),'timer','co-trend')}${card('وضعیت کلی دانش‌آموزان',statusDonut(students),'users','co-status')}</div><div class="co-dashboard-bottom">${card('عملکرد دانش‌آموزان',`<div class="co-table-tabs">${tabs([['all','عملکرد دانش‌آموزان'],['study','پومودورو'],['exams','آزمون‌ها'],['progress','وضعیت تحصیلی']],'all','co-performance-tabs')}<a class="co-detail" href="#/students">${coIcon('filter',15)} فیلتر</a></div>${studentTable(students,{compact:true})}<a class="co-see-all" href="#/students">مشاهده همه دانش‌آموزان ${coIcon('back',15)}</a>`,'chart','co-performance')}${card(`دانش‌آموزان نیازمند توجه <small>(${num(data.attention?.length||0)} نفر)</small>`,data.attention?.length?`<div class="co-attention-list">${data.attention.slice(0,3).map(s=>`<a href="#/students/${s.id}">${identity(s)}${badge(s.status)}${coIcon('back',16)}</a>`).join('')}</div><a class="co-see-all" href="#/students?status=attention">مشاهده همه ${coIcon('back',15)}</a>`:noData('موردی برای پیگیری ثبت نشده است'),'target','co-attention')}</div></div>`;
   bindPeriod(el,async n=>{days=n;await draw();});
   on(el,'click','.co-performance-tabs [data-tab]',(_e,b)=>{location.hash='#/'+({all:'students',study:'study',exams:'exams',progress:'progress'}[b.dataset.tab]);});
  };
@@ -226,7 +229,23 @@ function examList(exams,individual=false){return exams.length?`<div class="co-ex
 async function examsView(el) {
  setHead('تحلیل آزمون‌ها','مرور نتایج آزمون‌های مدرسه و آزمون‌های جامع');
  const exams=await api(`${END}/exams`);let kind='all';
- const draw=()=>{const list=exams.filter(e=>kind==='all'||(kind==='school'?e.kind!=='comprehensive':e.kind===kind)), avg=mean(list.map(e=>e.average).filter(x=>x!=null));const scored=list.filter(e=>e.average!=null),delta=scored.length>1?Number(scored[0].average)-Number(scored.at(-1).average):null;el.innerHTML=`<div class="co-exams-page">${tabs([['all','همه آزمون‌ها'],['school','آزمون‌های مدرسه'],['comprehensive','آزمون‌های جامع']],kind,'co-exam-tabs')}<div class="co-three-kpis">${kpi('تعداد آزمون',num(list.length),'exam','blue')}${kpi('روند نمره‌ها',delta==null?'—':`${delta>0?'+':''}${fa(Math.round(delta))}٪`,'arrow','green')}${kpi('میانگین کل',percent(avg),'trophy','lavender')}</div>${card('نمودار عملکرد در آزمون‌ها',chart(list.slice(0,6).reverse().map((e,i)=>({label:'آزمون '+fa(i+1),value:e.average})),{line:true,percentages:true}),'chart')}${card('آخرین آزمون‌ها',examList(list),'exam')}</div>`;on(el,'click','.co-exam-tabs [data-tab]',(_e,b)=>{kind=b.dataset.tab;draw();});};draw();
+ const draw=()=>{
+  const list=exams.filter(e=>kind==='all'||(kind==='school'?e.kind!=='comprehensive':e.kind===kind)), avg=mean(list.map(e=>e.average).filter(x=>x!=null));
+  const scored=list.filter(e=>e.average!=null),delta=scored.length>1?Number(scored[0].average)-Number(scored.at(-1).average):null;
+  const totalParticipants = list.reduce((a, e) => a + (Number(e.participants) || Number(e.results) || 0), 0);
+  const best = scored.length ? scored.reduce((a, b) => Number(b.average) > Number(a.average) ? b : a) : null;
+  const worst = scored.length ? scored.reduce((a, b) => Number(b.average) < Number(a.average) ? b : a) : null;
+  const avgVal = avg != null ? Math.round(avg) : null;
+  const tier = avgVal == null ? 'بدون دادهٔ نمره‌دار' : avgVal >= 75 ? 'عالی (تسلط بالا)' : avgVal >= 60 ? 'خوب (قابل قبول)' : avgVal >= 40 ? 'متوسط (نیازمند مرور)' : 'ضعیف (نیازمند تقویت فوری)';
+  const descHtml = scored.length ? `<ul style="margin:4px 0;padding-inline-start:18px;font-size:13px;line-height:2">
+    <li><b>معنای میانگین کل (${fa(avgVal)}٪):</b> میانگین درصد پاسخ‌گویی صحیح همهٔ شرکت‌کنندگان در <b>${fa(scored.length)}</b> آزمونِ نمره‌دار (مجموعاً <b>${fa(totalParticipants)}</b> شرکت‌کننده) است.</li>
+    <li><b>ارزیابی سطح عملکرد:</b> وضعیت فعلی در سطح <b>${tier}</b> قرار دارد.${avgVal < 50 ? ' میانگین زیر ۵۰٪ نشان می‌دهد بخش عمدهٔ دانش‌آموزان در مباحث کلیدی یا مدیریت زمان چالش دارند و نیاز به مرور هدفمند دارند.' : ''}</li>
+    ${best ? `<li><b>بهترین عملکرد:</b> «${esc(best.title)}» با میانگین <b>${fa(Math.round(best.average))}٪</b>${worst && worst !== best ? ` و ضعیف‌ترین عملکرد: «${esc(worst.title)}» با <b>${fa(Math.round(worst.average))}٪</b>` : ''}.</li>` : ''}
+    ${delta != null ? `<li><b>روند تغییرات:</b> نسبت به اولین آزمونِ این بازه، میانگین نمرات <b>${delta > 0 ? '+' : ''}${fa(Math.round(delta))}٪</b> ${delta > 0 ? 'رشد' : delta < 0 ? 'افت' : 'ثبات'} داشته است.</li>` : ''}
+  </ul>` : noData('هنوز آزمون نمره‌داری برای تحلیل ثبت نشده است');
+  el.innerHTML=`<div class="co-exams-page">${tabs([['all','همه آزمون‌ها'],['school','آزمون‌های مدرسه'],['comprehensive','آزمون‌های جامع']],kind,'co-exam-tabs')}<div class="co-three-kpis">${kpi('تعداد آزمون',num(list.length),'exam','blue',`${fa(totalParticipants)} شرکت‌کننده`)}${kpi('روند نمره‌ها',delta==null?'—':`${delta>0?'+':''}${fa(Math.round(delta))}٪`,'arrow','green',delta==null?'نیاز به حداقل ۲ آزمون':'تغییر نسبت به آزمون اول')}${kpi('میانگین کل',percent(avg),'trophy','lavender',tier)}</div>${card('نمودار ستونی عملکرد در آزمون‌ها',chart(list.slice(0,8).reverse().map((e,i)=>({label:e.title?e.title.slice(0,18):'آزمون '+fa(i+1),value:e.average})),{percentages:true}),'chart')}${card('تحلیل توصیفی عملکرد آزمون‌ها',descHtml,'target')}${card('آخرین آزمون‌ها',examList(list),'exam')}</div>`;
+  on(el,'click','.co-exam-tabs [data-tab]',(_e,b)=>{kind=b.dataset.tab;draw();});
+ };draw();
 }
 
 async function plansView(el) {
@@ -476,9 +495,9 @@ async function analysisCard(student) {
     ${ai ? `<div class="co-card" style="margin-top:10px;background:var(--bg)"><b class="small">دستیار هوشمند (قاعده‌محور)</b><ul class="small" style="margin:6px 0">${ai.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}</ul><button class="btn sm soft" id="coAiPlan">ساخت پیشنهاد برنامه (با تأیید)</button></div>` : ''}${card('برنامهٔ جبرانی از نقاط ضعف', '<p class="small" style="margin:0 0 8px">بر اساس دروس زیر ۶۰٪، یک برنامهٔ تمرین هدفمند برای هفتهٔ جاری ساخته می‌شود.</p><button class="btn sm" id="coWeakPlan">ساخت برنامهٔ جبرانی</button>', 'target')}`, 'chart');
 }
 
-async function barpaCompareModal(studentId) {
+async function barpaCompareModal(studentId, apiBase = END) {
   try {
-    const d = await api(`${END}/students/${studentId}/barpa-compare`);
+    const d = await api(`${apiBase}/students/${studentId}/barpa-compare`);
     const items = d.items || [];
     const maxPct = Math.max(10, ...items.map((x) => Number(x.pct) || 0));
     const chart = items.length ? `<div class="bc-chart">${items.map((x) => `<div class="bc-bar" title="${esc(x.title)}"><span class="bc-val">${fa(Math.round(x.pct))}٪</span><span class="bc-track"><i style="height:${Math.max(4, Math.round((Number(x.pct) || 0) / maxPct * 100))}%"></i></span><small>${x.source === 'barpa' ? 'برپا' : 'معلم'} · ${jdate(x.date)}</small></div>`).join('')}</div>` : '';
@@ -503,10 +522,10 @@ async function barpaCompareModal(studentId) {
   } catch (err) { toast(err.message, 'err'); }
 }
 
-async function reportCardsView(el){
+export async function reportCardsView(el, _p, _me, apiBase = END){
  setHead('کارنامه‌ها و تحلیل','کارنامه‌های برپا و آزمون‌های معلم با تحلیل قوی');
- let tab=(new URLSearchParams(location.hash.split('?')[1]||'').get('tab')==='exams'?'exams':'barpa'), grade='', studentId='';
- const students=await api(`${END}/students`).catch(()=>[]);
+ let tab=(new URLSearchParams(location.hash.split('?')[1]||'').get('tab')==='exams'?'exams':'barpa'), grade='', studentId='', q='';
+ const students=await api(`${apiBase}/students`).catch(()=>[]);
  const gradeNameOf=(g)=>{ const n=Number(g); return Number.isInteger(n)&&n>0?gradeName(n):String(g??'—'); };
  const draw=async()=>{
   el.innerHTML=`<div class="co-page">
@@ -519,31 +538,81 @@ async function reportCardsView(el){
     <div class="co-filters" style="margin-bottom:10px">
       <label class="co-select">${coIcon('users',18)}<select class="input" id="rcGrade"><option value="">همهٔ پایه‌ها</option>${[...new Set(students.map(s=>s.grade))].sort((a,b)=>a-b).map(g=>opt(g,grade,gradeName(g))).join('')}</select></label>
       <label class="co-select">${coIcon('user',18)}<select class="input" id="rcStudent"><option value="">همهٔ دانش‌آموزان</option>${students.map(s=>opt(s.id,studentId,s.full_name)).join('')}</select></label>
+      <label class="co-select">${coIcon('search',18)}<input class="input" id="rcSearch" value="${esc(q)}" placeholder="جستجوی نام دانش‌آموز..."></label>
       <span class="co-muted" style="margin-inline-start:auto;font-size:11px" id="rcCount"></span>
     </div>
     <div id="rcBody"></div>
    </div>
   </div>`;
-  const body=$('#rcBody',el);
-  if(tab==='barpa'){
-   const rows=(await api(`${END}/barpa`).catch(()=>[])).filter(r=>(!grade||Number(r.grade)===Number(grade))&&(!studentId||String(r.student_id)===String(studentId)));
-   $('#rcCount',el).textContent=`${fa(rows.length)} کارنامه`;
-   body.innerHTML=rows.length?`<div class="co-table-wrap"><table class="co-table"><thead><tr><th>آزمون</th><th>دانش‌آموز</th><th>پایه</th><th>تراز</th><th>درصد</th><th>رتبه در کانون</th><th>عملیات</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.exam_title)}</td><td>${esc(r.student_name)}</td><td>${gradeNameOf(r.grade)}</td><td>${r.overall_traz??'—'}</td><td>${r.overall_percentage==null?'—':fa(r.overall_percentage)+'٪'}</td><td>${r.overall_rank_center??'—'}</td><td><button class="btn sm soft" data-barpa="${r.id}">تحلیل</button> <button class="btn sm ghost" data-bcmp="${r.student_id}" title="مقایسهٔ همهٔ آزمون‌ها و دروس">چندآزمونی</button></td></tr>`).join('')}</tbody></table></div>`:noData('کارنامه‌ای با این فیلتر پیدا نشد');
+  const normFa = (s) => String(s || '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').trim();
+  const matchGrade = (rGrade) => !grade || Number(rGrade) === Number(grade) || normFa(rGrade) === normFa(gradeName(grade));
+  const renderBody = async () => {
+   const body=$('#rcBody',el);
+   if(tab==='barpa'){
+    const needle = normFa(q);
+    const rows=(await api(`${apiBase}/barpa`).catch(()=>[])).filter(r=>matchGrade(r.grade)&&(!studentId||String(r.student_id)===String(studentId))&&(!needle||normFa(r.student_name).includes(needle)));
+    $('#rcCount',el).textContent=`${fa(rows.length)} کارنامه`;
+    body.innerHTML=rows.length?`<div class="co-table-wrap"><table class="co-table"><thead><tr><th>آزمون</th><th>دانش‌آموز</th><th>پایه</th><th>تراز</th><th>درصد</th><th>رتبه در کانون</th><th>عملیات</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.exam_title)}</td><td>${esc(r.student_name)}</td><td>${gradeNameOf(r.grade)}</td><td>${r.overall_traz??'—'}</td><td>${r.overall_percentage==null?'—':fa(r.overall_percentage)+'٪'}</td><td>${r.overall_rank_center??'—'}</td><td><button class="btn sm soft" data-barpa="${r.id}">تحلیل</button> <button class="btn sm ghost" data-bcmp="${r.student_id}" title="مقایسهٔ همهٔ آزمون‌ها و دروس">چندآزمونی</button></td></tr>`).join('')}</tbody></table></div>`:noData('کارنامه‌ای با این فیلتر پیدا نشد');
+   } else {
+    const exams=(await api(`${apiBase}/exams`).catch(()=>[])).filter(e=>!grade||Number(e.grade)===Number(grade));
+    $('#rcCount',el).textContent=`${fa(exams.length)} آزمون`;
+    body.innerHTML=exams.length?`<div class="co-table-wrap"><table class="co-table"><thead><tr><th>آزمون</th><th>پایه</th><th>نوع</th><th>تاریخ</th><th>میانگین</th><th>شرکت‌کننده</th><th>عملیات</th></tr></thead><tbody>${exams.map(e=>`<tr><td>${esc(e.title)}</td><td>${gradeNameOf(e.grade)}</td><td>${e.kind==='online'?'آنلاین':e.kind==='paper'?'کاغذی':'PDF'}</td><td>${jdate(e.date||e.created_at)}</td><td>${(e.avg??e.average)==null?'—':fa(e.avg??e.average)+'٪'}</td><td>${e.results??e.participants??0}</td><td><button class="btn sm soft" data-exrep="${e.id}">تحلیل</button></td></tr>`).join('')}</tbody></table></div>`:noData('آزمونی با این فیلتر پیدا نشد');
+   }
+  };
+  await renderBody();
    on(el,'click','[data-barpa]',async(_e,b)=>{
-    const d=await api(`${END}/barpa/${b.dataset.barpa}`);
+    const d=await api(`${apiBase}/barpa/${b.dataset.barpa}`);
     const subj=(d.subjects||[]).map(s=>({name:s.name||s.subject,pct:Number(s.percentage??s.percent??0),avg:d.subject_avg?.[s.name||s.subject]}));
-    await modal({title:`کارنامهٔ ${esc(d.student_name)} — ${esc(d.exam_title)}`,wide:true,body:`<div class="co-report-page">
-      <div class="co-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">${kpi('تراز',d.overall_traz??'—','trophy')}${kpi('درصد',d.overall_percentage==null?'—':fa(d.overall_percentage)+'٪','chart')}${kpi('رتبه در کانون',d.overall_rank_center??'—','target')}${kpi('میانگین گروه',d.peer_avg==null?'—':fa(d.peer_avg)+'٪','users')}</div>
-      ${card('درصد دروس',`<div class="co-student-list">${subj.map(s=>`<div class="co-student-row"><span>${esc(s.name)}</span><span style="flex:none;display:flex;gap:8px;align-items:center"><span class="co-muted">${s.avg==null?'':'میانگین '+fa(s.avg)+'٪'}</span><b style="color:${s.pct<50?'#d04a3a':'#0b8a57'}">${fa(s.pct)}٪</b></span></div>`).join('')}</div>`,'chart')}
-      ${d.categories?.length?card('دسته‌بندی دروس',`<div class="co-student-list">${d.categories.map(c=>`<div class="co-student-row"><span>${esc(c.label||c.name)}</span><span style="flex:none">${c.percentage==null?'—':fa(c.percentage)+'٪'}</span></div>`).join('')}</div>`,'chart'):''}${card('تحلیل و پیشنهاد',`<ul style="margin:4px 0;padding-inline-start:16px;font-size:12px;line-height:2">${(d.suggestions||[]).map(x=>`<li>${esc(x)}</li>`).join('')||'<li>دادهٔ کافی برای تحلیل نیست</li>'}</ul>`,'target')}
+    const diff = (d.overall_percentage != null && d.peer_avg != null) ? Math.round((Number(d.overall_percentage) - Number(d.peer_avg)) * 10) / 10 : null;
+    const trazVal = Number(d.overall_traz) || 0;
+    const trazDesc = !trazVal ? 'ثبت نشده' : trazVal >= 6500 ? 'تراز ممتاز (جزو برترین‌ها)' : trazVal >= 5500 ? 'تراز خوب و بالاتر از میانگین' : trazVal >= 4500 ? 'تراز متوسط (نیازمند تثبیت)' : 'تراز پایین (نیازمند برنامهٔ جبرانی)';
+    const defaultTasks = (d.weakest?.length ? d.weakest : subj.slice(0, 2)).map((w, idx) => ({
+      weekday: idx % 7,
+      subject: w.name || 'مرور آزمون',
+      title: `رفع اشکال و تست زمان‌دار ${w.name || ''}`.trim(),
+      target: 2,
+    }));
+    const planRowHtml = (t, i) => `<div class="co-edit-task" data-bplan-row="${i}"><select class="input" name="weekday">${WEEKDAYS.map((n, wd) => opt(wd, t.weekday, n)).join('')}</select><input class="input" name="subject" value="${esc(t.subject)}" placeholder="درس" required><input class="input" name="title" value="${esc(t.title)}" placeholder="فعالیت پیشنهادی" required><input class="input" type="number" name="target" value="${Number(t.target) || 1}" min="1" max="50"><button type="button" class="icon-btn" data-bplan-del>×</button></div>`;
+    const m = await modal({title:`کارنامهٔ ${esc(d.student_name)} — ${esc(d.exam_title)}`,wide:true,body:`<div class="co-report-page">
+      <div class="co-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+        ${kpi('تراز کل',d.overall_traz??'—','trophy','',trazDesc)}
+        ${kpi('درصد کل',d.overall_percentage==null?'—':fa(d.overall_percentage)+'٪','chart','',diff==null?'':`اختلاف با گروه: ${diff>0?'+':''}${fa(diff)}٪`)}
+        ${kpi('رتبه کانون / کشوری',`${d.overall_rank_center??'—'} / ${d.overall_rank_all??'—'}`,'target','',`از ${fa(d.total_attendees||0)} نفر`)}
+      </div>
+      <div class="co-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:8px">
+        ${kpi('کل سؤالات',fa(d.total_questions||0),'book')}
+        ${kpi('درست',fa(d.overall_correct||0),'check','green')}
+        ${kpi('غلط',fa(d.overall_wrong||0),'x','red')}
+        ${kpi('نزده',fa(d.overall_unanswered||0),'clock','orange')}
+      </div>
+      ${card('درصد دروس و مقایسه با میانگین گروه',`<div class="co-student-list">${subj.map(s=>{const g=s.avg==null?null:Math.round((s.pct-s.avg)*10)/10;return `<div class="co-student-row"><span>${esc(s.name)}</span><span style="flex:none;display:flex;gap:10px;align-items:center"><span class="co-muted">${s.avg==null?'':'میانگین '+fa(s.avg)+'٪'}${g==null?'':` (<b style="color:${g>=0?'#0b8a57':'#d04a3a'}">${g>0?'+':''}${fa(g)}٪</b>)`}</span><b style="color:${s.pct<50?'#d04a3a':'#0b8a57'}">${fa(s.pct)}٪</b></span></div>`;}).join('')}</div>`,'chart')}
+      ${d.categories?.length?card('دسته‌بندی دروس',`<div class="co-student-list">${d.categories.map(c=>`<div class="co-student-row"><span>${esc(c.label||c.name)}</span><b style="flex:none">${c.percentage==null?'—':fa(c.percentage)+'٪'}</b></div>`).join('')}</div>`,'chart'):''}
+      ${card('تحلیل جامع و پیشنهادهای اجرایی',`<ul style="margin:4px 0;padding-inline-start:16px;font-size:12.5px;line-height:2">
+        <li><b>ارزیابی تراز و رتبه:</b> ${trazDesc}${diff!=null?` (اختلاف <b>${diff>0?'+':''}${fa(diff)}٪</b> نسبت به میانگین کانون)`:''}.</li>
+        ${d.strongest?.length?`<li><b>نقاط قوت:</b> ${d.strongest.map(x=>`${esc(x.name)} (${fa(x.pct)}٪)`).join('، ')}</li>`:''}
+        ${d.weakest?.length?`<li><b>اولویت‌های تقویت:</b> ${d.weakest.map(x=>`${esc(x.name)} (${fa(x.pct)}٪)`).join('، ')}</li>`:''}
+        ${(d.suggestions||[]).map(x=>`<li>${esc(x)}</li>`).join('')}
+      </ul>`,'target')}
+      ${card('ثبت برنامهٔ پیشنهادی (قابل ویرایش برای این دانش‌آموز)',`<div id="bPlanRows">${defaultTasks.map(planRowHtml).join('')}</div><div class="row" style="gap:8px;margin-top:8px"><button type="button" class="btn sm ghost" id="bPlanAdd">+ افزودن فعالیت</button><button type="button" class="btn sm primary" id="bPlanSave">ثبت برنامه در هفتهٔ جاری</button></div>`,'calendar')}
     </div>`});
+    let bNext = defaultTasks.length;
+    $('#bPlanAdd', m)?.addEventListener('click', () => $('#bPlanRows', m).insertAdjacentHTML('beforeend', planRowHtml({ weekday: 0, subject: '', title: '', target: 2 }, bNext++)));
+    on(m, 'click', '[data-bplan-del]', (_ev, btn) => btn.closest('[data-bplan-row]').remove());
+    $('#bPlanSave', m)?.addEventListener('click', async () => {
+      const tasks = $$('[data-bplan-row]', m).map((r) => ({
+        weekday: Number($('[name=weekday]', r).value),
+        subject: $('[name=subject]', r).value.trim(),
+        title: $('[name=title]', r).value.trim(),
+        target: Number($('[name=target]', r).value) || 1,
+        done: false,
+      })).filter((t) => t.subject && t.title);
+      if (!tasks.length) { toast('حداقل یک فعالیت معتبر وارد کنید', 'err'); return; }
+      await put(`${apiBase}/plans/${d.student_id}`, { week_start: weekStart(), tasks });
+      toast('برنامهٔ پیشنهادی برای دانش‌آموز ثبت شد', 'ok');
+    });
    });
-  } else {
-   const exams=(await api(`${END}/exams`).catch(()=>[])).filter(e=>!grade||Number(e.grade)===Number(grade));
-   $('#rcCount',el).textContent=`${fa(exams.length)} آزمون`;
-   body.innerHTML=exams.length?`<div class="co-table-wrap"><table class="co-table"><thead><tr><th>آزمون</th><th>پایه</th><th>نوع</th><th>تاریخ</th><th>میانگین</th><th>شرکت‌کننده</th><th>عملیات</th></tr></thead><tbody>${exams.map(e=>`<tr><td>${esc(e.title)}</td><td>${gradeNameOf(e.grade)}</td><td>${e.kind==='online'?'آنلاین':e.kind==='paper'?'کاغذی':'PDF'}</td><td>${jdate(e.date||e.created_at)}</td><td>${(e.avg??e.average)==null?'—':fa(e.avg??e.average)+'٪'}</td><td>${e.results??e.participants??0}</td><td><button class="btn sm soft" data-exrep="${e.id}">تحلیل</button></td></tr>`).join('')}</tbody></table></div>`:noData('آزمونی با این فیلتر پیدا نشد');
    on(el,'click','[data-exrep]',async(_e,b)=>{
-    const d=await api(`${END}/exams/${b.dataset.exrep}/report`);
+    const d=await api(`${apiBase}/exams/${b.dataset.exrep}/report`);
     await modal({title:`تحلیل ${esc(d.exam.title)}`,wide:true,body:`<div class="co-report-page">
       <div class="co-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">${kpi('شرکت‌کننده',fa(d.participants),'users')}${kpi('میانگین',d.avg==null?'—':fa(d.avg)+'٪','chart')}${kpi('میانه',d.median==null?'—':fa(d.median)+'٪','target')}${kpi('بیشترین/کمترین',d.max==null?'—':`${fa(d.max)} / ${fa(d.min)}`,'award')}</div>
       ${card('درصد دروس',`<div class="co-student-list">${d.subjects.map(s=>`<div class="co-student-row"><span>${esc(s.subject)}</span><b style="color:${s.pct<60?'#d04a3a':'#0b8a57'}">${fa(s.pct)}٪</b></div>`).join('')||'<span class="co-muted">—</span>'}</div>`,'chart')}
@@ -553,11 +622,11 @@ async function reportCardsView(el){
       ${card('نتایج',`<div class="co-table-wrap"><table class="co-table"><thead><tr><th>#</th><th>دانش‌آموز</th><th>درصد</th><th>درست</th><th>غلط</th><th>نزده</th></tr></thead><tbody>${d.rows.map((r,i)=>`<tr><td>${fa(i+1)}</td><td>${esc(r.full_name||'')}</td><td>${fa(r.percent)}٪</td><td>${fa(r.correct??0)}</td><td>${fa(r.wrong??0)}</td><td>${fa(r.blank??0)}</td></tr>`).join('')}</tbody></table></div>`,'exam')}
     </div>`});
    });
-  }
-  on(el,'click','[data-bcmp]',async(_e,b)=>{await barpaCompareModal(b.dataset.bcmp);});
+  on(el,'click','[data-bcmp]',async(_e,b)=>{await barpaCompareModal(b.dataset.bcmp, apiBase);});
   on(el,'click','[data-tab]',(_e,b)=>{tab=b.dataset.tab;draw();});
-  $('#rcGrade',el).onchange=e=>{grade=e.target.value;draw();};
-  $('#rcStudent',el).onchange=e=>{studentId=e.target.value;draw();};
+  $('#rcGrade',el).onchange=e=>{grade=e.target.value;renderBody();};
+  $('#rcStudent',el).onchange=e=>{studentId=e.target.value;renderBody();};
+  $('#rcSearch',el).oninput=e=>{q=e.target.value;renderBody();};
  };
  await draw();
 }
@@ -658,9 +727,23 @@ async function counselorAssignments(el){
   };
 }
 async function reportsView(el,_p,_me,progressOnly=false){
- setHead(progressOnly?'وضعیت تحصیلی':'گزارش‌ها و تحلیل','نمای کلی از پیشرفت آموزشی کانون');
+ setHead(progressOnly?'وضعیت تحصیلی':'گزارش‌ها و تحلیل','نمای کلی و تحلیل جامع پیشرفت آموزشی کانون');
  const d=await api(`${END}/reports`);let compare=false,groupReport=false;
- const draw=()=>{const s=d.stats,grades=d.grades||[];el.innerHTML=`<div class="co-reports-page">${progressOnly?'':`<div class="co-report-actions"><button class="co-report-action" id="coGroupReport">${coIcon('users',30)}<b>گزارش گروهی<br>کلاس‌ها</b></button><button class="co-report-action pink" id="coCompare">${coIcon('chart',30)}<b>مقایسه<br>عملکرد</b></button><button class="co-report-action" id="coDownload">${coIcon('download',30)}<b>دانلود<br>گزارش</b></button></div>`}${card(compare?'مقایسه عملکرد پایه‌ها':'وضعیت کلی پایه‌ها',chart(grades.map(g=>({label:gradeName(g.grade),value:compare?g.average:g.progress})),{percentages:true}), 'tomato')}${card('تحلیل وضعیت کانون',`<div class="co-report-metrics"><div>${coIcon('arrow',26)}<span>میانگین پیشرفت تحصیلی</span><strong>${percent(s.progress)}</strong></div><div><span class="co-tomato">🍅</span><span>مجموع پومودورو</span><strong>${num(s.pomodoros)}</strong></div><div>${coIcon('exam',26)}<span>میانگین نتیجه آزمون‌ها</span><strong>${percent(s.exam_average)}</strong></div></div>`,'chart')}<div class="co-report-details ${groupReport?'expanded':''}" id="coReportDetails">${groupReport?card('گزارش گروهی کلاس‌ها',classReports(d.students||[]),'users'):card('عملکرد دانش‌آموزان',studentTable(d.students||[]),'users')}</div><button class="btn ghost co-print" id="coPrint">${coIcon('print',18)} نسخه قابل چاپ</button></div>`;$('#coCompare',el)?.addEventListener('click',()=>{compare=!compare;draw();});$('#coGroupReport',el)?.addEventListener('click',()=>{groupReport=!groupReport;draw();$('#coReportDetails',el).scrollIntoView({behavior:'smooth',block:'start'});});$('#coDownload',el)?.addEventListener('click',()=>downloadReport(d));$('#coPrint',el).onclick=()=>printOverlay(`<div dir="rtl"><h1>${esc(state.me.center?.name||'کانون آشتیانی')} — گزارش مشاور</h1><p>${jdate(today())}</p>${studentTable(d.students||[])}</div>`,'گزارش مشاور');};draw();
+ const draw=()=>{
+  const s=d.stats,grades=d.grades||[],students=d.students||[];
+  const good=students.filter(x=>x.status==='good').length, attn=students.filter(x=>x.status==='attention').length;
+  const pVal=s.progress!=null?Math.round(s.progress):null, eVal=s.exam_average!=null?Math.round(s.exam_average):null;
+  const summaryHtml=`<ul style="margin:4px 0;padding-inline-start:18px;font-size:13px;line-height:2">
+    <li><b>وضعیت کلی (${fa(students.length)} دانش‌آموز):</b> ${fa(good)} نفر در مسیر مناسب و <b>${fa(attn)} نفر</b> نیازمند پیگیری و توجه ویژه هستند.</li>
+    <li><b>میانگین پیشرفت (${pVal==null?'—':fa(pVal)+'٪'}) و آزمون‌ها (${eVal==null?'—':fa(eVal)+'٪'}):</b> ${eVal!=null&&eVal<50?'میانگین آزمون‌ها زیر ۵۰٪ است؛ تمرکز روی رفع اشکال مباحث پایه و مرور منظم توصیه می‌شود.':'روند کلی در محدودهٔ قابل قبول قرار دارد.'}</li>
+    <li><b>فعالیت مطالعاتی:</b> مجموع <b>${num(s.pomodoros)}</b> پومودورو ثبت شده است${Number(s.pomodoros)===0?' (ثبت گزارش مطالعهٔ روزانه توسط دانش‌آموزان نیاز به پیگیری دارد).':'.'}</li>
+  </ul>`;
+  el.innerHTML=`<div class="co-reports-page">${progressOnly?'':`<div class="co-report-actions"><button class="co-report-action" id="coGroupReport">${coIcon('users',30)}<b>گزارش گروهی<br>کلاس‌ها</b></button><button class="co-report-action pink" id="coCompare">${coIcon('chart',30)}<b>مقایسه<br>عملکرد</b></button><button class="co-report-action" id="coDownload">${coIcon('download',30)}<b>دانلود<br>گزارش</b></button></div>`}${card(compare?'مقایسه عملکرد پایه‌ها':'وضعیت کلی پایه‌ها',chart(grades.map(g=>({label:gradeName(g.grade),value:compare?g.average:g.progress})),{percentages:true}), 'tomato')}${card('تحلیل وضعیت کانون',`<div class="co-report-metrics"><div>${coIcon('arrow',26)}<span>میانگین پیشرفت تحصیلی</span><strong>${percent(s.progress)}</strong></div><div><span class="co-tomato">🍅</span><span>مجموع پومودورو</span><strong>${num(s.pomodoros)}</strong></div><div>${coIcon('exam',26)}<span>میانگین نتیجه آزمون‌ها</span><strong>${percent(s.exam_average)}</strong></div></div>`,'chart')}${card('تحلیل توصیفی وضعیت تحصیلی',summaryHtml,'target')}${card('گزارش تفکیکی کلاس‌ها',classReports(students),'users')}<div class="co-report-details ${groupReport?'expanded':''}" id="coReportDetails">${card('عملکرد دانش‌آموزان',studentTable(students),'users')}</div><button class="btn ghost co-print" id="coPrint">${coIcon('print',18)} نسخه قابل چاپ</button></div>`;
+  $('#coCompare',el)?.addEventListener('click',()=>{compare=!compare;draw();});
+  $('#coGroupReport',el)?.addEventListener('click',()=>{groupReport=!groupReport;draw();$('#coReportDetails',el).scrollIntoView({behavior:'smooth',block:'start'});});
+  $('#coDownload',el)?.addEventListener('click',()=>downloadReport(d));
+  $('#coPrint',el).onclick=()=>printOverlay(`<div dir="rtl"><h1>${esc(state.me.center?.name||'کانون آشتیانی')} — گزارش مشاور</h1><p>${jdate(today())}</p>${studentTable(students)}</div>`,'گزارش مشاور');
+ };draw();
 }
 function classReports(students) {
  const groups=new Map();
@@ -838,6 +921,6 @@ const counselorDatabank = makeStudentDbView({ base: '/api/counselor', title: 'ب
 export const routes = [
  {path:'/home',view:dashboard}, {path:'/students',view:studentsView}, {path:'/databank',view:counselorDatabank}, {path:'/insights',view:insightsView}, {path:'/students/:id',view:profileView},
  {path:'/submissions',view:submissionsView}, {path:'/study',view:studyView}, {path:'/exams',view:examsView}, {path:'/plans',view:plansView}, {path:'/exam-builder',view:examBuilderView}, {path:'/assignments',view:counselorAssignments},
- {path:'/sessions',view:sessionsView}, {path:'/search',view:counselorSearch}, {path:'/announcements',view:counselorAnnounce}, {path:'/excuses',view:counselorExcuses}, {path:'/calendar',view:counselorCalendar}, {path:'/report-cards',view:reportCardsView}, {path:'/reports',view:reportsView}, {path:'/progress',view:(el,p,me)=>reportsView(el,p,me,true)},
- {path:'/online',view:counselorOnlineView}, {path:'/messages',view:messagesView}, {path:'/messages/:id',view:messagesView}, {path:'/account',view:accountView}, {path:'/announcements',view:announcementsView}, {path:'/more',view:moreView},
+ {path:'/sessions',view:sessionsView}, {path:'/search',view:counselorSearch}, {path:'/announcements',view:counselorAnnounce}, {path:'/excuses',view:counselorExcuses}, {path:'/attendance',view:teacherAttendance}, {path:'/attendance/:id',view:teacherAttendance}, {path:'/calendar',view:counselorCalendar}, {path:'/report-cards',view:reportCardsView}, {path:'/reports',view:reportsView}, {path:'/progress',view:(el,p,me)=>reportsView(el,p,me,true)},
+ {path:'/online',view:counselorOnlineView}, {path:'/notes',view:renderStaffNotes}, {path:'/messages',view:messagesView}, {path:'/messages/:id',view:messagesView}, {path:'/account',view:accountView}, {path:'/announcements',view:announcementsView}, {path:'/more',view:moreView},
 ];

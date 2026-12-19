@@ -122,48 +122,9 @@ async function assignments(el) {
     ${isImgPath(u.file_path) ? `<div style="margin-top:8px"><a href="/uploads/${esc(u.file_path)}" target="_blank"><img src="/uploads/${esc(u.file_path)}" alt="${esc(u.file_name || 'تکلیف')}" style="max-height:150px;border-radius:10px;border:1px solid var(--line)"></a></div>` : ''}
     ${u.teacher_comment ? `<div class="small" style="margin-top:6px"><b>نظر معلم:</b> ${esc(u.teacher_comment)}</div>` : ''}</div>`).join('')}</div></div>` : '';
 
-  el.innerHTML = `<div class="card" style="margin-bottom:16px;border-right:4px solid var(--brand,#0b6b70)"><div class="row wrap between"><div><div class="card-title" style="margin-bottom:4px">${icon('upload', { size: 18 })} بارگذاری عکس یا فایل تکلیف برای معلم</div><div class="small muted">عکس دفتر، برگه تمرین یا فایل تکلیف انجام‌شده را مستقیماً برای معلم خود بفرستید تا بررسی و تأیید شود.</div></div><button class="btn" id="uploadDirectHw">${icon('image', { size: 16 })} ارسال عکس / فایل تکلیف</button></div></div>
-    <div class="seg" style="margin-bottom:16px">${[['todo', ' در انتظار'], ['overdue', ' دیرکرد'], ['sent', ' ارسال‌شده'], ['all', 'همه']].map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${l} ${k !== 'all' ? `(${fa(cnt(k))})` : ''}</button>`).join('')}</div><div class="stack" id="asgList"></div>${directHtml}`;
+  el.innerHTML = `<div class="seg" style="margin-bottom:16px">${[['todo', ' در انتظار'], ['overdue', ' دیرکرد'], ['sent', ' ارسال‌شده'], ['all', 'همه']].map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${l} ${k !== 'all' ? `(${fa(cnt(k))})` : ''}</button>`).join('')}</div><div class="stack" id="asgList"></div>${directHtml}`;
   draw();
   on(el, 'click', '[data-tab]', (e, b) => { tab = b.dataset.tab; $$('[data-tab]', el).forEach((x) => x.classList.toggle('on', x === b)); draw(); });
-  on(el, 'click', '#uploadDirectHw', () => {
-    if (!hw.teachers.length) return toast('هنوز معلمی برای کلاس شما ثبت نشده است', 'err');
-    modal({
-      title: `${icon('upload', { size: 16 })} ارسال عکس یا فایل تکلیف برای معلم`,
-      body: `<div class="stack">
-        <div class="field"><label>انتخاب معلم</label><select class="input" name="teacher_id">${hw.teachers.map((t) => `<option value="${t.id}">${esc(t.full_name)}${t.subjects ? ` (${esc(t.subjects)})` : ''}</option>`).join('')}</select></div>
-        <div class="form-grid"><div class="field"><label>عنوان تکلیف</label><input class="input" name="title" required placeholder="مثلاً: تمرین صفحه ۴۵"></div><div class="field"><label>نام درس (اختیاری)</label><input class="input" name="subject" placeholder="مثلاً: ریاضی"></div></div>
-        <div class="field"><label>توضیح برای معلم (اختیاری)</label><textarea class="input" name="note" placeholder="توضیح کوتاه درباره تکلیف..."></textarea></div>
-        <div class="field"><label>عکس یا فایل تکلیف (تصویر، PDF، Word یا ZIP — حداکثر ۸ مگابایت)</label><input class="input" type="file" name="file" accept="image/*,.pdf,.doc,.docx,.zip,.txt" required></div>
-        <div id="hwFilePreview"></div></div>`,
-      onOpen: (m) => {
-        m.querySelector('[name=file]').onchange = (ev) => {
-          const f = ev.target.files[0];
-          const pv = m.querySelector('#hwFilePreview');
-          if (f && f.type.startsWith('image/')) {
-            const url = URL.createObjectURL(f);
-            pv.innerHTML = `<img src="${url}" alt="پیش‌نمایش" style="max-height:170px;border-radius:10px;border:1px solid var(--line)">`;
-          } else pv.innerHTML = '';
-        };
-      },
-      actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
-        label: 'ارسال برای معلم', onClick: async (m) => {
-          const f = m.querySelector('[name=file]').files[0];
-          if (!f) throw new Error('لطفاً عکس یا فایل تکلیف را انتخاب کنید');
-          const file = await fileToData(f);
-          await post('/api/student/homework-uploads', {
-            teacher_id: Number(m.querySelector('[name=teacher_id]').value),
-            title: m.querySelector('[name=title]').value.trim() || 'تکلیف ارسالی',
-            subject: m.querySelector('[name=subject]').value.trim(),
-            note: m.querySelector('[name=note]').value.trim(),
-            file,
-          });
-          toast('فایل تکلیف با موفقیت برای معلم ارسال شد', 'ok');
-          assignments(el);
-        },
-      }],
-    });
-  });
   on(el, 'click', '[data-submit]', (e, b) => {
     const a = list.find((x) => x.id === Number(b.dataset.submit));
     const late = countdown(a.deadline).late;
@@ -171,11 +132,13 @@ async function assignments(el) {
       title: `${icon('upload', { size: 16 })} ارسال «${esc(a.title)}»`,
       body: `${late ? '<div class="badge red" style="margin-bottom:10px">مهلت تمام شده؛ ارسال با برچسب دیرکرد ثبت می‌شود</div>' : `<div style="margin-bottom:10px">${cdHtml(a.deadline)}</div>`}
         <div class="stack"><div class="field"><label>یادداشت برای معلم</label><textarea class="input" name="note" placeholder="مثلاً: پاسخ تمرین ۳ را با دو روش نوشتم">${esc(a.note || '')}</textarea></div>
-        <div class="field"><label>فایل تکلیف (تصویر، PDF، Word یا ZIP — حداکثر ۸ مگابایت)</label><input class="input" type="file" name="file" accept="image/*,.pdf,.doc,.docx,.zip,.txt"></div></div>`,
+        <div class="field"><label>فایل یا عکس‌های تکلیف (امکان انتخاب چند عکس — حداکثر ۸ مگابایت برای هر فایل)</label><input class="input" type="file" name="file" accept="image/*,.pdf,.doc,.docx,.zip,.txt" multiple></div></div>`,
       actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
         label: 'ارسال تکلیف ', onClick: async (m) => {
-          const file = await fileToData(m.querySelector('[name=file]').files[0]);
-          const r = await post(`/api/student/assignments/${a.id}/submit`, { note: m.querySelector('[name=note]').value, file });
+          const fl = [...(m.querySelector('[name=file]').files || [])].slice(0, 10);
+          const files = [];
+          for (const f of fl) files.push(await fileToData(f));
+          const r = await post(`/api/student/assignments/${a.id}/submit`, { note: m.querySelector('[name=note]').value, file: files[0] || null, files });
           if (r.reward) { confetti(60); toast(`آفرین! ${fa(r.reward)} امتیاز تشویقی گرفتی`, 'ok'); } else toast(r.late ? 'تکلیف با برچسب دیرکرد ثبت شد' : 'تکلیف ثبت شد', r.late ? '' : 'ok');
           assignments(el);
         },
@@ -496,14 +459,7 @@ setInterval(async () => {
   beep(t.phase === 'focus' ? 4 : 2);
   if (t.phase === 'focus') {
     if (!t.demo) {
-      try {
-        const r = await post('/api/student/pomodoro', { subject: t.subject, minutes: 25 });
-        if (r.points != null) {
-          try { if (state.me?.student) state.me.student.points = r.points; } catch { /* */ }
-          const pt = document.querySelector('[data-student-points]'); if (pt) pt.textContent = num(r.points);
-        }
-        toast(`یک پومودورو ${t.subject} ثبت شد! +۲ امتیاز${r.points != null ? ` (امتیاز کل: ${fa(r.points)})` : ''} — امروز: ${fa(r.today)} دقیقه`, 'ok');
-      } catch (e) { toast(e.message, 'err'); }
+      try { const r = await post('/api/student/pomodoro', { subject: t.subject, minutes: 25 }); toast(`یک پومودورو ${t.subject} ثبت شد! +۲ امتیاز (امروز: ${fa(r.today)} دقیقه)`, 'ok'); } catch (e) { toast(e.message, 'err'); }
     } else toast(' دوره تمرکز (حالت تست) تمام شد — در حالت تست، زمان ثبت نمی‌شود', 'ok');
     if (document.hidden && 'Notification' in window && Notification.permission === 'granted') new Notification('پایان پومودورو ', { body: 'آفرین! حالا ۵ دقیقه استراحت کن.' });
     timer.set({ ...t, phase: 'break', finishing: false, endAt: Date.now() + (t.demo ? POMO.demoBreak : POMO.brk) * 1000, total: t.demo ? POMO.demoBreak : POMO.brk, count: (t.count || 0) + 1 });
@@ -539,9 +495,6 @@ async function study(el) {
         ${d.week.plan.length ? d.week.plan.map((p) => `<div style="margin-bottom:12px"><div class="row between small"><b>${subjIcon(p.subject)} ${esc(p.subject)}</b><span>${fa(Math.min(p.done, p.target))} از ${fa(p.target)} ${p.done >= p.target ? icon('check-circle', { size: 14 }) : ''}</span></div>
           <div class="seg-bar" role="img" aria-label="${fa(Math.min(p.done, p.target))} از ${fa(p.target)}">${Array.from({ length: p.target }, (_, i) => `<i class="${i < p.done ? 'on' : ''}"></i>`).join('')}</div></div>`).join('') : empty('calendar', 'معلم هنوز برنامه هفتگی تعیین نکرده')}
         <div class="tiny muted">برنامه هر هفته توسط معلم تعیین و آخر هفته بررسی می‌شود؛ اجرا نکردن برنامه امتیاز منفی دارد.</div></div>
-      <div class="card"><div class="card-title"><span class="ib">${icon('calendar', { size: 18 })}</span>برنامه پومودوروی این ماه</div>
-        ${(d.week.month_plan || []).length ? d.week.month_plan.map((p) => `<div style="margin-bottom:12px"><div class="row between small"><b>${subjIcon(p.subject)} ${esc(p.subject)}</b><span>${fa(Math.min(p.done, p.target))} از ${fa(p.target)} ${p.done >= p.target ? icon('check-circle', { size: 14 }) : ''}</span></div>
-          <div class="seg-bar" role="img" aria-label="${fa(Math.min(p.done, p.target))} از ${fa(p.target)}">${Array.from({ length: p.target }, (_, i) => `<i class="${i < p.done ? 'on' : ''}"></i>`).join('')}</div></div>`).join('') : empty('calendar', 'معلم هنوز برنامه ماهانه تعیین نکرده')}</div>
     </div>
     <div class="card span2"><div class="card-title"><span class="ib slate">${icon('trend', { size: 18 })}</span>دقیقه‌های مطالعه ۷ روز اخیر</div>
       ${barChart(d.days.map((x) => ({ label: WEEKDAYS[faWeekday(x.date)], values: [x.minutes] })), [{ name: 'دقیقه مطالعه', color: '#0E9157' }], { height: 200, fmt: (v) => fa(Math.round(v)) })}
@@ -554,7 +507,6 @@ async function study(el) {
       <form class="card span2 stack" id="srForm" style="gap:12px">
         <div class="card-title"><span class="ib">${icon('file-text', { size: 18 })}</span>ثبت گزارش دستی مطالعه روزانه به مشاور</div>
         <p class="small muted" style="margin:0">زمان مطالعه و تعداد تست هر درس را جداگانه وارد کنید تا مشاور دقیقاً گزارش روزانه شما را ببیند.</p>
-        <div class="tiny muted">هر ۲۵ دقیقه مطالعه ۲ امتیاز دارد؛ سقف امتیاز ثبت دستی هر روز ۲۰ امتیاز است.</div>
         <div class="field" style="max-width:300px"><label>تاریخ مطالعه (شمسی)</label><div id="srDateWrap">${dateField('srDate', todayYmd, { minYear: 1403, maxYear: 1407 })}</div></div>
         <datalist id="srSubjList">${subjects.map((s) => `<option value="${esc(s)}">`).join('')}</datalist>
         <div class="stack" id="srRows" style="gap:10px"></div>
@@ -647,13 +599,12 @@ async function study(el) {
         note: $('[data-sr-note]', row).value.trim(),
       })).filter((x) => x.subject && x.minutes > 0);
       if (!items.length) throw Error('حداقل یک درس و مدت مطالعه معتبر وارد کنید');
-      const sr = await post('/api/student/study-reports', { report_date, items, note: $('#srNote', el).value.trim() });
+      await post('/api/student/study-reports', { report_date, items, note: $('#srNote', el).value.trim() });
       reportsCache = await api('/api/student/study-reports');
       renderSrList();
       const tabBtn = $('#studyModeTabs [data-smode="manual"]', el);
       if (tabBtn) tabBtn.innerHTML = `${icon('file-text', { size: 16 })} مدل ۲: گزارش دستی به مشاور (${fa(reportsCache.length)})`;
-      if (sr.points_total != null) { try { if (state.me?.student) state.me.student.points = sr.points_total; } catch { /* */ } const pt = document.querySelector('[data-student-points]'); if (pt) pt.textContent = num(sr.points_total); }
-      toast(`گزارش ثبت شد${sr.points_awarded ? ` — ${fa(sr.points_awarded)} امتیاز` : ''}${sr.points_total != null ? ` (امتیاز کل: ${fa(sr.points_total)})` : ''}`, 'ok');
+      toast('گزارش مطالعه روزانه برای مشاور ثبت و ارسال شد', 'ok');
     });
   };
   on(el, 'change', '[data-counselor-plan]', async (_e, checkbox) => {
@@ -749,13 +700,37 @@ async function learningPath(el) {
 const AVATARS = AVATAR_ICONS;
 async function profile(el, _p, me) {
   const d = await api('/api/student/profile');
-  setHead('پروفایل من', `${esc(d.info.full_name)} • پایه ${gradeName(d.info.grade)}`);
+  setHead('پروفایل من', `${esc(d.info.full_name)} • پایه ${gradeName(d.info.grade)}`, '<button class="btn sm primary" id="editMyInfo">ویرایش اطلاعات</button>');
+  $('#editMyInfo').onclick = () => modal({
+    title: 'ویرایش اطلاعات من',
+    body: `<form class="stack" id="stEditInfoForm">
+      <div class="form-grid">
+        <div class="field"><label>مدرسه</label><input class="input" name="school" value="${esc(d.info.school || '')}"></div>
+        <div class="field"><label>تاریخ تولد</label><input class="input ltr" name="birth_date" value="${esc(d.info.birth_date || '')}" placeholder="1390/01/01"></div>
+        <div class="field"><label>نام پدر</label><input class="input" name="father_name" value="${esc(d.info.father_name || '')}"></div>
+        <div class="field"><label>نام مادر</label><input class="input" name="mother_name" value="${esc(d.info.mother_name || '')}"></div>
+        <div class="field"><label>موبایل والدین</label><input class="input ltr" name="phone" value="${esc(d.info.parent_phone || '')}" placeholder="09..."></div>
+        <div class="field"><label>موبایل دوم</label><input class="input ltr" name="phone2" value="${esc(d.info.phone2 || '')}" placeholder="09..."></div>
+      </div>
+      <div class="field"><label>نشانی</label><input class="input" name="address" value="${esc(d.info.address || '')}"></div>
+    </form>`,
+    actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
+      label: 'ذخیره',
+      onClick: async (m) => {
+        const payload = formData($('#stEditInfoForm', m));
+        await put('/api/student/info', payload);
+        toast('اطلاعات با موفقیت ذخیره شد', 'ok');
+        profile(el, _p, me);
+        return true;
+      },
+    }],
+  });
   const today = faWeekday(me.today);
   const cats = {};
   d.ledger.forEach((l) => { cats[l.category] = (cats[l.category] || 0) + l.amount; });
   el.innerHTML = `<div class="grid c3">
     <div class="card tint-violet"><div class="row"><button class="avatar lg" id="avBtn" style="cursor:pointer;border:0" aria-label="تغییر آواتار"><img class="student-profile-character" src="${esc(isProfilePhoto(d.info.avatar) ? d.info.avatar : studentAvatarAsset(me))}" alt="آواتار من"></button><div class="grow"><h3>${esc(d.info.full_name)}</h3>
-      <div class="small muted">${esc(d.info.school || '')}</div><div class="small">پایه ${gradeName(d.info.grade)} • کلاس ${esc(d.info.class_name || '')}</div><div class="tiny muted">کد ملی: ${fa(d.info.national_code)} • تولد: ${jdate(d.info.birth_date)}</div></div></div>
+      <div class="small muted">${esc(d.info.school || '')}</div><div class="small">پایه ${gradeName(d.info.grade)} • کلاس ${esc(d.info.class_name || '')}</div><div class="tiny muted">کد ملی: ${fa(d.info.national_code)} • تولد: ${jdate(d.info.birth_date)}</div><button type="button" class="btn sm primary" id="editMyInfoCard" style="margin-top:10px">ویرایش اطلاعات</button></div></div>
       <button class="btn soft sm" style="margin-top:12px" id="avBtn2">${icon('edit', { size: 16 })} انتخاب آواتار</button> <button class="btn sm" id="photoBtn" style="margin-top:12px">${icon('camera', { size: 16 })} بارگذاری عکس من</button><p class="tiny muted">عکس شما در پروفایل و پنل نمایش داده می‌شود.</p></div>
     <div class="card"><div class="card-title"><span class="ib green">${icon('chart', { size: 18 })}</span>ترازنامه امتیاز</div>
       <div class="row" style="gap:10px"><div class="card flat grow center" style="padding:12px"><div class="pos" style="font-size:22px">${sgn(d.positive)}</div><div class="tiny muted">امتیاز مثبت</div></div>
@@ -764,21 +739,6 @@ async function profile(el, _p, me) {
     <div class="card"><div class="card-title"><span class="ib sun">${icon('bag', { size: 18 })}</span>خریدهای من</div>
       <div class="list">${d.purchased.map((p) => `<div class="list-item"><span class="ib">${icon(p.kind === 'video' ? 'video' : 'book', { size: 18 })}</span><div class="grow"><div class="small bold ellipsis">${esc(p.title)}</div><div class="tiny muted">کد پیگیری: ${esc(p.tracking_code)}</div></div>${p.download_url ? `<a class="btn sm soft" href="${esc(p.download_url)}" download>${icon('download', { size: 16 })}</a>` : ''}</div>`).join('') || empty('bag', '<a href="#/shop">سری به فروشگاه بزن</a>')}</div></div>
   </div>
-  <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('user', { size: 18 })}</span>ویرایش مشخصات من</div>
-    <form id="stuInfoForm" class="stack"><div class="form-grid">
-      <div class="field"><label>نام و نام خانوادگی</label><input class="input" name="full_name" value="${esc(d.info.full_name || '')}" required maxlength="80"></div>
-      <div class="field"><label>کد ملی</label><input class="input ltr" name="national_code" value="${esc(d.info.national_code || '')}" maxlength="10" inputmode="numeric" required></div>
-      <div class="field"><label>نام کاربری</label><input class="input ltr" name="username" value="${esc(d.info.username || '')}" maxlength="40" placeholder="خالی = بدون تغییر (۳ تا ۴۰ حرف انگلیسی یا عدد)"></div>
-      <div class="field"><label>مدرسه</label><input class="input" name="school" value="${esc(d.info.school || '')}" maxlength="100"></div>
-      <div class="field"><label>تاریخ تولد</label>${dateField('birth', d.info.birth_date, { minYear: 1380, maxYear: 1400 })}</div>
-      <div class="field"><label>شماره تماس والدین</label><input class="input ltr" name="phone" value="${esc(d.info.phone || '')}" maxlength="11" inputmode="tel"></div>
-      <div class="field"><label>شماره تماس دوم</label><input class="input ltr" name="phone2" value="${esc(d.info.phone2 || '')}" maxlength="11" inputmode="tel"></div>
-      <div class="field"><label>نام پدر</label><input class="input" name="father_name" value="${esc(d.info.father_name || '')}" maxlength="80"></div>
-      <div class="field"><label>نام مادر</label><input class="input" name="mother_name" value="${esc(d.info.mother_name || '')}" maxlength="80"></div>
-    </div>
-    <div class="field"><label>نشانی</label><textarea class="input" name="address" maxlength="300">${esc(d.info.address || '')}</textarea></div>
-    <div class="row" style="justify-content:flex-end"><button class="btn" type="submit">ذخیره مشخصات</button></div></form></div>
-  ${passwordCard()}
   <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib slate">${icon('calendar', { size: 18 })}</span>تقویم هفتگی کلاس‌ها</div>
     <div class="week-cal">${WEEKDAYS.map((w, i) => `<div class="day ${i === today ? 'today' : ''}"><div class="dn">${w}</div>${d.schedule.filter((s) => s.weekday === i).map((s) => `<div class="ses"><b>${subjIcon(s.subject)} ${esc(s.subject)}</b>${fa(s.start)} تا ${fa(s.end)}<div class="tiny muted">${esc(s.teacher || '')}</div></div>`).join('') || '<div class="tiny muted center">—</div>'}</div>`).join('')}</div></div>
   <div class="grid c2" style="margin-top:18px">
@@ -790,8 +750,6 @@ async function profile(el, _p, me) {
   </div>
   <div class="grid c2" style="margin-top:18px"><div class="card tint-yellow row wrap"><span class="ib">${icon('card', { size: 18 })}</span><div class="grow"><b>حق عضویت</b><div class="small muted">پرداخت کارت‌به‌کارت و بارگذاری رسید</div></div><a class="btn" href="#/payment">مشاهده</a></div>${passwordCard()}</div>`;
   bindPassword(el);
-  const infoForm = $('#stuInfoForm', el);
-  if (infoForm) infoForm.onsubmit = (e) => { e.preventDefault(); busy(e.submitter, async () => { const b = formData(infoForm); b.birth_date = readDate(el, 'birth'); await put('/api/student/info', b); toast('مشخصات ذخیره شد', 'ok'); window.roshdRefresh?.(); }); };
   const pickAv = () => modal({
     title: 'آواتارت را انتخاب کن', body: `<div class="av-grid" role="listbox" aria-label="آواتارها">${AVATARS.map((a) => `<button class="av-pick" data-av="${a}" aria-label="${a}">${icon(a, { size: 26 })}</button>`).join('')}</div>`,
     onOpen: (m, close) => on(m, 'click', '[data-av]', async (e, b) => { await put('/api/me/avatar', { avatar: b.dataset.av }); close(); toast('آواتار عوض شد', 'ok'); window.roshdRefresh(); }),

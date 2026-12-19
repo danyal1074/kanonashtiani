@@ -1,0 +1,326 @@
+/* پنل مدیریت کل سامانه — طراحی مدرن، خلوت و واکنش‌گرا */
+.adm-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  padding: 22px 24px;
+  color: #fff;
+  background: linear-gradient(125deg, #0f172a 0%, #134e4a 58%, #0f766e 100%);
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.adm-hero::after {
+  content: '';
+  position: absolute;
+  inset: -40% auto auto -10%;
+  width: 340px;
+  height: 340px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(45, 212, 191, 0.22), transparent 70%);
+  pointer-events: none;
+}
+.adm-hero-copy { position: relative; z-index: 1; }
+.adm-hero-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  margin-bottom: 10px;
+}
+.adm-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7);
+  animation: admPulse 1.8s infinite;
+  display: inline-block;
+}
+@keyframes admPulse {
+  0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7); }
+  70% { box-shadow: 0 0 0 8px rgba(52, 211, 153, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
+}
+.adm-hero h2 { margin: 0 0 4px; font-size: 22px; font-weight: 900; color: #fff; }
+.adm-hero p { margin: 0; font-size: 13px; color: rgba(255, 255, 255, 0.8); }
+.adm-hero-actions { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; }
+.adm-hero-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 0.18s, transform 0.15s;
+}
+.adm-hero-btn:hover { background: rgba(255, 255, 255, 0.22); transform: translateY(-1px); color: #fff; }
+.adm-hero-btn.primary { background: #14b8a6; border-color: #2dd4bf; color: #042f2e; }
+.adm-hero-btn.primary:hover { background: #2dd4bf; color: #042f2e; }
+
+/* KPI کارت‌های مدرن */
+.adm-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 16px;
+}
+.adm-kpi {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  padding: 16px 18px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  transition: border-color 0.18s, box-shadow 0.18s;
+}
+.adm-kpi:hover { border-color: #cbd5e1; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.07); }
+.adm-kpi-label { font-size: 12px; color: #64748b; font-weight: 700; }
+.adm-kpi-val { font-size: 24px; font-weight: 900; color: #0f172a; line-height: 1.3; margin-top: 4px; }
+.adm-kpi-sub { font-size: 11px; color: #64748b; margin-top: 4px; }
+.adm-kpi-ic {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.adm-kpi-ic.teal { background: #ccfbf1; color: #0f766e; }
+.adm-kpi-ic.blue { background: #dbeafe; color: #1d4ed8; }
+.adm-kpi-ic.violet { background: #ede9fe; color: #6d28d9; }
+.adm-kpi-ic.amber { background: #fef3c7; color: #b45309; }
+.adm-kpi-ic.rose { background: #ffe4e6; color: #be123c; }
+.adm-kpi-ic.emerald { background: #d1fae5; color: #047857; }
+
+/* نوار آنلاین زنده */
+.adm-live-strip {
+  margin-top: 16px;
+  background: linear-gradient(90deg, #f0fdfa, #f8fafc);
+  border: 1px solid #99f6e4;
+  border-radius: 18px;
+  padding: 14px 18px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.adm-live-nums { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
+.adm-live-stat { display: flex; flex-direction: column; }
+.adm-live-stat b { font-size: 18px; font-weight: 900; color: #0f172a; line-height: 1.2; }
+.adm-live-stat span { font-size: 11px; color: #475569; }
+.adm-online-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; width: 100%; }
+.adm-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f172a;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.adm-online-pill:hover { border-color: #0d9488; background: #f0fdfa; color: #0f766e; }
+
+/* تب‌های نقش در دایرکتوری کاربران */
+.adm-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.adm-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s;
+}
+.adm-tab:hover { border-color: #94a3b8; color: #0f172a; }
+.adm-tab.active {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15);
+}
+.adm-tab-cnt {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: #f1f5f9;
+  color: #334155;
+}
+.adm-tab.active .adm-tab-cnt { background: rgba(255, 255, 255, 0.18); color: #fff; }
+
+/* فیلتر بار */
+.adm-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  margin-bottom: 14px;
+}
+.adm-filter-bar .input { background: #fff; }
+
+/* بج‌های نقش رنگی */
+.adm-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.adm-role.student { background: #e0f2fe; color: #0369a1; }
+.adm-role.teacher { background: #d1fae5; color: #047857; }
+.adm-role.counselor { background: #ede9fe; color: #6d28d9; }
+.adm-role.manager { background: #fef3c7; color: #b45309; }
+.adm-role.admin { background: #0f172a; color: #fff; }
+
+.adm-user-cell { display: flex; align-items: center; gap: 10px; }
+.adm-av {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+  font-size: 14px;
+  flex: none;
+}
+.adm-av.student { background: #e0f2fe; color: #0369a1; }
+.adm-av.teacher { background: #d1fae5; color: #047857; }
+.adm-av.counselor { background: #ede9fe; color: #6d28d9; }
+.adm-av.manager { background: #fef3c7; color: #b45309; }
+.adm-av.admin { background: #e2e8f0; color: #0f172a; }
+.adm-av .adm-on-dot {
+  position: absolute;
+  bottom: -2px;
+  left: -2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #10b981;
+  border: 2px solid #fff;
+}
+
+.adm-actions { display: flex; flex-wrap: nowrap; gap: 4px; align-items: center; justify-content: flex-end; }
+.adm-imp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 0;
+  background: #0f766e;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s;
+}
+.adm-imp-btn:hover { background: #115e59; }
+.adm-imp-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.adm-ic-btn {
+  width: 31px;
+  height: 31px;
+  border-radius: 9px;
+  border: 1px solid #e2e8f0;
+  background: #fff;
+  color: #475569;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.adm-ic-btn:hover { border-color: #94a3b8; color: #0f172a; background: #f8fafc; }
+.adm-ic-btn.danger:hover { border-color: #fca5a5; color: #dc2626; background: #fef2f2; }
+
+/* نوار پیشرفت سرور */
+.adm-bar-track { width: 100%; height: 9px; border-radius: 999px; background: #e2e8f0; overflow: hidden; margin-top: 8px; }
+.adm-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #0d9488, #14b8a6); transition: width 0.3s; }
+.adm-bar-fill.warn { background: linear-gradient(90deg, #d97706, #f59e0b); }
+.adm-bar-fill.danger { background: linear-gradient(90deg, #dc2626, #ef4444); }
+
+/* تایم‌لاین لاگ ممیزی */
+.adm-audit-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #f1f5f9;
+  background: #f8fafc;
+}
+.adm-audit-item + .adm-audit-item { margin-top: 8px; }
+.adm-audit-badge {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: #e2e8f0;
+  color: #334155;
+  white-space: nowrap;
+}
+.adm-audit-badge.imp { background: #ccfbf1; color: #0f766e; }
+.adm-audit-badge.sec { background: #fef3c7; color: #b45309; }
+.adm-audit-badge.del { background: #ffe4e6; color: #be123c; }
+
+.adm-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+}
+
+@media (max-width: 960px) {
+  .adm-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .adm-hero { padding: 16px; border-radius: 18px; }
+  .adm-hero h2 { font-size: 18px; }
+  .adm-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .adm-kpi { padding: 12px; }
+  .adm-kpi-val { font-size: 19px; }
+  .adm-actions { flex-wrap: wrap; justify-content: flex-start; }
+}

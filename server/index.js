@@ -1,3 +1,4 @@
+import { recordUserActivity } from './activity.js';
 // نقطه ورود سرور «پلتفرم رشد نخبه»
 import './env.js'; // باید اول باشد (اندازه استخر نخ‌ها)
 import http from 'node:http';
@@ -22,6 +23,7 @@ import registerCounselor from './routes/counselor.js';
 import registerTextbooks from './routes/textbooks.js';
 import registerTextbookExercises from './routes/textbook-exercises.js';
 import registerQuestionBank from './routes/question-bank.js';
+import registerGroups from './routes/groups.js';
 
 ensureOnlineTable();
 const PORT = Number(process.env.PORT || 3000);
@@ -39,7 +41,7 @@ const ALLOWED_ORIGINS = new Set((process.env.ROSHD_ALLOWED_ORIGINS || '').split(
 const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' https: data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
 
 const router = new Router();
-[registerCommon, registerStudent, registerTeacher, registerManager, registerAdmin, registerCounselor, registerTextbooks, registerTextbookExercises, registerQuestionBank].forEach((r) => r(router));
+[registerCommon, registerStudent, registerTeacher, registerManager, registerAdmin, registerCounselor, registerTextbooks, registerTextbookExercises, registerQuestionBank, registerGroups].forEach((r) => r(router));
 router.get('/api/health', { auth: false }, () => {
   get('SELECT 1 x'); // اتصال به پایگاه داده زنده است
   return { ok: true, uptime_s: Math.round((Date.now() - metrics.started) / 1000) };
@@ -129,6 +131,7 @@ async function handle(req, res) {
         body: route.rawBody ? {} : (method !== 'GET' ? await readBody(req, pathname === '/api/admin/restore' ? 300 * 1024 * 1024 : (pathname.includes('/barpa-exams/upload') ? 50 * 1024 * 1024 : (pathname === '/api/qb/import/validate' ? 30 * 1024 * 1024 : undefined))) : {}),
         ip, handled: false,
       };
+      if (user && !impersonator && pathname !== '/api/me/ping' && !pathname.startsWith('/api/admin/monitor')) { recordUserActivity(user, pathname, method); }
       const out = await route.handler(ctx);
       if (!ctx.handled) sendJson(res, 200, out ?? { ok: true });
       return;

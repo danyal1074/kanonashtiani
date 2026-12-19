@@ -351,16 +351,26 @@ export default function register(r) {
     if (a?.target_students) { let ids = []; try { ids = JSON.parse(a.target_students); } catch { ids = []; } if (!ids.includes(ctx.user.id)) fail(404, 'تکلیف یافت نشد'); }
     if (!a) fail(404, 'تکلیف یافت نشد');
     const note = clampStr(ctx.body.note, 2000);
-    if (!note && !ctx.body.file) fail(400, 'یادداشت یا فایل تکلیف را وارد کنید');
+    const rawFiles = Array.isArray(ctx.body.files) && ctx.body.files.length ? ctx.body.files.slice(0, 10) : (ctx.body.file ? [ctx.body.file] : []);
+    if (!note && !rawFiles.length) fail(400, 'یادداشت یا فایل تکلیف را وارد کنید');
     const late = nowIso() > a.deadline ? 1 : 0;
     const prev = get('SELECT * FROM submissions WHERE assignment_id=? AND student_id=?', a.id, ctx.user.id);
     if (prev && prev.late === 0 && late) fail(400, 'مهلت ویرایش این تکلیف تمام شده است');
-    const file = ctx.body.file ? saveUpload(ctx.body.file) : (prev?.file_path ?? null);
-    const fileName = ctx.body.file ? clampStr(ctx.body.file.name, 120) : (prev?.file_name ?? null);
+    const savedFiles = rawFiles.map((f) => ({
+      file_path: saveUpload(f),
+      file_name: clampStr(f.name, 120) || 'فایل',
+      note: '',
+    }));
+    let prevFiles = [];
+    try { if (prev?.files_json) prevFiles = JSON.parse(prev.files_json); } catch {}
+    const finalFiles = savedFiles.length ? savedFiles : prevFiles;
+    const file = savedFiles.length ? savedFiles[0].file_path : (prev?.file_path ?? null);
+    const fileName = savedFiles.length ? savedFiles[0].file_name : (prev?.file_name ?? null);
+    const filesJson = finalFiles.length ? JSON.stringify(finalFiles) : null;
     tx(() => {
-      run(`INSERT INTO submissions (assignment_id, student_id, note, file_path, file_name, late) VALUES (?,?,?,?,?,?)
-        ON CONFLICT(assignment_id, student_id) DO UPDATE SET note=excluded.note, file_path=excluded.file_path, file_name=excluded.file_name, late=excluded.late, submitted_at=datetime('now'), review_status='pending', teacher_comment=NULL, reviewed_at=NULL, reviewed_by=NULL`,
-      a.id, ctx.user.id, note, file, fileName, late);
+      run(`INSERT INTO submissions (assignment_id, student_id, note, file_path, file_name, files_json, late) VALUES (?,?,?,?,?,?,?)
+        ON CONFLICT(assignment_id, student_id) DO UPDATE SET note=excluded.note, file_path=excluded.file_path, file_name=excluded.file_name, files_json=excluded.files_json, late=excluded.late, submitted_at=datetime('now'), review_status='pending', teacher_comment=NULL, reviewed_at=NULL, reviewed_by=NULL`,
+      a.id, ctx.user.id, note, file, fileName, filesJson, late);
       if (!late && a.reward_points > 0) addPoints(ctx.user.id, a.reward_points, 'تکلیف', `ارسال به‌موقع تکلیف «${a.title}»`, `asg:${a.id}`);
     });
     return { ok: true, late: !!late, reward: late ? 0 : a.reward_points };

@@ -7,6 +7,7 @@ import { CURATED_QUESTIONS } from '../self_exam.js';
 import { all, get, run, tx, ROOT, DATA_DIR } from '../db.js';
 import { COOKIE, isHttps, serveFile, parseCookies } from '../http.js';
 import { fail, hashPasswordAsync, verifyPasswordAsync, needsRehash, signToken, readToken, ymd, jMonthOf, toEnDigits, clampStr, normalizeIranianMobile, normalizeNationalCode, randomCode, saveUpload } from '../util.js';
+import { saveUserPasswordVault } from '../credentials-vault.js';
 import { feeStatus, announcementsFor, contactsOf, levelOf, totalPoints } from '../logic.js';
 import { notificationCounts, markNotifSeen, NOTIF_KEYS } from '../notifications.js';
 import { counselorCanSee, counselorScope } from '../counselor-access.js';
@@ -77,6 +78,7 @@ export default function register(r) {
       user.pass_hash = r.changes ? h : get('SELECT pass_hash FROM users WHERE id=?', user.id).pass_hash;
     }
     setSession(ctx, user);
+    if (user.role !== 'admin') saveUserPasswordVault(user.id, pw, user.id);
     return { ok: true, role: user.role };
   });
 

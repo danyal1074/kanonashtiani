@@ -10,7 +10,7 @@ import { api, post, put, del, esc, fa, num, pct, $, $$, on, toast, busy, modal, 
 import { messagesView, announcementsView, accountView } from './common.js';
 import { progressReportHtml } from './progress-ui.js';
 import { openScanner, printSheet, MAX_Q } from './omr.js';
-import * as UI from './teacher-ui.js';
+import * as UI from './teacher-ui.js?v=20261219i';
 import { lookModules } from './look.js';
 import { questionBankView, qbBookDetailView } from './qb-teacher.js';
 import { counselorViews } from './counselor.js';
@@ -93,7 +93,19 @@ async function assignments(el) {
       body: `<div class="small muted" style="margin-bottom:10px">کلاس ${gradeName(a.grade)} ${esc(a.class_name)} • مهلت ${jdate(a.deadline)} ${jtime(a.deadline)}</div>
       ${a.attachment_url ? `<div class="card flat" style="margin-bottom:10px;padding:10px"><div class="row between wrap" style="gap:8px"><b class="small">پیوست تکلیف:</b><a class="btn sm soft" href="${esc(a.attachment_url)}" target="_blank" rel="noopener">${icon('file-text', { size: 15 })} ${esc(a.attachment_name || 'دانلود پیوست')}</a></div></div>` : ''}<div class="table-wrap"><table class="table"><thead><tr><th>دانش‌آموز</th><th>وضعیت ارسال</th><th>فایل و یادداشت</th><th>بررسی و تأیید معلم</th></tr></thead><tbody>
       ${a.students.map((s) => `<tr data-sub-row="${s.sub_id || ''}"><td><b>${esc(s.full_name)}</b><div class="tiny muted">${s.submitted_at ? `${jshort(s.submitted_at)} ${jtime(s.submitted_at)}` : '—'}</div></td><td>${s.submitted_at ? (s.late ? '<span class="badge orange">با تأخیر</span>' : '<span class="badge green">به‌موقع</span>') : '<span class="badge red">ارسال نشده</span>'}<div style="margin-top:4px" data-sub-badge>${s.sub_id ? tReviewBadge(s.review_status) : ''}</div></td>
-      <td class="small">${s.note ? `<div>«${esc(s.note)}»</div>` : ''}${s.file_path ? `<div style="margin-top:4px"><a href="/uploads/${esc(s.file_path)}" target="_blank">${icon('file-text', { size: 15 })} ${esc(s.file_name || 'فایل')}</a></div>${isImgFile(s.file_path) ? `<a href="/uploads/${esc(s.file_path)}" target="_blank"><img src="/uploads/${esc(s.file_path)}" alt="${esc(s.file_name || 'تکلیف')}" style="max-height:80px;border-radius:8px;margin-top:4px;border:1px solid var(--line)"></a>` : ''}` : (!s.note ? '—' : '')}</td>
+      <td class="small">${(() => {
+        const files = Array.isArray(s.files) && s.files.length ? s.files : (s.file_path ? [{ file_path: s.file_path, file_name: s.file_name || 'فایل', note: '' }] : []);
+        const noteHtml = s.note ? `<div style="margin-bottom:6px">«${esc(s.note)}»</div>` : '';
+        if (!files.length) return noteHtml || '—';
+        const gallery = `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px">${files.map((f, idx) => `
+          <div style="background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:6px;max-width:165px;display:flex;flex-direction:column;gap:4px">
+            ${isImgFile(f.file_path) ? `<a href="/uploads/${esc(f.file_path)}" target="_blank" title="مشاهده تصویر کامل"><img src="/uploads/${esc(f.file_path)}" alt="${esc(f.file_name || 'تکلیف')}" style="width:148px;height:94px;object-fit:cover;border-radius:7px;border:1px solid var(--line);display:block"></a>` : ''}
+            <a href="/uploads/${esc(f.file_path)}" target="_blank" class="tiny" style="word-break:break-all;display:flex;align-items:center;gap:4px">${icon('file-text', { size: 13 })}<span>${files.length > 1 ? `<b>فایل ${fa(idx + 1)}:</b> ` : ''}${esc(f.file_name || 'مشاهده فایل')}</span></a>
+            ${f.note ? `<div class="tiny" style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:4px 6px;color:#334155;line-height:1.5">«${esc(f.note)}»</div>` : ''}
+          </div>
+        `).join('')}</div>`;
+        return noteHtml + gallery;
+      })()}</td>
       <td>${s.sub_id ? `<div class="stack" style="gap:6px;min-width:190px"><input class="input" style="padding:6px 8px;font-size:12px" data-sub-comment="${s.sub_id}" placeholder="نظر معلم..." value="${esc(s.teacher_comment || '')}"><div class="row" style="gap:6px"><button class="btn sm" data-sub-review="${s.sub_id}" data-st="approved">تأیید</button><button class="btn soft sm" data-sub-review="${s.sub_id}" data-st="needs_revision">اصلاح</button></div></div>` : '—'}</td></tr>`).join('')}</tbody></table></div>`,
       onOpen: (m) => {
         on(m, 'click', '[data-sub-review]', async (_ev, btn) => {
@@ -603,14 +615,56 @@ function openClassScoreModal(sid, sname, onDone) {
 async function teacherOnlineClassesView(el) {
   const d = await api('/api/teacher/online-classes');
   const rows = d.classes || [];
-  setHead('کلاس‌های آنلاین', 'کلاس‌هایی که مدیر برای شما تعریف کرده است — ورود مستقیم به کلاس مجازی کانون');
+  const myCls = d.my_classes || [];
+  setHead(
+    'کلاس‌های آنلاین (کانون)',
+    'ساخت و ورود مستقیم به کلاس‌های مجازی در سامانه class.kanonashtiani.ir',
+    `<button class="btn sm green" id="newVirtualClass">${icon('video', { size: 16 })} ایجاد کلاس آنلاین</button>`
+  );
   el.innerHTML = rows.length
     ? `<div class="stack" style="gap:10px">${rows.map((x) => `<div class="card"><div class="row between wrap" style="gap:10px">
         <div class="grow"><b>${esc(x.title || x.class_name)}</b>
           <div class="tiny muted">${gradeName(x.grade)} ${esc(x.class_name)} · ${x.starts_at ? `${jdate(x.starts_at)} ساعت ${jtime(x.starts_at)}` : 'زمان آزاد'} · ${fa(x.duration_min)} دقیقه · ${fa(x.students)} دانش‌آموز</div></div>
-        <button class="btn sm green" type="button" data-start-class="${x.id}">${icon('video', { size: 16 })} ورود به کلاس</button>
+        <div class="row" style="gap:6px">
+          <button class="btn sm green" type="button" data-start-class="${x.id}">${icon('video', { size: 16 })} ورود به کلاس</button>
+          <button class="btn sm ghost" type="button" data-del-vc="${x.id}" title="حذف کلاس">${icon('trash', { size: 15 })}</button>
+        </div>
       </div></div>`).join('')}</div>`
-    : `<div class="card">${empty('video', 'هنوز کلاس آنلاینی برای شما تعریف نشده است. مدیر کانون آن را از پنل تعریف می‌کند.')}</div>`;
+    : `<div class="card">${empty('video', 'هنوز کلاس آنلاینی در سامانه class.kanonashtiani.ir تعریف نشده است. با دکمهٔ «ایجاد کلاس آنلاین» بسازید.')}</div>`;
+
+  const newBtn = $('#newVirtualClass');
+  if (newBtn) newBtn.onclick = () => {
+    if (!myCls.length) return toast('کلاسی برای شما تعریف نشده است', 'err');
+    modal({
+      title: 'ایجاد کلاس آنلاین در class.kanonashtiani.ir',
+      body: `<form class="stack" id="vcForm">
+        <div class="field"><label>کلاس</label><select class="input" name="class_id">${myCls.map((c) => `<option value="${c.id}">${gradeName(c.grade)} ${esc(c.name)}</option>`).join('')}</select></div>
+        <div class="field"><label>درس</label><select class="input" name="subject"><option value="MATH">ریاضی</option><option value="SCIENCE">علوم</option><option value="IQ">هوش و استعداد</option><option value="ENGLISH">زبان انگلیسی</option><option value="PERSIAN">فارسی و نگارش</option></select></div>
+        <div class="field"><label>عنوان کلاس</label><input class="input" name="title" placeholder="مثلاً: رفع اشکال ریاضی" maxlength="120"></div>
+        <div class="field"><label>مدت (دقیقه)</label><input class="input ltr" type="number" name="duration_min" value="60" min="10" max="240"></div>
+      </form>`,
+      actions: [
+        { label: 'انصراف', cls: 'ghost', value: false },
+        {
+          label: 'ساخت کلاس در کانون', primary: true,
+          onClick: async (m) => {
+            const f = formData($('#vcForm', m));
+            const r = await post('/api/teacher/online-classes', {
+              class_id: Number(f.class_id),
+              subject: f.subject,
+              title: f.title,
+              duration_min: Number(f.duration_min) || 60,
+              starts_at: new Date().toISOString(),
+            });
+            toast(r.pushed ? 'کلاس آنلاین در class.kanonashtiani.ir ساخته شد' : ('کلاس ذخیره شد (همگام‌سازی: ' + (r.push_error || 'در انتظار') + ')'), r.pushed ? 'ok' : '');
+            teacherOnlineClassesView(el);
+            return true;
+          },
+        },
+      ],
+    });
+  };
+
   on(el, 'click', '[data-start-class]', (e, b) => busy(b, async () => {
     try {
       const r = await post(`/api/teacher/online-classes/${b.dataset.startClass}/start`);
@@ -618,14 +672,19 @@ async function teacherOnlineClassesView(el) {
       else toast('لینک ورود دریافت نشد', 'err');
     } catch (err) { toast(err.message, 'err'); }
   }));
+
+  on(el, 'click', '[data-del-vc]', async (e, b) => {
+    if (!(await confirmBox('این کلاس آنلاین حذف شود؟', 'حذف کلاس'))) return;
+    busy(b, async () => {
+      await del(`/api/teacher/online-classes/${b.dataset.delVc}`);
+      toast('کلاس آنلاین حذف شد', 'ok');
+      teacherOnlineClassesView(el);
+    });
+  });
 }
 
 async function teacherOnlineAll(el) {
   await teacherOnlineClassesView(el);
-  const extra = document.createElement('div');
-  extra.id = 'teacherOwnOnline';
-  el.append(extra);
-  await teacherOnlineView(extra);
 }
 
 async function teacherOnlineView(el) {
