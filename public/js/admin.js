@@ -68,7 +68,7 @@ async function home(el) {
   const [d, stats] = await Promise.all([api('/api/admin/overview'), api('/api/admin/stats')]);
   const c = d.centers[0] || { name: 'کانون آشتیانی', slug: 'kanonashtiani', color: '#0f766e', logo: '🌟' };
   const st = stats[0] || { students: 0, teachers: 0, counselors: 0, managers: 0, classes: 0, exams: 0, questions: 0, textbooks: 0, balance: 0, payments: { approved: { n: 0, sum: 0 }, pending: 0 }, attendance: { records: 0, present: 0 }, byGrade: [] };
-  const act = d.activity || { online: 0, today: 0, week: 0, month: 0, onlineStudents: [] };
+  const act = d.activity || { online_now: 0, today_unique: 0, today_hits: 0, week_unique: 0, month_unique: 0, online_users: [] };
   const attPct = st.attendance.records ? `${fa(Math.round((st.attendance.present / st.attendance.records) * 100))}٪` : '—';
 
   setHead('پنل مدیریت کل سامانه', `کنترل کامل ${c.name}، دسترسی به پنل همه کاربران و پایش زنده`);
@@ -76,7 +76,7 @@ async function home(el) {
   el.innerHTML = `
     <section class="adm-hero">
       <div class="adm-hero-copy">
-        <div class="adm-hero-kicker"><span class="adm-live-dot"></span> ${fa(act.online || 0)} دانش‌آموز آنلاین همین الان</div>
+        <div class="adm-hero-kicker"><span class="adm-live-dot"></span> ${fa(act.online_now || 0)} کاربر آنلاین همین الان</div>
         <h2>${esc(c.name)} — مرکز فرماندهی سامانه</h2>
         <p>دسترسی مستقیم به پنل مدیران، معلمان، مشاوران و دانش‌آموزان • پایش زنده و پشتیبان‌گیری</p>
       </div>
@@ -125,17 +125,17 @@ async function home(el) {
 
     <div class="adm-live-strip">
       <div class="adm-live-nums">
-        <div class="adm-live-stat"><b><span class="adm-live-dot" style="margin-left:6px"></span>${fa(act.online || 0)}</b><span>آنلاین الان</span></div>
-        <div class="adm-live-stat"><b>${fa(act.today || 0)}</b><span>بازدید امروز</span></div>
-        <div class="adm-live-stat"><b>${fa(act.week || 0)}</b><span>این هفته</span></div>
-        <div class="adm-live-stat"><b>${fa(act.month || 0)}</b><span>این ماه</span></div>
+        <div class="adm-live-stat"><b><span class="adm-live-dot" style="margin-left:6px"></span>${fa(act.online_now || 0)} نفر</b><span>آنلاین الان (همه نقش‌ها)</span></div>
+        <div class="adm-live-stat"><b>${fa(act.today_unique || 0)} نفر</b><span>فعال امروز (${fa(act.today_hits || 0)} فعالیت)</span></div>
+        <div class="adm-live-stat"><b>${fa(act.week_unique || 0)} نفر</b><span>فعال این هفته</span></div>
+        <div class="adm-live-stat"><b>${fa(act.month_unique || 0)} نفر</b><span>فعال ${esc(act.month_label || 'این ماه')}</span></div>
       </div>
-      <a class="btn sm soft" href="#/monitor">مشاهده گزارش کامل زنده</a>
-      ${(act.onlineStudents || []).length ? `
+      <a class="btn sm soft" href="#/monitor">مشاهده گزارش زنده فعالیت‌ها</a>
+      ${(act.online_users || []).length ? `
         <div class="adm-online-pills">
-          ${act.onlineStudents.slice(0, 12).map((s) => `
+          ${act.online_users.slice(0, 14).map((s) => `
             <button type="button" class="adm-online-pill" data-imp="${s.id}" title="ورود به پنل ${esc(s.full_name)}">
-              <span class="adm-live-dot"></span>${esc(s.full_name)} <span class="tiny muted">(${esc(s.last_page || 'آنلاین')})</span>
+              <span class="adm-live-dot"></span>${esc(s.full_name)} <span class="adm-role ${s.role === 'teacher' && s.is_counselor ? 'counselor' : s.role}" style="font-size:10px;padding:1px 6px">${esc(ROLE_NAMES[s.role] || s.role)}</span> <span class="tiny muted">${esc(s.last_action || s.last_page || 'آنلاین')}</span>
             </button>
           `).join('')}
         </div>` : ''}
@@ -484,44 +484,49 @@ async function monitor(el) {
   const d = await api('/api/admin/monitor');
   const s = d.server;
   const m = d.metrics || {};
-  const act = d.activity || { online: 0, today: 0, week: 0, month: 0, onlineStudents: [] };
-  const heapPct = s.heap_total_mb ? Math.min(100, Math.round((s.heap_used_mb / s.heap_total_mb) * 100)) : 0;
-  const heapCls = heapPct > 85 ? 'danger' : (heapPct > 65 ? 'warn' : '');
+  const act = d.activity || { online_now: 0, today_unique: 0, today_hits: 0, week_unique: 0, month_unique: 0, online_users: [], today_users: [], recent_events: [] };
+  const ramPct = Number(s.ram_pct || 0);
+  const ramCls = ramPct > 88 ? 'danger' : (ramPct > 72 ? 'warn' : '');
+  const diskPct = Number(s.disk_pct || 0);
+  const diskCls = diskPct > 88 ? 'danger' : (diskPct > 72 ? 'warn' : '');
+  const ramUsedGb = ((s.ram_used_mb || 0) / 1024).toFixed(1);
+  const ramTotalGb = ((s.ram_total_mb || 0) / 1024).toFixed(1);
 
-  setHead('مانیتورینگ زنده و لاگ ممیزی', 'سلامت سرور، کاربران آنلاین و تاریخچه عملیات حساس سامانه', '<button class="btn sm soft" id="monRefresh">' + icon('refresh', { size: 15 }) + ' بروزرسانی</button>');
+  setHead('مانیتورینگ زنده و فعالیت کاربران', 'پایش لحظه‌ای کارهایی که کاربران در پنل‌ها انجام می‌دهند + وضعیت واقعی منابع سرور', '<button class="btn sm soft" id="monRefresh">' + icon('refresh', { size: 15 }) + ' بروزرسانی زنده</button>');
 
   el.innerHTML = `
     <div class="adm-kpi-grid" style="margin-top:0">
       <div class="adm-kpi">
         <div>
-          <div class="adm-kpi-label">آپتایم سرور</div>
+          <div class="adm-kpi-label">آپتایم و پردازنده سرور</div>
           <div class="adm-kpi-val" style="font-size:18px">${fmtUptime(s.uptime_s)}</div>
-          <div class="adm-kpi-sub">Node ${esc(s.node_version)}</div>
+          <div class="adm-kpi-sub">${fa(s.cpu_cores || 1)} هسته CPU • بار سیستم: ${fa(s.load_1m ?? 0)} • بدون محدودیت</div>
         </div>
         <span class="adm-kpi-ic emerald">${icon('check', { size: 22 })}</span>
       </div>
       <div class="adm-kpi">
         <div class="grow">
-          <div class="adm-kpi-label">مصرف حافظه (RAM)</div>
-          <div class="adm-kpi-val" style="font-size:18px">${fa(s.rss_mb)} مگابایت</div>
-          <div class="adm-kpi-sub">Heap: ${fa(s.heap_used_mb)} / ${fa(s.heap_total_mb)} MB</div>
-          <div class="adm-bar-track"><div class="adm-bar-fill ${heapCls}" style="width:${heapPct}%"></div></div>
+          <div class="adm-kpi-label">حافظه واقعی سرور (RAM)</div>
+          <div class="adm-kpi-val" style="font-size:18px">${fa(ramUsedGb)} از ${fa(ramTotalGb)} گیگابایت</div>
+          <div class="adm-kpi-sub">مصرف برنامه رشد: ${fa(s.rss_mb)} مگابایت (${fa(ramPct)}٪ کل سرور)</div>
+          <div class="adm-bar-track"><div class="adm-bar-fill ${ramCls}" style="width:${ramPct}%"></div></div>
         </div>
         <span class="adm-kpi-ic blue">${icon('chart', { size: 22 })}</span>
       </div>
       <div class="adm-kpi">
         <div>
-          <div class="adm-kpi-label">درخواست‌ها و خطاها</div>
+          <div class="adm-kpi-label">درخواست‌ها و سلامت</div>
           <div class="adm-kpi-val" style="font-size:18px">${num(m.requests || 0)}</div>
-          <div class="adm-kpi-sub">خطای ۵۰۰: ${fa(m.errors || 0)} • میانگین: ${fa(m.avg_ms || 0)}ms</div>
+          <div class="adm-kpi-sub">خطای ۵۰۰: ${fa(m.errors || 0)} • میانگین پاسخ: ${fa(m.avg_ms || 0)}ms</div>
         </div>
         <span class="adm-kpi-ic violet">${icon('shield', { size: 22 })}</span>
       </div>
       <div class="adm-kpi">
-        <div>
-          <div class="adm-kpi-label">فضای ذخیره‌سازی</div>
-          <div class="adm-kpi-val" style="font-size:18px">${kb(s.db_size)}</div>
-          <div class="adm-kpi-sub">آپلودها: ${kb(s.uploads_size)} (${fa(s.uploads_count)} فایل)</div>
+        <div class="grow">
+          <div class="adm-kpi-label">فضای دیسک واقعی سرور</div>
+          <div class="adm-kpi-val" style="font-size:18px">${s.disk_total_gb ? `${fa(s.disk_free_gb)} از ${fa(s.disk_total_gb)} گیگ آزاد` : kb(s.db_size)}</div>
+          <div class="adm-kpi-sub">دیتابیس: ${kb(s.db_size)} • آپلودها: ${kb(s.uploads_size)} (${fa(s.uploads_count)} فایل)</div>
+          ${s.disk_total_gb ? `<div class="adm-bar-track"><div class="adm-bar-fill ${diskCls}" style="width:${diskPct}%"></div></div>` : ''}
         </div>
         <span class="adm-kpi-ic amber">${icon('database', { size: 22 })}</span>
       </div>
@@ -529,29 +534,74 @@ async function monitor(el) {
 
     <div class="grid c2" style="margin-top:16px">
       <div class="card">
-        <div class="card-title"><span class="ib green">${icon('users', { size: 18 })}</span>کاربران آنلاین همین الان (${fa(act.online || 0)})</div>
-        <div class="row wrap" style="gap:10px;margin-bottom:12px">
-          <span class="badge green">امروز: ${fa(act.today || 0)} نفر</span>
-          <span class="badge blue">این هفته: ${fa(act.week || 0)} نفر</span>
-          <span class="badge">این ماه: ${fa(act.month || 0)} نفر</span>
+        <div class="card-title"><span class="ib green">${icon('users', { size: 18 })}</span>افراد آنلاین همین الان (${fa(act.online_now || 0)} نفر)</div>
+        <div class="row wrap" style="gap:8px;margin-bottom:12px">
+          <span class="badge green">فعال امروز: ${fa(act.today_unique || 0)} نفر (${fa(act.today_hits || 0)} فعالیت)</span>
+          <span class="badge blue">این هفته: ${fa(act.week_unique || 0)} نفر</span>
+          <span class="badge">${esc(act.month_label || 'این ماه')}: ${fa(act.month_unique || 0)} نفر</span>
         </div>
-        <div class="list">
-          ${(act.onlineStudents || []).map((u) => `
-            <div class="list-item">
+        <div class="list" style="max-height:360px;overflow:auto">
+          ${(act.online_users || []).map((u) => {
+            const rk = u.role === 'teacher' && u.is_counselor ? 'counselor' : u.role;
+            return `<div class="list-item">
               <span class="adm-live-dot"></span>
               <div class="grow">
-                <b class="small">${esc(u.full_name)}</b>
-                <div class="tiny muted">${esc(u.class_name || '')} • صفحه فعلی: ${esc(u.last_page || 'پنل')}</div>
+                <div class="row wrap" style="gap:6px">
+                  <b class="small">${esc(u.full_name)}</b>
+                  <span class="adm-role ${rk}" style="font-size:10px">${esc(ROLE_NAMES[u.role] || u.role)}</span>
+                  ${u.class_name ? `<span class="tiny muted">${esc(u.class_name)}</span>` : ''}
+                </div>
+                <div class="tiny" style="color:#0f766e;margin-top:2px">در حال انجام: <b>${esc(u.last_action || u.last_page || 'آنلاین')}</b> • ${fa(u.hits_today || 1)} فعالیت امروز</div>
               </div>
               <button class="adm-imp-btn" data-imp="${u.id}">${icon('eye', { size: 14 })} ورود</button>
-            </div>
-          `).join('') || empty('users', 'در ۵ دقیقه اخیر دانش‌آموزی آنلاین نبوده است')}
+            </div>`;
+          }).join('') || empty('users', 'در ۵ دقیقه اخیر کاربری آنلاین نبوده است')}
         </div>
       </div>
 
       <div class="card">
-        <div class="card-title"><span class="ib slate">${icon('shield', { size: 18 })}</span>لاگ فعالیت‌های حساس (Audit Log)</div>
-        <div style="max-height:460px;overflow:auto">
+        <div class="card-title"><span class="ib">${icon('chart', { size: 18 })}</span>جریان لحظه‌ای کارهای کاربران در پنل‌ها</div>
+        <div style="max-height:400px;overflow:auto">
+          ${(act.recent_events || []).map((ev) => {
+            const rk = ev.role === 'teacher' && ev.is_counselor ? 'counselor' : ev.role;
+            return `<div class="adm-audit-item">
+              <span class="adm-role ${rk}">${esc(ROLE_NAMES[ev.role] || ev.role)}</span>
+              <div class="grow">
+                <div class="small"><b>${esc(ev.full_name)}</b>: ${esc(ev.action_label)}</div>
+                <div class="tiny muted">${ev.class_name ? `${esc(ev.class_name)} • ` : ''}${jdatetime(ev.created_at)}</div>
+              </div>
+              <button class="adm-ic-btn" data-imp="${ev.user_id}" title="ورود به پنل ${esc(ev.full_name)}">${icon('eye', { size: 14 })}</button>
+            </div>`;
+          }).join('') || empty('chart', 'به‌محض فعالیت کاربران در پنل‌ها، جزئیات لحظه‌ای اینجا ثبت می‌شود')}
+        </div>
+      </div>
+    </div>
+
+    <div class="grid c2" style="margin-top:16px">
+      <div class="card">
+        <div class="card-title"><span class="ib blue">${icon('users', { size: 18 })}</span>افراد فعال امروز (${fa((act.today_users || []).length)} نفر)</div>
+        <div class="table-wrap" style="max-height:360px;overflow:auto">
+          <table class="table">
+            <thead><tr><th>کاربر</th><th>نقش</th><th>آخرین فعالیت</th><th>تعداد</th><th></th></tr></thead>
+            <tbody>
+              ${(act.today_users || []).map((u) => {
+                const rk = u.role === 'teacher' && u.is_counselor ? 'counselor' : u.role;
+                return `<tr>
+                  <td class="small bold">${esc(u.full_name)}${u.class_name ? `<div class="tiny muted">${esc(u.class_name)}</div>` : ''}</td>
+                  <td><span class="adm-role ${rk}">${esc(ROLE_NAMES[u.role] || u.role)}</span></td>
+                  <td class="tiny">${esc(u.last_action || u.last_page || '—')}<div class="muted">${jdatetime(u.last_seen_at)}</div></td>
+                  <td class="num small">${fa(u.hits_today || 1)}</td>
+                  <td><button class="adm-ic-btn" data-imp="${u.id}" title="ورود به پنل">${icon('eye', { size: 14 })}</button></td>
+                </tr>`;
+              }).join('') || `<tr><td colspan="5">${empty('users', 'امروز هنوز فعالیتی ثبت نشده است')}</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span class="ib slate">${icon('shield', { size: 18 })}</span>لاگ فعالیت‌های حساس مدیر کل (Audit Log)</div>
+        <div style="max-height:360px;overflow:auto">
           ${(d.logs || []).map((l) => {
             const [lbl, cls] = AUDIT_LABELS[l.action] || [l.action, ''];
             return `<div class="adm-audit-item">

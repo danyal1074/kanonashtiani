@@ -1,5 +1,6 @@
 // پنل مدیر سامانه (کنترل کامل): کانون، کاربران و ورود به پنل همه نقش‌ها، مانیتورینگ زنده، لاگ ممیزی، اعلان و پیامک، تنظیمات، فایل‌ها و پشتیبان‌گیری
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -9,7 +10,7 @@ import { setSession } from './common.js';
 import { makeBackup, pruneBackups, BACKUP_DIR } from '../backup.js';
 import { snapshot } from '../metrics.js';
 import { staticCacheStats } from '../http.js';
-import { managerActivityStats } from '../activity.js';
+import { adminActivityStats } from '../activity.js';
 
 const A = { roles: ['admin'] };
 export { makeBackup };
@@ -112,7 +113,7 @@ export default function register(r) {
   r.get('/api/admin/overview', A, () => {
     const cid = get('SELECT id FROM centers ORDER BY id LIMIT 1')?.id;
     let activity = null;
-    try { if (cid) activity = managerActivityStats(cid); } catch {}
+    try { activity = adminActivityStats(cid); } catch {}
     const up = uploadStats();
     return {
       centers: all(`SELECT c.id, c.name, c.slug, c.logo, c.color, c.tagline, c.created_at,
@@ -544,9 +545,27 @@ export default function register(r) {
     ensureAuditTable();
     const cid = get('SELECT id FROM centers ORDER BY id LIMIT 1')?.id;
     let activity = null;
-    try { if (cid) activity = managerActivityStats(cid); } catch {}
+    try { activity = adminActivityStats(cid); } catch {}
     const mem = process.memoryUsage();
+    const totalMem = os.totalmem();
+    const freeMem = os.freemem();
+    const usedMem = Math.max(0, totalMem - freeMem);
     const up = uploadStats();
+    let disk = { total_gb: 0, used_gb: 0, free_gb: 0, pct: 0 };
+    try {
+      if (typeof fs.statfsSync === 'function') {
+        const st = fs.statfsSync(DATA_DIR);
+        const totalB = st.blocks * st.bsize;
+        const freeB = st.bavail * st.bsize;
+        const usedB = Math.max(0, totalB - freeB);
+        disk = {
+          total_gb: Number((totalB / 1073741824).toFixed(1)),
+          used_gb: Number((usedB / 1073741824).toFixed(1)),
+          free_gb: Number((freeB / 1073741824).toFixed(1)),
+          pct: totalB ? Math.round((usedB / totalB) * 100) : 0,
+        };
+      }
+    } catch {}
     const logs = all(`
       SELECT l.id, l.action, l.target_type, l.target_id, l.details, l.ip, l.created_at, u.full_name actor_name
       FROM admin_audit_logs l
@@ -557,9 +576,19 @@ export default function register(r) {
       server: {
         uptime_s: Math.round(process.uptime()),
         node_version: process.version,
+        cpu_cores: os.cpus().length,
+        load_1m: Number((os.loadavg()[0] || 0).toFixed(2)),
+        ram_total_mb: Math.round(totalMem / 1048576),
+        ram_used_mb: Math.round(usedMem / 1048576),
+        ram_free_mb: Math.round(freeMem / 1048576),
+        ram_pct: totalMem ? Math.round((usedMem / totalMem) * 100) : 0,
         rss_mb: Math.round(mem.rss / 1048576),
         heap_used_mb: Math.round(mem.heapUsed / 1048576),
         heap_total_mb: Math.round(mem.heapTotal / 1048576),
+        disk_total_gb: disk.total_gb,
+        disk_used_gb: disk.used_gb,
+        disk_free_gb: disk.free_gb,
+        disk_pct: disk.pct,
         db_size: fs.statSync(DB_PATH).size,
         uploads_size: up.size,
         uploads_count: up.count,

@@ -189,3 +189,213 @@ export function managerActivityStats(centerId) {
     today_students: todayStudents,
   };
 }
+
+// ---------- ردیابی زنده فعالیت همه نقش‌ها (دانش‌آموز، معلم، مشاور، مدیر) برای پنل مدیر کل ----------
+let liveTablesReady = false;
+function ensureLiveTables() {
+  if (liveTablesReady) return;
+  run(`
+    CREATE TABLE IF NOT EXISTS user_live_activity (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      center_id INTEGER,
+      role TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+      last_page TEXT NOT NULL DEFAULT '',
+      last_action TEXT NOT NULL DEFAULT '',
+      last_method TEXT NOT NULL DEFAULT 'GET',
+      last_path TEXT NOT NULL DEFAULT '',
+      hits_today INTEGER NOT NULL DEFAULT 1,
+      hits_date TEXT NOT NULL DEFAULT ''
+    )
+  `);
+  run('CREATE INDEX IF NOT EXISTS ix_ula_seen ON user_live_activity(last_seen_at)');
+  run(`
+    CREATE TABLE IF NOT EXISTS user_activity_events (
+      id INTEGER PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      role TEXT NOT NULL,
+      action_label TEXT NOT NULL,
+      page_label TEXT NOT NULL,
+      method TEXT NOT NULL DEFAULT 'GET',
+      path TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )
+  `);
+  run('CREATE INDEX IF NOT EXISTS ix_uae_created ON user_activity_events(id DESC)');
+  liveTablesReady = true;
+}
+
+const ACTION_RULES = [
+  ['/attendance', 'POST', 'ثبت حضور و غیاب'],
+  ['/attendance', 'GET', 'مشاهده حضور و غیاب'],
+  ['/exams', 'POST', 'ثبت یا ارسال آزمون'],
+  ['/exams', 'GET', 'مشاهده آزمون‌ها'],
+  ['/assignments', 'POST', 'ارسال یا ثبت تکلیف'],
+  ['/assignments', 'GET', 'مشاهده تکالیف'],
+  ['/homework', 'POST', 'بارگذاری تکلیف'],
+  ['/groups', 'POST', 'ارسال پیام در گروه'],
+  ['/groups', 'GET', 'مطالعه پیام‌رسان گروهی'],
+  ['/pv', 'POST', 'ارسال پیام خصوصی'],
+  ['/pv', 'GET', 'مشاهده چت خصوصی'],
+  ['/messages', 'POST', 'ارسال پیام'],
+  ['/messages', 'GET', 'مشاهده پیام‌ها'],
+  ['/payment', 'POST', 'ثبت رسید شهریه'],
+  ['/receipts', 'POST', 'بررسی رسید شهریه'],
+  ['/receipts', 'GET', 'مشاهده رسیدهای شهریه'],
+  ['/fees', 'GET', 'بررسی وضعیت شهریه'],
+  ['/accounting', 'GET', 'مشاهده حسابداری'],
+  ['/study', 'POST', 'ثبت گزارش مطالعه / پومودورو'],
+  ['/study', 'GET', 'مشاهده مطالعه و پومودورو'],
+  ['/pomodoro', 'POST', 'ثبت پومودورو'],
+  ['/textbook', 'GET', 'مطالعه کتاب درسی / تمرین'],
+  ['/hoosh', 'GET', 'استفاده از استودیوی هوش'],
+  ['/hoosh', 'POST', 'آزمون در استودیوی هوش'],
+  ['/barpa', 'GET', 'مشاهده کارنامه برپا'],
+  ['/materials', 'POST', 'بارگذاری جزوه / فایل آموزشی'],
+  ['/materials', 'GET', 'مشاهده فایل‌های آموزشی'],
+  ['/profile', 'GET', 'مشاهده پروفایل'],
+  ['/info', 'PUT', 'ویرایش اطلاعات پروفایل'],
+  ['/students', 'POST', 'ثبت یا مدیریت دانش‌آموز'],
+  ['/students', 'GET', 'مشاهده لیست دانش‌آموزان'],
+  ['/schedule', 'GET', 'مشاهده برنامه هفتگی'],
+  ['/announcements', 'POST', 'ارسال اطلاعیه'],
+  ['/announcements', 'GET', 'مشاهده اطلاعیه‌ها'],
+  ['/plans', 'POST', 'تنظیم برنامه مشاوره‌ای'],
+  ['/plans', 'GET', 'مشاهده برنامه مشاوره‌ای'],
+  ['/sessions', 'GET', 'مشاهده جلسات'],
+  ['/online', 'GET', 'ورود به کلاس آنلاین'],
+  ['/qb/', 'GET', 'کار با بانک سوال'],
+  ['/qb/', 'POST', 'ثبت سوال / آزمون بانک سوال'],
+  ['/shop', 'GET', 'مشاهده فروشگاه کانون'],
+  ['/dashboard', 'GET', 'مشاهده داشبورد'],
+  ['/overview', 'GET', 'مشاهده داشبورد'],
+];
+
+export function describeUserAction(rawPath = '', method = 'GET') {
+  const p = String(rawPath || '').toLowerCase();
+  const m = String(method || 'GET').toUpperCase();
+  for (const [sub, ruleMethod, label] of ACTION_RULES) {
+    if (p.includes(sub) && (ruleMethod === m || (ruleMethod === 'POST' && (m === 'PUT' || m === 'PATCH')))) {
+      return label;
+    }
+  }
+  const page = describeActivityPage(p);
+  if (m === 'POST' || m === 'PUT' || m === 'PATCH') return `ثبت/ویرایش در ${page}`;
+  if (m === 'DELETE') return `حذف مورد در ${page}`;
+  return `مشاهده ${page}`;
+}
+
+const lastLiveWrite = new Map();
+let eventCounter = 0;
+
+export function recordUserActivity(user, rawPath = '', method = 'GET') {
+  if (!user || !user.id) return;
+  if (user.role === 'student') recordStudentActivity(user, rawPath);
+  if (user.role === 'admin') return;
+  const p = String(rawPath || '');
+  if (p === '/api/me' || p === '/api/me/ping' || p === '/api/notifications' || p.startsWith('/api/public')) return;
+
+  ensureLiveTables();
+  const today = ymd();
+  const m = String(method || 'GET').toUpperCase();
+  const actionLabel = describeUserAction(p, m);
+  const pageLabel = describeActivityPage(p);
+  const nowMs = Date.now();
+  const prev = lastLiveWrite.get(user.id);
+  const isWrite = m !== 'GET';
+  if (!isWrite && prev && prev.action === actionLabel && nowMs - prev.ts < 20_000) return;
+  lastLiveWrite.set(user.id, { ts: nowMs, action: actionLabel });
+
+  try {
+    run(`
+      INSERT INTO user_live_activity (user_id, center_id, role, last_seen_at, last_page, last_action, last_method, last_path, hits_today, hits_date)
+      VALUES (?, ?, ?, datetime('now'), ?, ?, ?, ?, 1, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        center_id = excluded.center_id,
+        role = excluded.role,
+        last_seen_at = datetime('now'),
+        last_page = excluded.last_page,
+        last_action = excluded.last_action,
+        last_method = excluded.last_method,
+        last_path = excluded.last_path,
+        hits_today = CASE WHEN user_live_activity.hits_date = excluded.hits_date THEN user_live_activity.hits_today + 1 ELSE 1 END,
+        hits_date = excluded.hits_date
+    `, user.id, user.center_id || null, user.role, pageLabel, actionLabel, m, p.slice(0, 120), today);
+
+    run(
+      'INSERT INTO user_activity_events (user_id, role, action_label, page_label, method, path) VALUES (?,?,?,?,?,?)',
+      user.id, user.role, actionLabel, pageLabel, m, p.slice(0, 120)
+    );
+    eventCounter++;
+    if (eventCounter % 100 === 0) {
+      run('DELETE FROM user_activity_events WHERE id NOT IN (SELECT id FROM user_activity_events ORDER BY id DESC LIMIT 500)');
+    }
+  } catch { /* خطای ردیابی نباید درخواست اصلی را متوقف کند */ }
+}
+
+export function adminActivityStats(centerId) {
+  ensureActivityTables();
+  ensureLiveTables();
+  const st = centerId ? managerActivityStats(centerId) : {
+    total_students: 0, online_now: 0,
+    today: { unique: 0, hits: 0 }, week: { unique: 0, hits: 0 }, month: { unique: 0, hits: 0, label: '' },
+    online_students: [], today_students: [],
+  };
+  const today = ymd();
+
+  const onlineAll = all(`
+    SELECT u.id, u.full_name, u.role, u.is_counselor, s.grade, c.name AS class_name,
+           a.last_page, a.last_action, a.last_method, a.last_seen_at, a.hits_today
+    FROM user_live_activity a
+    JOIN users u ON u.id = a.user_id
+    LEFT JOIN students s ON s.user_id = u.id
+    LEFT JOIN classes c ON c.id = s.class_id
+    WHERE u.active = 1 AND a.last_seen_at >= datetime('now', '-5 minutes')
+    ORDER BY a.last_seen_at DESC
+    LIMIT 100
+  `);
+
+  const todayAll = all(`
+    SELECT u.id, u.full_name, u.role, u.is_counselor, s.grade, c.name AS class_name,
+           a.last_page, a.last_action, a.last_seen_at, a.hits_today
+    FROM user_live_activity a
+    JOIN users u ON u.id = a.user_id
+    LEFT JOIN students s ON s.user_id = u.id
+    LEFT JOIN classes c ON c.id = s.class_id
+    WHERE u.active = 1 AND a.hits_date = ?
+    ORDER BY a.last_seen_at DESC
+    LIMIT 100
+  `, today);
+
+  const recentEvents = all(`
+    SELECT e.id, e.user_id, u.full_name, e.role, u.is_counselor, s.grade, c.name AS class_name,
+           e.action_label, e.page_label, e.method, e.created_at
+    FROM user_activity_events e
+    JOIN users u ON u.id = e.user_id
+    LEFT JOIN students s ON s.user_id = u.id
+    LEFT JOIN classes c ON c.id = s.class_id
+    ORDER BY e.id DESC
+    LIMIT 60
+  `);
+
+  const byRole = { student: 0, teacher: 0, counselor: 0, manager: 0 };
+  for (const x of onlineAll) {
+    if (x.role === 'teacher' && x.is_counselor) byRole.counselor++;
+    else if (byRole[x.role] !== undefined) byRole[x.role]++;
+  }
+
+  return {
+    online_now: Math.max(st.online_now, onlineAll.length),
+    online_by_role: byRole,
+    today_unique: Math.max(st.today.unique, todayAll.length),
+    today_hits: st.today.hits + todayAll.filter((x) => x.role !== 'student').reduce((a, x) => a + (x.hits_today || 0), 0),
+    week_unique: st.week.unique,
+    week_hits: st.week.hits,
+    month_unique: st.month.unique,
+    month_hits: st.month.hits,
+    month_label: st.month.label,
+    online_users: onlineAll.length ? onlineAll : st.online_students.map((x) => ({ ...x, role: 'student', last_action: `مشاهده ${x.last_page || 'پنل'}` })),
+    today_users: todayAll.length ? todayAll : st.today_students.map((x) => ({ ...x, role: 'student', last_action: `مشاهده ${x.last_page || 'پنل'}`, hits_today: x.hits })),
+    recent_events: recentEvents,
+  };
+}

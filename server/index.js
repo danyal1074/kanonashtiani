@@ -23,7 +23,7 @@ import registerTextbooks from './routes/textbooks.js';
 import registerTextbookExercises from './routes/textbook-exercises.js';
 import registerQuestionBank from './routes/question-bank.js';
 import registerGroups from './routes/groups.js';
-import { recordStudentActivity } from './activity.js';
+import { recordStudentActivity, recordUserActivity } from './activity.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.ROSHD_HOST || '0.0.0.0';
@@ -124,8 +124,8 @@ async function handle(req, res) {
         body: route.rawBody ? {} : (method !== 'GET' ? await readBody(req, pathname === '/api/admin/restore' ? 300 * 1024 * 1024 : (pathname.includes('/barpa-exams/upload') ? 50 * 1024 * 1024 : (pathname === '/api/qb/import/validate' ? 30 * 1024 * 1024 : (pathname.startsWith('/api/groups/') || pathname.startsWith('/api/pv/') ? 16 * 1024 * 1024 : undefined)))) : {}),
         ip, handled: false,
       };
-      if (user?.role === 'student' && !impersonator && pathname !== '/api/me/ping') {
-        recordStudentActivity(user, pathname);
+      if (user && !impersonator && pathname !== '/api/me/ping' && !pathname.startsWith('/api/admin/monitor')) {
+        recordUserActivity(user, pathname, method);
       }
       const out = await route.handler(ctx);
       if (!ctx.handled) sendJson(res, 200, out ?? { ok: true });
