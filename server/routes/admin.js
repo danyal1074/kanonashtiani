@@ -1,34 +1,145 @@
-// پنل مدیر سامانه (پشتیبانی): کانون‌ها، کاربران، مشاهده به‌جای کاربر، پشتیبان‌گیری و بازیابی
+// پنل مدیر سامانه (کنترل کامل): کانون، کاربران و ورود به پنل همه نقش‌ها، مانیتورینگ زنده، لاگ ممیزی، اعلان و پیامک، تنظیمات، فایل‌ها و پشتیبان‌گیری
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
-import { all, get, run, tx, db, DB_PATH, DATA_DIR, closeDb, openDb, migrate, migrations } from '../db.js';
-import { fail, hashPassword, clampStr, toEnDigits, normalizeIranianMobile } from '../util.js';
+import { all, get, run, tx, DB_PATH, DATA_DIR, UPLOAD_DIR, closeDb, openDb, migrate, migrations } from '../db.js';
+import { fail, hashPassword, clampStr, toEnDigits, normalizeIranianMobile, normalizeNationalCode, isValidNationalCode, parseBirthDate } from '../util.js';
 import { setSession } from './common.js';
 import { makeBackup, pruneBackups, BACKUP_DIR } from '../backup.js';
 import { snapshot } from '../metrics.js';
 import { staticCacheStats } from '../http.js';
+import { managerActivityStats } from '../activity.js';
 
 const A = { roles: ['admin'] };
 export { makeBackup };
 
+let auditReady = false;
+function ensureAuditTable() {
+  if (auditReady) return;
+  run(`
+    CREATE TABLE IF NOT EXISTS admin_audit_logs (
+      id INTEGER PRIMARY KEY,
+      actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      action TEXT NOT NULL,
+      target_type TEXT,
+      target_id INTEGER,
+      details TEXT,
+      ip TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
+    )
+  `);
+  run('CREATE INDEX IF NOT EXISTS ix_audit_created ON admin_audit_logs(created_at DESC)');
+  auditReady = true;
+}
+
+function logAudit(ctx, action, targetType = null, targetId = null, details = '') {
+  try {
+    ensureAuditTable();
+    run(
+      'INSERT INTO admin_audit_logs (actor_id, action, target_type, target_id, details, ip) VALUES (?,?,?,?,?,?)',
+      ctx.user?.id || null,
+      String(action),
+      targetType,
+      targetId != null ? Number(targetId) : null,
+      String(details || '').slice(0, 500),
+      ctx.ip || ''
+    );
+  } catch { /* لاگ ممیزی نباید مانع عملیات شود */ }
+}
+
+let userColsCache = null;
+function userHasCol(col) {
+  if (!userColsCache) {
+    userColsCache = new Set(all('PRAGMA table_info(users)').map((c) => c.name));
+  }
+  return userColsCache.has(col);
+}
+
+function safeCount(sql, ...params) {
+  try { return Number(get(sql, ...params)?.n || 0); } catch { return 0; }
+}
+
+function uploadStats() {
+  let count = 0;
+  let size = 0;
+  const files = [];
+  try {
+    if (fs.existsSync(UPLOAD_DIR)) {
+      for (const name of fs.readdirSync(UPLOAD_DIR)) {
+        const full = path.join(UPLOAD_DIR, name);
+        try {
+          const st = fs.statSync(full);
+          if (!st.isFile()) continue;
+          count++;
+          size += st.size;
+          files.push({ name, size: st.size, mtime: st.mtimeMs });
+        } catch {}
+      }
+    }
+  } catch {}
+  return { count, size, files };
+}
+
+function collectReferencedUploads() {
+  const refs = new Set();
+  const addRef = (v) => {
+    if (!v || typeof v !== 'string') return;
+    const m = v.match(/\/uploads\/([^/?#\s"']+)/);
+    if (m) refs.add(path.basename(m[1]));
+    else if (!v.includes('/') && /\.[a-z0-9]{2,5}$/i.test(v)) refs.add(path.basename(v));
+  };
+  const queries = [
+    ['SELECT receipt_path v FROM payments WHERE receipt_path IS NOT NULL'],
+    ['SELECT avatar v FROM students WHERE avatar IS NOT NULL'],
+    ['SELECT url v FROM materials WHERE url IS NOT NULL'],
+    ['SELECT file_path v FROM submissions WHERE file_path IS NOT NULL'],
+    ['SELECT file_path v FROM homework_uploads WHERE file_path IS NOT NULL'],
+    ['SELECT file_path v FROM attendance_excuses WHERE file_path IS NOT NULL'],
+    ['SELECT attachment_url v FROM chat_group_messages WHERE attachment_url IS NOT NULL'],
+    ['SELECT attachment_url v FROM chat_pv_messages WHERE attachment_url IS NOT NULL'],
+    ['SELECT logo v FROM centers WHERE logo IS NOT NULL'],
+  ];
+  for (const [sql] of queries) {
+    try {
+      for (const row of all(sql)) addRef(row.v);
+    } catch {}
+  }
+  return refs;
+}
+
 export default function register(r) {
-  r.get('/api/admin/overview', A, () => ({
-    centers: all(`SELECT c.id, c.name, c.slug, c.logo, c.color, c.created_at,
-      (SELECT COUNT(*) FROM users u WHERE u.center_id=c.id AND u.role='student') students,
-      (SELECT COUNT(*) FROM users u WHERE u.center_id=c.id AND u.role='teacher') teachers,
-      (SELECT full_name FROM users u WHERE u.center_id=c.id AND u.role='manager' LIMIT 1) manager
-      FROM centers c ORDER BY c.id`),
-    totals: get(`SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM users WHERE role='student') students,
-      (SELECT COUNT(*) FROM exam_results) results, (SELECT COUNT(*) FROM pomodoros) pomodoros, (SELECT COUNT(*) FROM messages) messages`),
-    dbSize: fs.statSync(DB_PATH).size,
-    backups: fs.existsSync(BACKUP_DIR) ? fs.readdirSync(BACKUP_DIR).filter((f) => f.endsWith('.db')).sort().reverse().slice(0, 10)
-      .map((f) => ({ name: f, size: fs.statSync(path.join(BACKUP_DIR, f)).size })) : [],
-  }));
+  r.get('/api/admin/overview', A, () => {
+    const cid = get('SELECT id FROM centers ORDER BY id LIMIT 1')?.id;
+    let activity = null;
+    try { if (cid) activity = managerActivityStats(cid); } catch {}
+    const up = uploadStats();
+    return {
+      centers: all(`SELECT c.id, c.name, c.slug, c.logo, c.color, c.tagline, c.created_at,
+        (SELECT COUNT(*) FROM users u WHERE u.center_id=c.id AND u.role='student' AND u.active=1) students,
+        (SELECT COUNT(*) FROM users u WHERE u.center_id=c.id AND u.role='teacher' AND u.active=1) teachers,
+        (SELECT COUNT(*) FROM users u WHERE u.center_id=c.id AND (u.role='counselor' OR u.is_counselor=1) AND u.active=1) counselors,
+        (SELECT full_name FROM users u WHERE u.center_id=c.id AND u.role='manager' LIMIT 1) manager
+        FROM centers c ORDER BY c.id`),
+      totals: get(`SELECT
+        (SELECT COUNT(*) FROM users) users,
+        (SELECT COUNT(*) FROM users WHERE role='student' AND active=1) students,
+        (SELECT COUNT(*) FROM users WHERE role='teacher' AND active=1) teachers,
+        (SELECT COUNT(*) FROM users WHERE (role='counselor' OR is_counselor=1) AND active=1) counselors,
+        (SELECT COUNT(*) FROM users WHERE role='manager' AND active=1) managers,
+        (SELECT COUNT(*) FROM exam_results) results,
+        (SELECT COUNT(*) FROM pomodoros) pomodoros,
+        (SELECT COUNT(*) FROM messages) messages`),
+      activity,
+      dbSize: fs.statSync(DB_PATH).size,
+      uploadsSize: up.size,
+      uploadsCount: up.count,
+      backups: fs.existsSync(BACKUP_DIR) ? fs.readdirSync(BACKUP_DIR).filter((f) => f.endsWith('.db')).sort().reverse().slice(0, 15)
+        .map((f) => ({ name: f, size: fs.statSync(path.join(BACKUP_DIR, f)).size })) : [],
+    };
+  });
 
   r.post('/api/admin/centers', A, (ctx) => {
-    // این سامانه اختصاصی «کانون آشتیانی» است؛ ساخت کانون دوم ممکن نیست
     if (get('SELECT 1 FROM centers LIMIT 1')) fail(403, 'این سامانه اختصاصی کانون آشتیانی است و کانون دیگری ساخته نمی‌شود');
     const b = ctx.body, name = clampStr(b.name, 100), slug = clampStr(b.slug, 40).toLowerCase();
     const mUser = toEnDigits(clampStr(b.manager_username, 40)).toLowerCase();
@@ -45,22 +156,25 @@ export default function register(r) {
     });
     return { ok: true };
   });
+
   r.put('/api/admin/centers/:id', A, (ctx) => {
     const b = ctx.body;
     run('UPDATE centers SET name=COALESCE(?,name), tagline=COALESCE(?,tagline), color=COALESCE(?,color), logo=COALESCE(?,logo) WHERE id=?',
       clampStr(b.name, 100) || null, b.tagline != null ? clampStr(b.tagline, 150) : null, /^#[0-9a-f]{6}$/i.test(b.color || '') ? b.color : null, b.logo ? clampStr(b.logo, 200000) : null, Number(ctx.params.id));
+    logAudit(ctx, 'center.update', 'center', ctx.params.id, `ویرایش کانون: ${b.name || ''}`);
     return { ok: true };
   });
 
-  // آمار کلی واقعی هر کانون (فقط از داده‌های ثبت‌شده؛ هیچ عدد نمایشی ندارد)
+  // آمار کلی واقعی هر کانون
   r.get('/api/admin/stats', A, () => all('SELECT id, name, slug FROM centers ORDER BY id').map((c) => {
-    const n = (sql, ...p) => get(sql, c.id, ...p).n;
+    const n = (sql, ...p) => safeCount(sql, c.id, ...p);
     const byGrade = all(`SELECT s.grade, COUNT(*) n FROM users u JOIN students s ON s.user_id=u.id WHERE u.center_id=? AND u.role='student' AND u.active=1 GROUP BY s.grade ORDER BY s.grade`, c.id);
     const att = get(`SELECT COUNT(*) total, SUM(a.status='present') present FROM attendance a JOIN classes cl ON cl.id=a.class_id WHERE cl.center_id=?`, c.id);
     return {
       ...c,
       students: n(`SELECT COUNT(*) n FROM users WHERE center_id=? AND role='student' AND active=1`),
       teachers: n(`SELECT COUNT(*) n FROM users WHERE center_id=? AND role='teacher' AND active=1`),
+      counselors: n(`SELECT COUNT(*) n FROM users WHERE center_id=? AND (role='counselor' OR is_counselor=1) AND active=1`),
       parents: n(`SELECT COUNT(*) n FROM users WHERE center_id=? AND role='parent' AND active=1`),
       managers: n(`SELECT COUNT(*) n FROM users WHERE center_id=? AND role='manager' AND active=1`),
       classes: n('SELECT COUNT(*) n FROM classes WHERE center_id=?'),
@@ -71,11 +185,13 @@ export default function register(r) {
       },
       balance: n(`SELECT COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE -amount END),0) n FROM transactions WHERE center_id=?`),
       exams: n('SELECT COUNT(*) n FROM exams WHERE center_id=?'),
+      questions: safeCount('SELECT COUNT(*) n FROM questions WHERE center_id=?', c.id),
+      textbooks: safeCount('SELECT COUNT(*) n FROM textbooks'),
       attendance: { records: att.total, present: att.present || 0 },
     };
   }));
 
-  // مدیران کانون‌ها
+  // ---------- مدیران کانون‌ها ----------
   const managerBody = (b, forCreate) => {
     const username = toEnDigits(clampStr(b.username, 40)).toLowerCase(), full_name = clampStr(b.full_name, 80);
     if (!full_name) fail(400, 'نام مدیر لازم است');
@@ -91,7 +207,8 @@ export default function register(r) {
     const b = ctx.body, m = managerBody(b, true), cid = get('SELECT id FROM centers ORDER BY id LIMIT 1')?.id;
     if (!cid) fail(400, 'کانونی ثبت نشده است');
     if (get(`SELECT 1 FROM users WHERE role='manager' AND username=?`, m.username)) fail(400, 'این نام کاربری قبلاً برای مدیر دیگری ثبت شده');
-    run(`INSERT INTO users (center_id, role, username, mobile, pass_hash, full_name) VALUES (?,?,?,?,?,?)`, cid, 'manager', m.username, m.mobile, hashPassword(String(b.password)), m.full_name);
+    const res = run(`INSERT INTO users (center_id, role, username, mobile, pass_hash, full_name) VALUES (?,?,?,?,?,?)`, cid, 'manager', m.username, m.mobile, hashPassword(String(b.password)), m.full_name);
+    logAudit(ctx, 'manager.create', 'user', res.lastInsertRowid, `ایجاد مدیر: ${m.full_name} (@${m.username})`);
     return { ok: true };
   });
   r.put('/api/admin/managers/:id', A, (ctx) => {
@@ -99,34 +216,502 @@ export default function register(r) {
     if (!get(`SELECT 1 FROM users WHERE id=? AND role='manager'`, id)) fail(404, 'مدیر یافت نشد');
     if (get(`SELECT 1 FROM users WHERE role='manager' AND username=? AND id<>?`, m.username, id)) fail(400, 'این نام کاربری قبلاً ثبت شده');
     run('UPDATE users SET full_name=?, username=?, mobile=? WHERE id=?', m.full_name, m.username, m.mobile, id);
+    logAudit(ctx, 'manager.update', 'user', id, `ویرایش مدیر: ${m.full_name}`);
     return { ok: true };
   });
 
+  // ---------- دایرکتوری کامل کاربران با تب، فیلتر، صفحه‌بندی و وضعیت آنلاین ----------
   r.get('/api/admin/users', A, (ctx) => {
     const q = `%${toEnDigits(ctx.query.q || '').trim()}%`;
     return all(`SELECT u.id, u.role, u.full_name, u.username, u.national_code, u.mobile, u.active, c.name center FROM users u LEFT JOIN centers c ON c.id=u.center_id
       WHERE (u.full_name LIKE ? OR u.username LIKE ? OR u.national_code LIKE ? OR u.mobile LIKE ?) ${ctx.query.role ? 'AND u.role=?' : ''}
       ORDER BY u.role, u.full_name LIMIT 60`, ...[q, q, q, q, ...(ctx.query.role ? [ctx.query.role] : [])]);
   });
+
+  r.get('/api/admin/users/directory', A, (ctx) => {
+    const qRaw = toEnDigits(ctx.query.q || '').trim();
+    const role = String(ctx.query.role || '').trim();
+    const grade = Number(ctx.query.grade || 0) || null;
+    const classId = Number(ctx.query.class_id || 0) || null;
+    const status = String(ctx.query.status || 'active').trim(); // active | inactive | archived | all
+    const page = Math.max(1, Number(ctx.query.page || 1));
+    const limit = Math.min(200, Math.max(10, Number(ctx.query.limit || 40)));
+    const offset = (page - 1) * limit;
+    const hasArch = userHasCol('archived_at');
+
+    const where = ["u.role <> 'parent'"];
+    const params = [];
+
+    if (status === 'archived' && hasArch) {
+      where.push('u.archived_at IS NOT NULL');
+    } else if (status === 'inactive') {
+      where.push('u.active = 0');
+      if (hasArch) where.push('u.archived_at IS NULL');
+    } else if (status === 'active') {
+      where.push('u.active = 1');
+      if (hasArch) where.push('u.archived_at IS NULL');
+    }
+
+    if (role === 'counselor') {
+      where.push("(u.role = 'counselor' OR u.is_counselor = 1)");
+    } else if (role && role !== 'all') {
+      where.push('u.role = ?');
+      params.push(role);
+    }
+
+    if (grade) { where.push('s.grade = ?'); params.push(grade); }
+    if (classId) { where.push('s.class_id = ?'); params.push(classId); }
+
+    if (qRaw) {
+      const like = `%${qRaw}%`;
+      where.push('(u.full_name LIKE ? OR u.username LIKE ? OR u.national_code LIKE ? OR u.mobile LIKE ? OR s.parent_phone LIKE ? OR s.school LIKE ?)');
+      params.push(like, like, like, like, like, like);
+    }
+
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const total = get(`SELECT COUNT(*) n FROM users u LEFT JOIN students s ON s.user_id=u.id ${whereSql}`, ...params).n;
+
+    const archSel = hasArch ? 'u.archived_at,' : 'NULL archived_at,';
+    const items = all(`
+      SELECT u.id, u.role, u.full_name, u.username, u.national_code, u.mobile, u.gender, u.active,
+             u.is_counselor, u.must_change_password, ${archSel} u.created_at,
+             c.name center, s.grade, s.class_id, cl.name class_name, s.school, s.parent_phone,
+             s.birth_date, s.father_name, s.mother_name, s.address,
+             (SELECT CASE WHEN sp.last_seen_at >= datetime('now','-5 minutes') THEN 1 ELSE 0 END FROM student_presence sp WHERE sp.user_id=u.id) is_online,
+             (SELECT sp.last_seen_at FROM student_presence sp WHERE sp.user_id=u.id) last_seen_at
+      FROM users u
+      LEFT JOIN centers c ON c.id=u.center_id
+      LEFT JOIN students s ON s.user_id=u.id
+      LEFT JOIN classes cl ON cl.id=s.class_id
+      ${whereSql}
+      ORDER BY CASE u.role WHEN 'admin' THEN 0 WHEN 'manager' THEN 1 WHEN 'counselor' THEN 2 WHEN 'teacher' THEN 3 ELSE 4 END, u.full_name
+      LIMIT ? OFFSET ?
+    `, ...params, limit, offset);
+
+    const notArch = hasArch ? 'AND archived_at IS NULL' : '';
+    const counts = {
+      all: safeCount(`SELECT COUNT(*) n FROM users WHERE role<>'parent' ${notArch}`),
+      student: safeCount(`SELECT COUNT(*) n FROM users WHERE role='student' ${notArch}`),
+      teacher: safeCount(`SELECT COUNT(*) n FROM users WHERE role='teacher' ${notArch}`),
+      counselor: safeCount(`SELECT COUNT(*) n FROM users WHERE (role='counselor' OR is_counselor=1) ${notArch}`),
+      manager: safeCount(`SELECT COUNT(*) n FROM users WHERE role='manager' ${notArch}`),
+      archived: hasArch ? safeCount(`SELECT COUNT(*) n FROM users WHERE archived_at IS NOT NULL`) : 0,
+    };
+    const classes = all('SELECT id, grade, name FROM classes ORDER BY grade, name');
+
+    return { items, total, page, pages: Math.max(1, Math.ceil(total / limit)), counts, classes };
+  });
+
+  // ساخت کاربر جدید با هر نقش
+  r.post('/api/admin/users', A, (ctx) => {
+    const b = ctx.body;
+    const role = String(b.role || '').trim();
+    if (!['student', 'teacher', 'counselor', 'manager'].includes(role)) fail(400, 'نقش کاربری نامعتبر است');
+    const cid = get('SELECT id FROM centers ORDER BY id LIMIT 1')?.id;
+    if (!cid) fail(400, 'کانونی ثبت نشده است');
+
+    const full_name = clampStr(b.full_name, 80);
+    if (!full_name || full_name.length < 2) fail(400, 'نام و نام خانوادگی لازم است');
+
+    const gender = b.gender === 'f' ? 'f' : 'm';
+    const rawNc = String(b.national_code ?? '').trim();
+    let national_code = null;
+    if (rawNc) {
+      national_code = normalizeNationalCode(rawNc);
+      if (!isValidNationalCode(national_code)) fail(400, 'کد ملی ۱۰ رقمی معتبر نیست');
+      if (get('SELECT id FROM users WHERE national_code=?', national_code)) fail(400, 'این کد ملی قبلاً ثبت شده است');
+    }
+
+    const rawUser = toEnDigits(clampStr(b.username || '', 40)).toLowerCase();
+    const username = rawUser || national_code;
+    if (!username || username.length < 3) fail(400, 'نام کاربری حداقل ۳ کاراکتر لازم است');
+    if (get('SELECT id FROM users WHERE username=? OR national_code=?', username, username)) fail(400, 'این نام کاربری قبلاً ثبت شده است');
+
+    const password = String(b.password || '') || national_code || '';
+    const minLen = role === 'student' ? 4 : 6;
+    if (password.length < minLen) fail(400, `رمز عبور حداقل ${minLen} کاراکتر باشد`);
+
+    const mobile = String(b.mobile ?? '').trim() ? normalizeIranianMobile(b.mobile) : null;
+    if (String(b.mobile ?? '').trim() && !mobile) fail(400, 'شماره موبایل معتبر نیست');
+
+    const isCounselor = role === 'counselor' || b.is_counselor ? 1 : 0;
+
+    let classRow = null;
+    if (role === 'student') {
+      classRow = get('SELECT id, grade FROM classes WHERE id=?', Number(b.class_id || 0));
+      if (!classRow) classRow = get('SELECT id, grade FROM classes ORDER BY grade, id LIMIT 1');
+      if (!classRow) fail(400, 'کلاسی برای ثبت دانش‌آموز یافت نشد');
+    }
+
+    const uid = tx(() => {
+      const res = run(
+        `INSERT INTO users (center_id, role, username, national_code, mobile, pass_hash, full_name, gender, is_counselor, must_change_password)
+         VALUES (?,?,?,?,?,?,?,?,?,?)`,
+        cid, role, username, national_code, mobile, hashPassword(password), full_name, gender, isCounselor, b.must_change_password ? 1 : 0
+      );
+      const id = Number(res.lastInsertRowid);
+      if (role === 'student') {
+        const parentPhone = String(b.parent_phone ?? '').trim() ? normalizeIranianMobile(b.parent_phone) : null;
+        run(
+          'INSERT INTO students (user_id, school, grade, class_id, parent_phone, address, avatar, profile_done) VALUES (?,?,?,?,?,?,?,0)',
+          id, clampStr(b.school || '', 100), classRow.grade, classRow.id, parentPhone, '', 'sprout'
+        );
+      }
+      return id;
+    });
+
+    logAudit(ctx, 'user.create', 'user', uid, `ایجاد ${role}: ${full_name} (@${username})`);
+    return { ok: true, id: uid, username, password };
+  });
+
+  // ویرایش کامل کاربر
+  r.put('/api/admin/users/:id', A, (ctx) => {
+    const id = Number(ctx.params.id);
+    const u = get('SELECT * FROM users WHERE id=?', id);
+    if (!u || u.role === 'admin') fail(404, 'کاربر یافت نشد');
+    const b = ctx.body;
+
+    const full_name = b.full_name !== undefined ? clampStr(b.full_name, 80) : u.full_name;
+    if (!full_name || full_name.length < 2) fail(400, 'نام و نام خانوادگی معتبر نیست');
+
+    let username = u.username;
+    if (b.username !== undefined) {
+      const nextU = toEnDigits(clampStr(b.username, 40)).toLowerCase() || null;
+      if (nextU && nextU.length < 3) fail(400, 'نام کاربری حداقل ۳ کاراکتر باشد');
+      if (nextU && get('SELECT id FROM users WHERE username=? AND id<>?', nextU, id)) fail(400, 'این نام کاربری تکراری است');
+      username = nextU;
+    }
+
+    let national_code = u.national_code;
+    if (b.national_code !== undefined) {
+      const rawNc = String(b.national_code ?? '').trim();
+      if (!rawNc) national_code = null;
+      else {
+        const nc = normalizeNationalCode(rawNc);
+        if (!isValidNationalCode(nc)) fail(400, 'کد ملی ۱۰ رقمی معتبر نیست');
+        if (get('SELECT id FROM users WHERE national_code=? AND id<>?', nc, id)) fail(400, 'این کد ملی تکراری است');
+        national_code = nc;
+      }
+    }
+
+    let mobile = u.mobile;
+    if (b.mobile !== undefined) {
+      const rawM = String(b.mobile ?? '').trim();
+      if (!rawM) mobile = null;
+      else {
+        mobile = normalizeIranianMobile(rawM);
+        if (!mobile) fail(400, 'شماره موبایل معتبر نیست');
+      }
+    }
+
+    const gender = b.gender === 'f' ? 'f' : (b.gender === 'm' ? 'm' : u.gender);
+    const isCounselor = b.is_counselor !== undefined ? (b.is_counselor ? 1 : 0) : u.is_counselor;
+
+    tx(() => {
+      run('UPDATE users SET full_name=?, username=?, national_code=?, mobile=?, gender=?, is_counselor=? WHERE id=?',
+        full_name, username, national_code, mobile, gender, isCounselor, id);
+      if (u.role === 'student') {
+        const sSet = [], sVals = [];
+        if (b.class_id) {
+          const cl = get('SELECT id, grade FROM classes WHERE id=?', Number(b.class_id));
+          if (!cl) fail(400, 'کلاس انتخاب‌شده معتبر نیست');
+          sSet.push('class_id=?', 'grade=?'); sVals.push(cl.id, cl.grade);
+        }
+        if (b.school !== undefined) { sSet.push('school=?'); sVals.push(clampStr(b.school, 100)); }
+        if (b.father_name !== undefined) { sSet.push('father_name=?'); sVals.push(clampStr(b.father_name, 80)); }
+        if (b.mother_name !== undefined) { sSet.push('mother_name=?'); sVals.push(clampStr(b.mother_name, 80)); }
+        if (b.address !== undefined) { sSet.push('address=?'); sVals.push(clampStr(b.address, 300)); }
+        if (b.parent_phone !== undefined) {
+          const rp = String(b.parent_phone ?? '').trim();
+          const p = rp ? normalizeIranianMobile(rp) : null;
+          if (rp && !p) fail(400, 'شماره موبایل والدین معتبر نیست');
+          sSet.push('parent_phone=?'); sVals.push(p);
+        }
+        if (b.birth_date !== undefined && String(b.birth_date).trim()) {
+          let bd;
+          try { bd = parseBirthDate(b.birth_date); } catch (e) { fail(400, e.message); }
+          sSet.push('birth_date=?'); sVals.push(bd);
+        }
+        if (sSet.length) run(`UPDATE students SET ${sSet.join(', ')} WHERE user_id=?`, ...sVals, id);
+      }
+    });
+
+    logAudit(ctx, 'user.update', 'user', id, `ویرایش کاربر: ${full_name}`);
+    return { ok: true };
+  });
+
   r.post('/api/admin/users/:id/reset-password', A, (ctx) => {
+    const id = Number(ctx.params.id);
+    const u = get('SELECT id, role, full_name FROM users WHERE id=?', id);
+    if (!u) fail(404, 'کاربر یافت نشد');
     const pw = String(ctx.body.password || '');
-    if (pw.length < 6) fail(400, 'رمز جدید حداقل ۶ کاراکتر');
-    run('UPDATE users SET pass_hash=? WHERE id=?', hashPassword(pw), Number(ctx.params.id));
+    const minLen = u.role === 'student' ? 4 : 6;
+    if (pw.length < minLen) fail(400, `رمز جدید حداقل ${minLen} کاراکتر`);
+    const force = ctx.body.must_change_password ? 1 : 0;
+    run('UPDATE users SET pass_hash=?, must_change_password=? WHERE id=?', hashPassword(pw), force, id);
+    logAudit(ctx, 'user.reset_password', 'user', id, `بازنشانی رمز ${u.full_name}${force ? ' (اجبار تغییر)' : ''}`);
     return { ok: true };
   });
+
+  r.post('/api/admin/users/:id/force-password', A, (ctx) => {
+    const id = Number(ctx.params.id);
+    const u = get("SELECT id, full_name FROM users WHERE id=? AND role<>'admin'", id);
+    if (!u) fail(404, 'کاربر یافت نشد');
+    run('UPDATE users SET must_change_password=1 WHERE id=?', id);
+    logAudit(ctx, 'user.force_password', 'user', id, `اجبار به تغییر رمز در ورود بعدی: ${u.full_name}`);
+    return { ok: true };
+  });
+
   r.post('/api/admin/users/:id/toggle', A, (ctx) => {
-    run(`UPDATE users SET active=1-active WHERE id=? AND role<>'admin'`, Number(ctx.params.id));
+    const id = Number(ctx.params.id);
+    const u = get("SELECT id, full_name, active FROM users WHERE id=? AND role<>'admin'", id);
+    if (!u) fail(404, 'کاربر یافت نشد');
+    run(`UPDATE users SET active=1-active WHERE id=? AND role<>'admin'`, id);
+    logAudit(ctx, u.active ? 'user.disable' : 'user.enable', 'user', id, `${u.active ? 'غیرفعال‌سازی' : 'فعال‌سازی'} ${u.full_name}`);
     return { ok: true };
   });
-  // دسترسی کامل: ورود به پنل هر کاربر برای پشتیبانی
+
+  r.post('/api/admin/users/:id/archive', A, (ctx) => {
+    const id = Number(ctx.params.id);
+    const u = get("SELECT id, full_name FROM users WHERE id=? AND role<>'admin'", id);
+    if (!u) fail(404, 'کاربر یافت نشد');
+    if (userHasCol('archived_at')) {
+      run("UPDATE users SET active=0, archived_at=datetime('now'), archived_by=? WHERE id=?", ctx.user.id, id);
+    } else {
+      run('UPDATE users SET active=0 WHERE id=?', id);
+    }
+    logAudit(ctx, 'user.archive', 'user', id, `آرشیو کاربر: ${u.full_name}`);
+    return { ok: true };
+  });
+
+  r.post('/api/admin/users/:id/restore', A, (ctx) => {
+    const id = Number(ctx.params.id);
+    const u = get("SELECT id, full_name FROM users WHERE id=? AND role<>'admin'", id);
+    if (!u) fail(404, 'کاربر یافت نشد');
+    if (userHasCol('archived_at')) {
+      run('UPDATE users SET active=1, archived_at=NULL, archived_by=NULL WHERE id=?', id);
+    } else {
+      run('UPDATE users SET active=1 WHERE id=?', id);
+    }
+    logAudit(ctx, 'user.restore', 'user', id, `بازیابی کاربر از آرشیو: ${u.full_name}`);
+    return { ok: true };
+  });
+
+  // خروجی CSV (سازگار با اکسل فارسی)
+  r.get('/api/admin/users/export.csv', A, (ctx) => {
+    const role = String(ctx.query.role || '').trim();
+    const where = ["u.role <> 'parent'"];
+    const params = [];
+    if (role === 'counselor') where.push("(u.role='counselor' OR u.is_counselor=1)");
+    else if (role && role !== 'all') { where.push('u.role=?'); params.push(role); }
+    const rows = all(`
+      SELECT u.id, u.role, u.full_name, u.username, u.national_code, u.mobile, u.active,
+             s.grade, cl.name class_name, s.school, s.parent_phone
+      FROM users u
+      LEFT JOIN students s ON s.user_id=u.id
+      LEFT JOIN classes cl ON cl.id=s.class_id
+      WHERE ${where.join(' AND ')}
+      ORDER BY u.role, u.full_name
+    `, ...params);
+    const csvEsc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const header = ['شناسه', 'نقش', 'نام و نام خانوادگی', 'نام کاربری', 'کد ملی', 'موبایل', 'وضعیت', 'پایه', 'کلاس', 'مدرسه', 'موبایل والدین'];
+    const lines = [header.map(csvEsc).join(',')];
+    for (const row of rows) {
+      lines.push([row.id, row.role, row.full_name, row.username || '', row.national_code || '', row.mobile || '', row.active ? 'فعال' : 'غیرفعال', row.grade || '', row.class_name || '', row.school || '', row.parent_phone || ''].map(csvEsc).join(','));
+    }
+    const buf = Buffer.from('\uFEFF' + lines.join('\r\n'), 'utf8');
+    ctx.handled = true;
+    ctx.res.writeHead(200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="roshd-users.csv"',
+      'Content-Length': buf.length,
+    });
+    ctx.res.end(buf);
+  });
+
+  // ورود به پنل هر کاربر
   r.post('/api/admin/impersonate/:id', A, (ctx) => {
     const u = get('SELECT * FROM users WHERE id=? AND role<>?', Number(ctx.params.id), 'admin');
     if (!u) fail(404, 'کاربر یافت نشد');
+    if (!u.active) fail(400, 'این کاربر غیرفعال است؛ ابتدا آن را فعال کنید');
     setSession(ctx, u, { imp: ctx.user.id });
+    logAudit(ctx, 'user.impersonate', 'user', u.id, `ورود به پنل ${u.full_name} (${u.role})`);
     return { ok: true, role: u.role };
   });
 
-  r.post('/api/admin/backup', A, () => { const b = makeBackup('manual'); pruneBackups(); return { ok: true, name: b.name }; });
+  // ---------- مانیتورینگ زنده و لاگ ممیزی ----------
+  r.get('/api/admin/monitor', A, () => {
+    ensureAuditTable();
+    const cid = get('SELECT id FROM centers ORDER BY id LIMIT 1')?.id;
+    let activity = null;
+    try { if (cid) activity = managerActivityStats(cid); } catch {}
+    const mem = process.memoryUsage();
+    const up = uploadStats();
+    const logs = all(`
+      SELECT l.id, l.action, l.target_type, l.target_id, l.details, l.ip, l.created_at, u.full_name actor_name
+      FROM admin_audit_logs l
+      LEFT JOIN users u ON u.id=l.actor_id
+      ORDER BY l.id DESC LIMIT 60
+    `);
+    return {
+      server: {
+        uptime_s: Math.round(process.uptime()),
+        node_version: process.version,
+        rss_mb: Math.round(mem.rss / 1048576),
+        heap_used_mb: Math.round(mem.heapUsed / 1048576),
+        heap_total_mb: Math.round(mem.heapTotal / 1048576),
+        db_size: fs.statSync(DB_PATH).size,
+        uploads_size: up.size,
+        uploads_count: up.count,
+      },
+      metrics: snapshot(),
+      static_cache: staticCacheStats(),
+      activity,
+      logs,
+    };
+  });
+
+  r.get('/api/admin/audit', A, () => {
+    ensureAuditTable();
+    return all(`
+      SELECT l.id, l.action, l.target_type, l.target_id, l.details, l.ip, l.created_at, u.full_name actor_name
+      FROM admin_audit_logs l
+      LEFT JOIN users u ON u.id=l.actor_id
+      ORDER BY l.id DESC LIMIT 100
+    `);
+  });
+
+  // ---------- اعلان سراسری و نظارت پیامک ----------
+  r.get('/api/admin/comms', A, () => {
+    const cid = get('SELECT id FROM centers ORDER BY id LIMIT 1')?.id;
+    const announcements = all(`
+      SELECT a.id, a.title, a.body, a.emoji, a.target_type, a.target_value, a.created_at, u.full_name author_name
+      FROM announcements a
+      LEFT JOIN users u ON u.id=a.author_id
+      WHERE a.center_id=?
+      ORDER BY a.id DESC LIMIT 40
+    `, cid || 1);
+    let sms = [];
+    let smsStats = { total: 0, sent: 0, failed: 0, pending: 0 };
+    try {
+      sms = all(`
+        SELECT s.id, s.recipient_phone, s.message_type, s.content, s.status, s.error_message, s.created_at, s.sent_at, u.full_name student_name
+        FROM sms_outbox s
+        LEFT JOIN users u ON u.id=s.student_id
+        ORDER BY s.id DESC LIMIT 80
+      `);
+      const st = get(`
+        SELECT COUNT(*) total,
+               SUM(status='sent') sent,
+               SUM(status='failed') failed,
+               SUM(status='pending') pending
+        FROM sms_outbox
+      `);
+      smsStats = { total: st.total || 0, sent: st.sent || 0, failed: st.failed || 0, pending: st.pending || 0 };
+    } catch {}
+    return { announcements, sms, smsStats };
+  });
+
+  r.post('/api/admin/announcements', A, (ctx) => {
+    const cid = get('SELECT id FROM centers ORDER BY id LIMIT 1')?.id;
+    if (!cid) fail(400, 'کانونی ثبت نشده است');
+    const title = clampStr(ctx.body.title, 120);
+    const body = clampStr(ctx.body.body, 2000);
+    if (!title || !body) fail(400, 'عنوان و متن اعلان لازم است');
+    const target_type = ['all', 'role', 'grade'].includes(ctx.body.target_type) ? ctx.body.target_type : 'all';
+    const target_value = target_type === 'all' ? null : clampStr(String(ctx.body.target_value || ''), 40);
+    const emoji = clampStr(ctx.body.emoji || '📢', 8) || '📢';
+    const res = run(
+      'INSERT INTO announcements (center_id, title, body, emoji, target_type, target_value, author_id) VALUES (?,?,?,?,?,?,?)',
+      cid, title, body, emoji, target_type, target_value, ctx.user.id
+    );
+    logAudit(ctx, 'announcement.create', 'announcement', res.lastInsertRowid, `ارسال اعلان سراسری: ${title}`);
+    return { ok: true, id: Number(res.lastInsertRowid) };
+  });
+
+  r.del('/api/admin/announcements/:id', A, (ctx) => {
+    const id = Number(ctx.params.id);
+    run('DELETE FROM announcements WHERE id=?', id);
+    logAudit(ctx, 'announcement.delete', 'announcement', id, `حذف اعلان #${id}`);
+    return { ok: true };
+  });
+
+  // ---------- تنظیمات سراسری کانون و سامانه ----------
+  r.get('/api/admin/settings', A, () => {
+    const c = get('SELECT * FROM centers ORDER BY id LIMIT 1');
+    if (!c) fail(404, 'کانونی ثبت نشده است');
+    return c;
+  });
+
+  r.put('/api/admin/settings', A, (ctx) => {
+    const c = get('SELECT id FROM centers ORDER BY id LIMIT 1');
+    if (!c) fail(404, 'کانونی ثبت نشده است');
+    const b = ctx.body;
+    const name = clampStr(b.name, 100);
+    if (!name) fail(400, 'نام کانون لازم است');
+    const color = /^#[0-9a-f]{6}$/i.test(b.color || '') ? b.color : '#0d9488';
+    const cardNumber = toEnDigits(clampStr(b.card_number || '', 30)).replace(/[^0-9]/g, '').slice(0, 16);
+    const minStudy = Math.max(0, Math.min(600, Number(b.min_daily_study || 0)));
+    const sysFee = Math.max(0, Number(b.system_fee || 0));
+    const sysFeeOn = b.system_fee_enabled ? 1 : 0;
+    run(
+      `UPDATE centers SET name=?, tagline=?, about=?, color=?, card_number=?, card_holder=?, min_daily_study=?, system_fee=?, system_fee_enabled=? WHERE id=?`,
+      name,
+      clampStr(b.tagline || '', 150),
+      clampStr(b.about || '', 1000),
+      color,
+      cardNumber,
+      clampStr(b.card_holder || '', 100),
+      minStudy,
+      sysFee,
+      sysFeeOn,
+      c.id
+    );
+    logAudit(ctx, 'settings.update', 'center', c.id, `به‌روزرسانی تنظیمات سامانه: ${name}`);
+    return { ok: true };
+  });
+
+  // ---------- مدیریت فضای فایل‌های آپلودشده ----------
+  r.get('/api/admin/uploads', A, () => {
+    const up = uploadStats();
+    const refs = collectReferencedUploads();
+    const orphans = up.files.filter((f) => !refs.has(f.name));
+    const largest = [...up.files].sort((a, b) => b.size - a.size).slice(0, 15);
+    return {
+      count: up.count,
+      size: up.size,
+      orphanCount: orphans.length,
+      orphanSize: orphans.reduce((s, f) => s + f.size, 0),
+      largest,
+    };
+  });
+
+  r.post('/api/admin/uploads/cleanup', A, (ctx) => {
+    const up = uploadStats();
+    const refs = collectReferencedUploads();
+    const cutoff = Date.now() - 7 * 86400_000;
+    let removed = 0;
+    let freed = 0;
+    for (const f of up.files) {
+      if (!refs.has(f.name) && f.mtime < cutoff) {
+        try {
+          fs.unlinkSync(path.join(UPLOAD_DIR, f.name));
+          removed++;
+          freed += f.size;
+        } catch {}
+      }
+    }
+    logAudit(ctx, 'uploads.cleanup', 'uploads', null, `پاک‌سازی ${removed} فایل بلااستفاده (${Math.round(freed / 1024)} KB)`);
+    return { ok: true, removed, freed };
+  });
+
+  // ---------- پشتیبان‌گیری و بازیابی ----------
+  r.post('/api/admin/backup', A, (ctx) => {
+    const b = makeBackup('manual');
+    pruneBackups();
+    logAudit(ctx, 'backup.create', 'backup', null, b.name);
+    return { ok: true, name: b.name };
+  });
   r.get('/api/admin/metrics', A, () => ({ ...snapshot(), static_cache: staticCacheStats() }));
   r.get('/api/admin/backup/:name', A, (ctx) => {
     const name = path.basename(ctx.params.name);
@@ -146,41 +731,40 @@ export default function register(r) {
       buf = Buffer.from(String(ctx.body.file.data).split(',').pop(), 'base64');
     } else fail(400, 'فایل پشتیبان را انتخاب کنید');
     if (buf.subarray(0, 15).toString() !== 'SQLite format 3') fail(400, 'فایل انتخابی پایگاه داده معتبر نیست');
-    // Fully validate/migrate a candidate while the live connection stays open.
     const candidate = path.join(DATA_DIR, `.restore-${crypto.randomUUID()}.db`);
     let probe;
     try {
-      fs.writeFileSync(candidate,buf,{mode:0o600});
+      fs.writeFileSync(candidate, buf, { mode: 0o600 });
       probe = new DatabaseSync(candidate);
       if (probe.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw Error('integrity');
       const version = probe.prepare('PRAGMA user_version').get().user_version;
       if (version > migrations.length) throw Error('newer schema');
-      // A generic SQLite file is not a Roshd backup.
       probe.prepare('SELECT id,role,pass_hash FROM users LIMIT 1').all();
       probe.prepare('SELECT user_id,grade,class_id FROM students LIMIT 1').all();
       probe.prepare('SELECT id,name FROM centers LIMIT 1').all();
       probe.exec('PRAGMA foreign_keys=ON');
       migrate(probe);
       if (probe.prepare('PRAGMA foreign_key_check').all().length) throw Error('foreign keys');
-      probe.close(); probe=null;
+      probe.close(); probe = null;
     } catch {
       if (probe) try { probe.close(); } catch {}
-      for (const ext of ['', '-wal','-shm']) fs.rmSync(candidate+ext,{force:true});
-      fail(400,'پشتیبان ناسالم، ناسازگار یا متعلق به سامانهٔ دیگری است؛ اطلاعات فعلی تغییر نکرد');
+      for (const ext of ['', '-wal', '-shm']) fs.rmSync(candidate + ext, { force: true });
+      fail(400, 'پشتیبان ناسالم، ناسازگار یا متعلق به سامانهٔ دیگری است؛ اطلاعات فعلی تغییر نکرد');
     }
     try {
       const safety = makeBackup('safety');
       closeDb();
       try {
-        fs.copyFileSync(candidate,DB_PATH);
+        fs.copyFileSync(candidate, DB_PATH);
         openDb();
       } catch (error) {
         try { closeDb(); } catch {}
-        fs.copyFileSync(safety.file,DB_PATH);
+        fs.copyFileSync(safety.file, DB_PATH);
         openDb();
         throw error;
       }
-    } finally { for (const ext of ['', '-wal','-shm']) fs.rmSync(candidate+ext,{force:true}); }
+    } finally { for (const ext of ['', '-wal', '-shm']) fs.rmSync(candidate + ext, { force: true }); }
+    logAudit(ctx, 'backup.restore', 'backup', null, ctx.body.name || 'uploaded.db');
     return { ok: true };
   });
 }
