@@ -153,6 +153,7 @@ export async function home(el, _p, me) {
   const name = esc(lastName(me.user.full_name));
   const female = isFemale(me);
   const tiles = [
+    ['#/online', 'video', 'کلاس آنلاین', 'sky', 0, ''],
     ['#/attendance', 'check-circle', 'حضور و غیاب', 'mint', 3, ''], ['#/assignments?new=1', 'clipboard', 'ثبت تکلیف', 'mint2', 1, ''],
     ['#/hoosh-studio', 'sparkles', 'استودیوی هوش', 'lilac', 2, ''], ['#/materials', 'video', 'محتوای آموزشی', 'rose', 6, ''],
     ['#/exams', 'file-check', 'آزمون جدید', 'sand', 5, ''], ['#/messages', 'users', 'پیام به دانش‌آموزان', 'sky', 4, ''], ['#/online', 'video', 'کلاس آنلاین', 'lilac', 7, ''],
