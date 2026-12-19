@@ -271,7 +271,7 @@ async function users(el, _params) {
             <tr>
               <th>کاربر</th>
               <th>نقش</th>
-              <th>شناسه / کد ملی</th>
+              <th>نام کاربری و رمز عبور</th>
               <th>کلاس / موبایل</th>
               <th>وضعیت</th>
               <th style="text-align:left">دسترسی و مدیریت</th>
@@ -284,8 +284,11 @@ async function users(el, _params) {
               const subInfo = u.role === 'student'
                 ? `${u.grade ? `پایه ${gradeName(u.grade)}` : ''}${u.class_name ? ` • ${esc(u.class_name)}` : ''}${u.parent_phone ? `<div class="tiny muted ltr" style="text-align:right">${fa(u.parent_phone)}</div>` : ''}`
                 : (u.mobile ? `<span class="num">${fa(u.mobile)}</span>` : '<span class="tiny muted">—</span>');
-              const idLine = [u.username ? `@${u.username}` : '', u.national_code ? fa(u.national_code) : ''].filter(Boolean).join(' • ') || '—';
+              const loginId = u.username || u.national_code || '—';
               const isArch = !!u.archived_at;
+              const pwHtml = u.role === 'admin' ? '' : (u.known_password
+                ? `<div class="row" style="gap:4px;margin-top:3px;align-items:center"><span class="tiny muted">رمز:</span><code class="ltr tiny" data-pw-val="${esc(u.known_password)}" data-shown="0" style="background:#f1f5f9;padding:1px 6px;border-radius:6px">••••••</code><button type="button" class="adm-ic-btn" style="width:22px;height:22px" data-reveal title="نمایش/مخفی کردن رمز">${icon('eye', { size: 12 })}</button>${u.password_source === 'initial' ? '<span class="tiny" style="color:#0369a1">(اولیه)</span>' : ''}</div>`
+                : `<div class="tiny muted" style="margin-top:3px">رمز: <button type="button" class="btn ghost sm" style="padding:1px 6px;font-size:11px" data-pw="${u.id}">تعیین رمز</button></div>`);
               return `<tr>
                 <td>
                   <div class="adm-user-cell">
@@ -297,7 +300,14 @@ async function users(el, _params) {
                   </div>
                 </td>
                 <td><span class="adm-role ${roleKey}">${roleLabel}</span></td>
-                <td class="tiny ltr" style="text-align:right">${esc(idLine)}</td>
+                <td>
+                  <div class="row" style="gap:4px;align-items:center">
+                    <span class="tiny muted">کاربری:</span>
+                    <code class="ltr tiny" style="background:#f1f5f9;padding:1px 6px;border-radius:6px">${esc(loginId)}</code>
+                  </div>
+                  ${u.national_code && u.username && u.username !== u.national_code ? `<div class="tiny muted ltr" style="text-align:right">کد ملی: ${fa(u.national_code)}</div>` : ''}
+                  ${pwHtml}
+                </td>
                 <td class="small">${subInfo}</td>
                 <td>
                   ${isArch ? '<span class="badge red">آرشیو</span>' : (u.active ? '<span class="badge green">فعال</span>' : '<span class="badge red">غیرفعال</span>')}
@@ -308,7 +318,7 @@ async function users(el, _params) {
                     ${u.role !== 'admin' ? `
                       ${!isArch ? `<button class="adm-imp-btn" data-imp="${u.id}" ${!u.active ? 'disabled title="ابتدا کاربر را فعال کنید"' : ''}>${icon('eye', { size: 14 })} ورود به پنل</button>` : ''}
                       <button class="adm-ic-btn" data-edit="${u.id}" title="ویرایش کامل">${icon('edit', { size: 15 })}</button>
-                      <button class="adm-ic-btn" data-pw="${u.id}" title="بازنشانی رمز">${icon('key', { size: 15 })}</button>
+                      <button class="adm-ic-btn" data-pw="${u.id}" title="ویرایش نام کاربری و رمز عبور">${icon('key', { size: 15 })}</button>
                       <button class="adm-ic-btn" data-fpw="${u.id}" title="اجبار به تغییر رمز در ورود بعدی">${icon('shield', { size: 15 })}</button>
                       ${isArch
                         ? `<button class="adm-ic-btn" data-restore="${u.id}" title="بازیابی از آرشیو">${icon('refresh', { size: 15 })}</button>`
@@ -437,24 +447,43 @@ async function users(el, _params) {
     const u = state.lastItems.find((x) => x.id === Number(b.dataset.edit));
     if (u) openUserModal(u);
   });
-  on(el, 'click', '[data-pw]', (e, b) => modal({
-    title: 'بازنشانی رمز عبور',
-    body: `<div class="stack"><input class="input ltr" id="npw" type="text" placeholder="رمز جدید (دانش‌آموز ۴+ / کادر ۶+ کاراکتر)"><label class="row" style="gap:8px"><input type="checkbox" id="npwForce" checked><span class="small">کاربر در ورود بعدی مجبور به تغییر رمز شود</span></label></div>`,
-    actions: [
-      { label: 'انصراف', cls: 'ghost', value: false },
-      {
-        label: 'ثبت رمز جدید',
-        onClick: async (m) => {
-          try {
-            await post(`/api/admin/users/${b.dataset.pw}/reset-password`, { password: $('#npw', m).value, must_change_password: $('#npwForce', m).checked });
-            toast('رمز عبور تغییر کرد و نشست‌های قبلی باطل شد', 'ok');
-            load();
-            return true;
-          } catch (err) { toast(err.message || 'خطا', 'err'); return false; }
+  on(el, 'click', '[data-reveal]', (e, b) => {
+    const code = b.previousElementSibling;
+    if (!code) return;
+    const shown = code.dataset.shown === '1';
+    code.dataset.shown = shown ? '0' : '1';
+    code.textContent = shown ? '••••••' : code.dataset.pwVal;
+  });
+  on(el, 'click', '[data-pw]', (e, b) => {
+    const u = state.lastItems.find((x) => x.id === Number(b.dataset.pw));
+    modal({
+      title: `نام کاربری و رمز عبور — ${esc(u?.full_name || '')}`,
+      body: `<div class="stack">
+        <div class="field"><label>نام کاربری</label><input class="input ltr" id="credUser" value="${esc(u?.username || u?.national_code || '')}" placeholder="حداقل ۳ کاراکتر"></div>
+        <div class="field"><label>رمز عبور جدید (اگر نمی‌خواهید عوض شود خالی بگذارید)</label><input class="input ltr" id="npw" type="text" value="${esc(u?.known_password || '')}" placeholder="دانش‌آموز ۴+ / کادر ۶+ کاراکتر"></div>
+        <label class="row" style="gap:8px"><input type="checkbox" id="npwForce"><span class="small">کاربر در ورود بعدی مجبور به تغییر رمز شود</span></label>
+      </div>`,
+      actions: [
+        { label: 'انصراف', cls: 'ghost', value: false },
+        {
+          label: 'ذخیره نام کاربری و رمز',
+          onClick: async (m) => {
+            try {
+              const payload = {
+                username: $('#credUser', m).value.trim(),
+                password: $('#npw', m).value,
+                must_change_password: $('#npwForce', m).checked,
+              };
+              await put(`/api/admin/users/${b.dataset.pw}/credentials`, payload);
+              toast('نام کاربری و رمز عبور ذخیره شد', 'ok');
+              load();
+              return true;
+            } catch (err) { toast(err.message || 'خطا', 'err'); return false; }
+          },
         },
-      },
-    ],
-  }));
+      ],
+    });
+  });
   on(el, 'click', '[data-fpw]', (e, b) => busy(b, async () => {
     await post(`/api/admin/users/${b.dataset.fpw}/force-password`);
     toast('تغییر رمز در ورود بعدی برای این کاربر فعال شد', 'ok');

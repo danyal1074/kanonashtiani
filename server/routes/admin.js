@@ -11,6 +11,7 @@ import { makeBackup, pruneBackups, BACKUP_DIR } from '../backup.js';
 import { snapshot } from '../metrics.js';
 import { staticCacheStats } from '../http.js';
 import { adminActivityStats } from '../activity.js';
+import { saveUserPasswordVault, getUserKnownPassword } from '../credentials-vault.js';
 
 const A = { roles: ['admin'] };
 export { makeBackup };
@@ -209,6 +210,7 @@ export default function register(r) {
     if (!cid) fail(400, 'کانونی ثبت نشده است');
     if (get(`SELECT 1 FROM users WHERE role='manager' AND username=?`, m.username)) fail(400, 'این نام کاربری قبلاً برای مدیر دیگری ثبت شده');
     const res = run(`INSERT INTO users (center_id, role, username, mobile, pass_hash, full_name) VALUES (?,?,?,?,?,?)`, cid, 'manager', m.username, m.mobile, hashPassword(String(b.password)), m.full_name);
+    saveUserPasswordVault(res.lastInsertRowid, String(b.password), ctx.user.id);
     logAudit(ctx, 'manager.create', 'user', res.lastInsertRowid, `ایجاد مدیر: ${m.full_name} (@${m.username})`);
     return { ok: true };
   });
@@ -287,7 +289,10 @@ export default function register(r) {
       ${whereSql}
       ORDER BY CASE u.role WHEN 'admin' THEN 0 WHEN 'manager' THEN 1 WHEN 'counselor' THEN 2 WHEN 'teacher' THEN 3 ELSE 4 END, u.full_name
       LIMIT ? OFFSET ?
-    `, ...params, limit, offset);
+    `, ...params, limit, offset).map((u) => {
+      const cred = getUserKnownPassword(u);
+      return { ...u, known_password: cred.password, password_source: cred.source };
+    });
 
     const notArch = hasArch ? 'AND archived_at IS NULL' : '';
     const counts = {
@@ -361,6 +366,7 @@ export default function register(r) {
       return id;
     });
 
+    saveUserPasswordVault(uid, password, ctx.user.id);
     logAudit(ctx, 'user.create', 'user', uid, `ایجاد ${role}: ${full_name} (@${username})`);
     return { ok: true, id: uid, username, password };
   });
@@ -450,8 +456,42 @@ export default function register(r) {
     if (pw.length < minLen) fail(400, `رمز جدید حداقل ${minLen} کاراکتر`);
     const force = ctx.body.must_change_password ? 1 : 0;
     run('UPDATE users SET pass_hash=?, must_change_password=? WHERE id=?', hashPassword(pw), force, id);
+    saveUserPasswordVault(id, pw, ctx.user.id);
     logAudit(ctx, 'user.reset_password', 'user', id, `بازنشانی رمز ${u.full_name}${force ? ' (اجبار تغییر)' : ''}`);
     return { ok: true };
+  });
+
+  // تغییر سریع نام کاربری و رمز عبور هر کاربر
+  r.put('/api/admin/users/:id/credentials', A, (ctx) => {
+    const id = Number(ctx.params.id);
+    const u = get("SELECT id, role, full_name, username FROM users WHERE id=? AND role<>'admin'", id);
+    if (!u) fail(404, 'کاربر یافت نشد');
+    const b = ctx.body || {};
+    const updates = [];
+    const vals = [];
+    let newUsername = u.username;
+    if (b.username !== undefined) {
+      const nextU = toEnDigits(clampStr(b.username, 40)).toLowerCase();
+      if (!nextU || nextU.length < 3) fail(400, 'نام کاربری حداقل ۳ کاراکتر باشد');
+      if (get('SELECT id FROM users WHERE username=? AND id<>?', nextU, id)) fail(400, 'این نام کاربری قبلاً برای کاربر دیگری ثبت شده است');
+      updates.push('username=?');
+      vals.push(nextU);
+      newUsername = nextU;
+    }
+    let newPassword = null;
+    if (b.password !== undefined && String(b.password) !== '') {
+      const pw = String(b.password);
+      const minLen = u.role === 'student' ? 4 : 6;
+      if (pw.length < minLen) fail(400, `رمز عبور حداقل ${minLen} کاراکتر باشد`);
+      updates.push('pass_hash=?', 'must_change_password=?');
+      vals.push(hashPassword(pw), b.must_change_password ? 1 : 0);
+      newPassword = pw;
+    }
+    if (!updates.length) fail(400, 'نام کاربری یا رمز عبور جدیدی وارد نشده است');
+    run(`UPDATE users SET ${updates.join(', ')} WHERE id=?`, ...vals, id);
+    if (newPassword) saveUserPasswordVault(id, newPassword, ctx.user.id);
+    logAudit(ctx, 'user.reset_password', 'user', id, `تغییر اطلاعات ورود ${u.full_name} (@${newUsername})`);
+    return { ok: true, username: newUsername, password: newPassword };
   });
 
   r.post('/api/admin/users/:id/force-password', A, (ctx) => {
