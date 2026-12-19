@@ -9,6 +9,7 @@ import { progressReportHtml } from './progress-ui.js';
 import { managerTimetable, KINDS, kindOf } from './timetable.js';
 import { openScanner, printSheet, MAX_Q } from './omr.js';
 import { questionBankView, qbBookDetailView } from './qb-teacher.js';
+import { renderStaffNotes } from './staff-notes.js';
 
 export const nav = (me) => [
   { path: '/home', icon: 'chart', label: 'داشبورد' },
@@ -33,6 +34,7 @@ export const nav = (me) => [
   { path: '/question-bank', icon: 'database', label: 'بانک سؤالات و کتاب‌ها' },
   { path: '/performance', icon: 'trend', label: 'عملکرد دانش‌آموزان' },
   { path: '/shop', icon: 'bag', label: 'مدیریت فروشگاه' },
+  { path: '/notes', icon: 'file-text', label: 'یادداشت' },
   { path: '/messages', icon: 'message', label: 'پیام‌ها', badge: me.unread },
   { path: '/settings', icon: 'sliders', label: 'تنظیمات کانون' },
   { path: '/account', icon: 'key', label: 'حساب کاربری' },
@@ -2152,5 +2154,6 @@ export const routes = [
   { path: '/settings', view: settings },
   { path: '/messages', view: messagesView },
   { path: '/messages/:id', view: messagesView },
+  { path: '/notes', view: renderStaffNotes },
   { path: '/account', view: accountView },
 ];

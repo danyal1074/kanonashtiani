@@ -39,7 +39,7 @@ function studentPayload(ctx, b, existingId = null) {
   const hasPhone = !!String(b.parent_phone ?? '').trim();
   const parent_phone = hasPhone ? normalizeIranianMobile(b.parent_phone) : null;
   if (!full_name) fail(400, 'نام و نام خانوادگی را وارد کنید');
-  if (!isValidNationalCode(national_code)) fail(400, 'کد ملی ۱۰ رقمی معتبر نیست');
+  if (!national_code || national_code.length < 3) fail(400, 'نام کاربری / کد ملی باید حداقل ۳ کاراکتر باشد');
   if (hasPhone && !parent_phone) fail(400, 'شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود (یا خالی بماند)');
   const grade = Number(b.grade);
   if (!GRADES.includes(grade)) fail(400, 'پایه باید بین چهارم تا نهم باشد');
@@ -616,7 +616,12 @@ export default function register(r) {
     const d = studentPayload(ctx, ctx.body, s.id);
     tx(() => {
       run('UPDATE users SET full_name=?, national_code=?, gender=? WHERE id=?', d.full_name, d.national_code, d.gender, s.id);
-      run('UPDATE students SET school=?, grade=?, class_id=?, birth_date=?, parent_phone=?, address=? WHERE user_id=?', d.school, d.grade, d.class_id, d.birth_date, d.parent_phone, d.address, s.id);
+      run('UPDATE students SET school=?, grade=?, class_id=?, birth_date=?, parent_phone=?, address=?, father_name=COALESCE(?,father_name), mother_name=COALESCE(?,mother_name), phone2=COALESCE(?,phone2) WHERE user_id=?',
+        d.school, d.grade, d.class_id, d.birth_date, d.parent_phone, d.address,
+        ctx.body.father_name !== undefined ? clampStr(ctx.body.father_name, 80) : null,
+        ctx.body.mother_name !== undefined ? clampStr(ctx.body.mother_name, 80) : null,
+        ctx.body.phone2 !== undefined ? (normalizeIranianMobile(ctx.body.phone2) || clampStr(ctx.body.phone2, 20)) : null,
+        s.id);
     });
     syncStudentsLater([s.id]);
     return { ok: true };

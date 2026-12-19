@@ -104,6 +104,7 @@ export function studentDetail(s) {
   }
   return {
     info: s, points: totalPoints(s.id), level: levelOf(totalPoints(s.id)),
+    points_log: all('SELECT id, amount, category, reason, created_at FROM points WHERE student_id=? ORDER BY id DESC LIMIT 30', s.id),
     results: studentResults(s.id).slice(0, 10),
     attendance: Object.fromEntries(att.map((a) => [a.status, a.n])),
     week: studyWeek(s.id, s.class_id),
@@ -336,16 +337,25 @@ export default function register(r) {
     return { ok: true, moved: move.length, to: { id: to.id, name: to.name, grade: to.grade } };
   });
 
+  const attendanceClass = (user, classId) => {
+    if (user.role === 'counselor') {
+      const c = get('SELECT * FROM classes WHERE id=? AND center_id=?', Number(classId), user.center_id);
+      if (!c) fail(404, 'کلاس یافت نشد');
+      return c;
+    }
+    return ownClass(user.id, classId);
+  };
+
   // ---------- حضور و غیاب ----------
-  r.get('/api/teacher/attendance', T, (ctx) => {
-    const c = ownClass(ctx.user.id, ctx.query.class_id);
+  r.get('/api/teacher/attendance', EXAM, (ctx) => {
+    const c = attendanceClass(ctx.user, ctx.query.class_id);
     const date = /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.date || '') ? ctx.query.date : ymd();
     const rows = all(`SELECT u.id, u.full_name, s.avatar, a.status, a.sms_sent, (SELECT MAX(0, COALESCE(SUM(amount),0)) FROM points p WHERE p.student_id=u.id) points FROM students s JOIN users u ON u.id=s.user_id
       LEFT JOIN attendance a ON a.student_id=u.id AND a.class_id=? AND a.date=? WHERE s.class_id=? AND u.active=1 ORDER BY u.full_name`, c.id, date, c.id);
     return { class: c, date, students: rows, saved: rows.some((x) => x.status) };
   });
-  r.post('/api/teacher/attendance', T, (ctx) => {
-    const c = ownClass(ctx.user.id, ctx.body.class_id);
+  r.post('/api/teacher/attendance', EXAM, (ctx) => {
+    const c = attendanceClass(ctx.user, ctx.body.class_id);
     const date = /^\d{4}-\d{2}-\d{2}$/.test(ctx.body.date || '') ? ctx.body.date : ymd();
     if (date > ymd()) fail(400, 'ثبت حضور برای روزهای آینده ممکن نیست');
     const valid = new Set(all('SELECT user_id FROM students WHERE class_id=?', c.id).map((x) => x.user_id));
@@ -377,12 +387,14 @@ export default function register(r) {
   });
 
   // ثبت امتیاز مثبت یا منفی توسط معلم (از صفحهٔ حضور و غیاب)
-  r.post('/api/teacher/students/:id/points', T, (ctx) => {
-    const st = ownStudent(ctx.user.id, Number(ctx.params.id));
+  r.post('/api/teacher/students/:id/points', EXAM, (ctx) => {
+    const st = ctx.user.role === 'counselor' ? get("SELECT id, full_name FROM users WHERE id=? AND center_id=? AND role='student'", Number(ctx.params.id), ctx.user.center_id) : ownStudent(ctx.user.id, Number(ctx.params.id));
+    if (!st) fail(404, 'دانش‌آموز یافت نشد');
     const raw = Number(ctx.body?.amount);
     if (!Number.isFinite(raw) || raw === 0) fail(400, 'مقدار امتیاز را وارد کنید (مثبت یا منفی)');
-    const amount = Math.trunc(raw);
-    if (Math.abs(amount) > 100) fail(400, 'حداکثر ۱۰۰ امتیاز در هر ثبت مجاز است');
+    const baseAmt = Math.trunc(raw);
+    if (Math.abs(baseAmt) > 100) fail(400, 'حداکثر ۱۰۰ امتیاز در هر ثبت مجاز است');
+    const amount = ctx.user.role === 'teacher' ? baseAmt * 2 : baseAmt;
     const reason = clampStr(ctx.body?.reason, 120) || (amount > 0 ? 'امتیاز مثبت معلم' : 'امتیاز منفی معلم');
     const category = amount > 0 ? 'امتیاز مثبت معلم' : 'امتیاز منفی معلم';
     addPoints(st.id, amount, category, `${reason} — ${ctx.user.full_name}`, null);
@@ -1068,7 +1080,7 @@ export default function register(r) {
     const full_name = clampStr(b.full_name, 80);
     if (!full_name) fail(400, 'نام و نام خانوادگی را وارد کنید');
     const national_code = normalizeNationalCode(b.national_code);
-    if (!isValidNationalCode(national_code)) fail(400, 'کد ملی ۱۰ رقمی معتبر نیست');
+    if (!national_code || national_code.length < 3) fail(400, 'نام کاربری / کد ملی باید حداقل ۳ کاراکتر باشد');
 
     const cls = ownClass(ctx.user.id, b.class_id);
 
@@ -1123,6 +1135,29 @@ export default function register(r) {
   });
 
   r.get('/api/teacher/students/:id', EXAM, (ctx) => studentDetail(examStudent(ctx.user, ctx.params.id)));
+  r.put('/api/teacher/students/:id', T, (ctx) => {
+    const s = ownStudent(ctx.user.id, ctx.params.id);
+    const b = ctx.body || {};
+    const fullName = clampStr(b.full_name || '', 100);
+    if (!fullName) fail(400, 'نام دانش‌آموز را وارد کنید');
+    const nc = b.national_code ? normalizeNationalCode(b.national_code) : null;
+    if (b.national_code && nc.length < 3) fail(400, 'نام کاربری / کد ملی باید حداقل ۳ کاراکتر باشد');
+    const phone = b.parent_phone ? normalizeIranianMobile(b.parent_phone) : '';
+    if (b.parent_phone && !phone) fail(400, 'شماره تماس باید ۱۱ رقم و با ۰۹ شروع شود');
+    const phone2 = b.phone2 ? normalizeIranianMobile(b.phone2) : '';
+    if (b.phone2 && !phone2) fail(400, 'شماره تماس دوم باید ۱۱ رقم و با ۰۹ شروع شود');
+    let birth = b.birth_date ? String(b.birth_date).trim() : '';
+    if (birth) { try { birth = parseBirthDate(birth); } catch (e) { fail(400, e.message); } }
+    const classId = b.class_id ? ownClass(ctx.user.id, b.class_id).id : null;
+    const grade = classId ? get('SELECT grade FROM classes WHERE id=?', classId).grade : (Number(b.grade) || null);
+    tx(() => {
+      run('UPDATE users SET full_name=?, national_code=COALESCE(?, national_code), gender=COALESCE(?, gender) WHERE id=?',
+        fullName, nc, b.gender || null, s.id);
+      run('UPDATE students SET school=?, grade=COALESCE(?, grade), class_id=COALESCE(?, class_id), birth_date=COALESCE(NULLIF(?, \'\'), birth_date), parent_phone=COALESCE(NULLIF(?, \'\'), parent_phone), phone2=COALESCE(NULLIF(?, \'\'), phone2), father_name=?, mother_name=?, address=? WHERE user_id=?',
+        clampStr(b.school || '', 100), grade, classId, birth, phone, phone2, clampStr(b.father_name || '', 80), clampStr(b.mother_name || '', 80), clampStr(b.address || '', 300), s.id);
+    });
+    return { ok: true };
+  });
   r.put('/api/teacher/students/:id/path', T, (ctx) => {
     const s = ownStudent(ctx.user.id, ctx.params.id);
     const steps = (ctx.body.steps || []).slice(0, 20).map((x, i) => ({
@@ -1183,7 +1218,14 @@ export default function register(r) {
   // ---------- ویدیو و جزوه ----------
   const ALLOWED_MAT_EXT = new Set(['.pdf', '.mp4', '.mov', '.mkv', '.avi', '.webm', '.m4v', '.jpg', '.jpeg', '.png', '.webp', '.zip', '.rar', '.7z', '.doc', '.docx', '.ppt', '.pptx', '.xls', '.xlsx', '.txt', '.mp3', '.wav', '.m4a']);
 
-  r.get('/api/teacher/materials', T, (ctx) => all('SELECT * FROM materials WHERE center_id=? ORDER BY id DESC', ctx.user.center_id));
+  r.get('/api/teacher/materials', T, (ctx) => all('SELECT m.*, u.full_name student_name FROM materials m LEFT JOIN users u ON u.id=m.student_id WHERE m.center_id=? ORDER BY m.id DESC', ctx.user.center_id));
+  const resolveMatStudent = (centerId, rawId) => {
+    const sid = Number(rawId) || null;
+    if (!sid) return null;
+    const st = get("SELECT id FROM users WHERE id=? AND center_id=? AND role='student'", sid, centerId);
+    if (!st) fail(400, 'دانش‌آموز انتخاب‌شده معتبر نیست');
+    return st.id;
+  };
   r.post('/api/teacher/materials', T, (ctx) => {
     const b = ctx.body;
     const title = clampStr(b.title, 150);
@@ -1193,9 +1235,11 @@ export default function register(r) {
     let size = null;
     if (b.file) { const name = saveUpload(b.file, 50); url = `/uploads/${name}`; size = Math.round(Buffer.byteLength(b.file.data) * 0.75 / 1024); }
     if (!url || !/^(https?:\/\/|\/uploads\/)/.test(url)) fail(400, 'فایل یا لینک معتبر لازم است');
-    const classId = b.class_id ? ownClass(ctx.user.id, b.class_id).id : null;
-    const grade = classId ? get('SELECT grade FROM classes WHERE id=?', classId).grade : (Number(b.grade) || null);
-    const res = run('INSERT INTO materials (center_id, grade, class_id, subject, title, kind, url, size_kb) VALUES (?,?,?,?,?,?,?,?)', ctx.user.center_id, grade, classId, clampStr(b.subject, 40), title, kind, url, size);
+    const studentId = resolveMatStudent(ctx.user.center_id, b.student_id);
+    const classId = studentId ? null : (b.class_id ? ownClass(ctx.user.id, b.class_id).id : null);
+    const grade = studentId ? null : (classId ? get('SELECT grade FROM classes WHERE id=?', classId).grade : (Number(b.grade) || null));
+    const folder = clampStr(b.folder || '', 80) || null;
+    const res = run('INSERT INTO materials (center_id, grade, class_id, student_id, subject, folder, title, kind, url, size_kb) VALUES (?,?,?,?,?,?,?,?,?,?)', ctx.user.center_id, grade, classId, studentId, clampStr(b.subject, 40), folder, title, kind, url, size);
     return { ok: true, id: Number(res.lastInsertRowid) };
   });
   // ---------- بارگذاری تکه‌ای ویدیو (چند اتصال موازی، قابل ادامه پس از قطعی) ----------
@@ -1217,9 +1261,10 @@ export default function register(r) {
     if (!ALLOWED_MAT_EXT.has(ext)) fail(400, 'پسوند فایل مجاز نیست');
     const size = Number(ctx.body?.size) || 0;
     if (size <= 0 || size > MAX_UPLOAD) fail(400, 'حجم فایل باید کمتر از ۱ گیگابایت باشد');
-    const upClassId = ctx.body?.class_id ? ownClass(ctx.user.id, Number(ctx.body.class_id)).id : null;
-    const upGrade = upClassId ? get('SELECT grade FROM classes WHERE id=?', upClassId).grade : (Number(ctx.body?.grade) || null);
-    return { title, kind, decoded, ext, size, upClassId, upGrade, subject: clampStr(ctx.body?.subject || '', 40) };
+    const upStudentId = resolveMatStudent(ctx.user.center_id, ctx.body?.student_id);
+    const upClassId = upStudentId ? null : (ctx.body?.class_id ? ownClass(ctx.user.id, Number(ctx.body.class_id)).id : null);
+    const upGrade = upStudentId ? null : (upClassId ? get('SELECT grade FROM classes WHERE id=?', upClassId).grade : (Number(ctx.body?.grade) || null));
+    return { title, kind, decoded, ext, size, upStudentId, upClassId, upGrade, subject: clampStr(ctx.body?.subject || '', 40), folder: clampStr(ctx.body?.folder || '', 80) || null };
   };
   r.post('/api/teacher/materials/upload/init', { roles: ['teacher', 'manager', 'admin'] }, (ctx) => {
     const meta = parseMeta(ctx);
@@ -1301,8 +1346,8 @@ export default function register(r) {
     });
     const sizeKb = Math.max(1, Math.round(up.size / 1024));
     const url = `/uploads/${outName}`;
-    const res = run('INSERT INTO materials (center_id, grade, class_id, subject, title, kind, url, size_kb) VALUES (?,?,?,?,?,?,?,?)',
-      up.centerId, up.upGrade, up.upClassId, up.subject, up.title, up.kind, url, sizeKb);
+    const res = run('INSERT INTO materials (center_id, grade, class_id, student_id, subject, folder, title, kind, url, size_kb) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      up.centerId, up.upGrade, up.upClassId, up.upStudentId || null, up.subject, up.folder || null, up.title, up.kind, url, sizeKb);
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
     return { ok: true, id: Number(res.lastInsertRowid), url, size_kb: sizeKb };
   });
@@ -1336,11 +1381,20 @@ export default function register(r) {
     if (!bytes) { try { fs.unlinkSync(outPath); } catch {} fail(400, 'فایل خالی است'); }
     const sizeKb = Math.max(1, Math.round(bytes / 1024));
     const url = `/uploads/${outName}`;
-    const upClassId = ctx.query.class_id ? ownClass(ctx.user.id, Number(ctx.query.class_id)).id : null;
-    const upGrade = upClassId ? get('SELECT grade FROM classes WHERE id=?', upClassId).grade : (Number(ctx.query.grade) || null);
-    const res = run('INSERT INTO materials (center_id, grade, class_id, subject, title, kind, url, size_kb) VALUES (?,?,?,?,?,?,?,?)',
-      ctx.user.center_id, upGrade, upClassId, clampStr(ctx.query.subject || '', 40), title, kind, url, sizeKb);
+    const upStudentId = resolveMatStudent(ctx.user.center_id, ctx.query.student_id);
+    const upClassId = upStudentId ? null : (ctx.query.class_id ? ownClass(ctx.user.id, Number(ctx.query.class_id)).id : null);
+    const upGrade = upStudentId ? null : (upClassId ? get('SELECT grade FROM classes WHERE id=?', upClassId).grade : (Number(ctx.query.grade) || null));
+    const folder = clampStr(ctx.query.folder || '', 80) || null;
+    const res = run('INSERT INTO materials (center_id, grade, class_id, student_id, subject, folder, title, kind, url, size_kb) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      ctx.user.center_id, upGrade, upClassId, upStudentId, clampStr(ctx.query.subject || '', 40), folder, title, kind, url, sizeKb);
     return { ok: true, id: Number(res.lastInsertRowid), url, size_kb: sizeKb };
+  });
+  r.patch('/api/teacher/materials/:id', T, (ctx) => {
+    const m = get('SELECT * FROM materials WHERE id=? AND center_id=?', Number(ctx.params.id), ctx.user.center_id);
+    if (!m) fail(404, 'فایل یافت نشد');
+    const folder = clampStr(ctx.body?.folder || '', 80) || null;
+    run('UPDATE materials SET folder=? WHERE id=?', folder, m.id);
+    return { ok: true, folder };
   });
   r.del('/api/teacher/materials/:id', T, (ctx) => {
     const m = get('SELECT * FROM materials WHERE id=? AND center_id=?', Number(ctx.params.id), ctx.user.center_id);
@@ -1350,6 +1404,98 @@ export default function register(r) {
       try { fs.unlinkSync(path.join(UPLOAD_DIR, m.url.slice('/uploads/'.length))); } catch {}
     }
     return { ok: true };
+  });
+
+  // ---------- کارنامه‌های برپا (دانش‌آموزان کلاس‌های معلم) ----------
+  const teacherStudentIds = (ctx) => {
+    const classIds = classFilter(ctx.user.id, {}).map((c) => c.id);
+    const ids = classIds.length ? performanceList(ctx.user.center_id, classIds).map((s) => s.id) : [];
+    if (ids.length) return ids;
+    return all("SELECT id FROM users WHERE center_id=? AND role='student' AND active=1 AND COALESCE(archived,0)=0", ctx.user.center_id).map((s) => s.id);
+  };
+  r.get('/api/teacher/barpa', T, (ctx) => {
+    const ids = teacherStudentIds(ctx);
+    if (!ids.length) return [];
+    const cols = 'r.id, r.exam_id, r.exam_title, r.grade, r.student_id, r.candidate_code, r.school_name, r.total_attendees, r.overall_traz, r.overall_rank_all, r.overall_rank_center, r.overall_percentage, r.overall_correct, r.overall_wrong, r.overall_unanswered, r.total_questions, r.subjects_json, r.categories_json, r.created_at, u.full_name student_name';
+    return all(`SELECT ${cols} FROM comprehensive_exam_reports r JOIN users u ON u.id=r.student_id
+      WHERE r.student_id IN (${ids.map(() => '?').join(',')}) ORDER BY r.id DESC LIMIT 200`, ...ids)
+      .map((row) => ({
+        ...row,
+        subjects: (() => { try { return JSON.parse(row.subjects_json || '[]'); } catch { return []; } })(),
+        categories: (() => { try { return JSON.parse(row.categories_json || '[]'); } catch { return []; } })(),
+      }));
+  });
+  r.get('/api/teacher/barpa/:id', T, (ctx) => {
+    const ids = new Set(teacherStudentIds(ctx));
+    const row = get('SELECT * FROM comprehensive_exam_reports WHERE id=?', Number(ctx.params.id));
+    if (!row || !ids.has(row.student_id)) fail(404, 'کارنامه پیدا نشد');
+    const subjects = (() => { try { return JSON.parse(row.subjects_json || '[]'); } catch { return []; } })();
+    const categories = (() => { try { return JSON.parse(row.categories_json || '[]'); } catch { return []; } })();
+    const peers = all(`SELECT overall_percentage, subjects_json FROM comprehensive_exam_reports WHERE exam_id=? AND student_id IN (${[...ids].map(() => '?').join(',')})`, row.exam_id, ...ids)
+      .map((p) => ({ pct: Number(p.overall_percentage) || 0, subjects: (() => { try { return JSON.parse(p.subjects_json || '[]'); } catch { return []; } })() }));
+    const peerAvg = peers.length ? Math.round((peers.reduce((a, p) => a + p.pct, 0) / peers.length) * 10) / 10 : null;
+    const subjectAvg = {};
+    for (const p of peers) for (const s of p.subjects) {
+      const k = s.name || s.subject;
+      if (!k) continue;
+      const e = subjectAvg[k] || (subjectAvg[k] = { total: 0, n: 0 });
+      e.total += Number(s.percentage ?? s.percent ?? 0); e.n++;
+    }
+    for (const k of Object.keys(subjectAvg)) subjectAvg[k] = Math.round((subjectAvg[k].total / subjectAvg[k].n) * 10) / 10;
+    const gaps = subjects.map((s) => ({ name: s.name || s.subject, pct: Number(s.percentage ?? s.percent ?? 0), avg: subjectAvg[s.name || s.subject] ?? null }))
+      .map((s) => ({ ...s, gap: s.avg == null ? null : Math.round((s.pct - s.avg) * 10) / 10 }))
+      .sort((a, b) => a.pct - b.pct);
+    const suggestions = [];
+    const weakest = gaps.filter((g) => g.pct < 50).slice(0, 2);
+    for (const w of weakest) suggestions.push(`تمرین هدفمند ${w.name} با تمرکز بر مباحث ضعیف`);
+    if (row.overall_percentage != null && peerAvg != null && Number(row.overall_percentage) < peerAvg) suggestions.push('فاصله با میانگین گروه: تمرین زمان‌دار و مرور آزمون قبلی');
+    if (Number(row.overall_unanswered) > Number(row.total_questions) * 0.2) suggestions.push('نسبت بی‌پاسخ بالا: تمرین مدیریت زمان و تکنیک حذف گزینه');
+    return {
+      ...row, subjects, categories, subject_avg: subjectAvg, peer_avg: peerAvg, peer_count: peers.length,
+      strongest: gaps.slice().reverse().filter((g) => g.pct >= 50).slice(0, 2), weakest, suggestions,
+    };
+  });
+  r.get('/api/teacher/students/:id/barpa-compare', T, (ctx) => {
+    const ids = new Set(teacherStudentIds(ctx));
+    const sid = Number(ctx.params.id);
+    if (!ids.has(sid)) fail(404, 'دانش‌آموز پیدا نشد');
+    const barpaRows = all('SELECT * FROM comprehensive_exam_reports WHERE student_id=? ORDER BY id', sid);
+    const parse = (v) => { try { return JSON.parse(v || '[]'); } catch { return []; } };
+    const items = barpaRows.map((row) => {
+      const subjects = parse(row.subjects_json), categories = parse(row.categories_json);
+      return {
+        source: 'barpa', id: row.id, title: row.exam_title, date: row.created_at,
+        pct: row.overall_percentage, traz: row.overall_traz, rank_all: row.overall_rank_all, rank_center: row.overall_rank_center,
+        subjects: Object.fromEntries(subjects.map((s) => [s.name || s.subject, Number(s.percentage ?? s.percent ?? 0)])),
+        categories: Object.fromEntries(categories.map((c) => [c.name || c.title, Number(c.percentage ?? c.percent ?? 0)])),
+      };
+    });
+    const subjectNames = [...new Set(items.flatMap((x) => Object.keys(x.subjects)))];
+    const categoryNames = [...new Set(items.flatMap((x) => Object.keys(x.categories)))];
+    return { items, subjectNames, categoryNames };
+  });
+
+  r.get('/api/teacher/last-seen', T, (ctx) => {
+    const classIds = classFilter(ctx.user.id, ctx.query).map((c) => c.id);
+    if (!classIds.length) return [];
+    return all(`
+      SELECT u.id, u.full_name, u.last_seen_at, s.grade, c.id class_id, c.name class_name
+      FROM students s
+      JOIN users u ON u.id=s.user_id
+      LEFT JOIN classes c ON c.id=s.class_id
+      WHERE s.class_id IN (${classIds.map(() => '?').join(',')}) AND u.active=1 AND COALESCE(u.archived,0)=0
+      ORDER BY (u.last_seen_at IS NULL), u.last_seen_at DESC, u.full_name
+    `, ...classIds);
+  });
+  r.post('/api/teacher/sms', T, async (ctx) => {
+    const c = ownClass(ctx.user.id, ctx.body?.class_id);
+    const body = clampStr(ctx.body?.body || '', 500);
+    if (!body) fail(400, 'متن پیامک را وارد کنید');
+    const phones = all("SELECT DISTINCT s.parent_phone FROM students s JOIN users u ON u.id=s.user_id WHERE s.class_id=? AND u.active=1 AND COALESCE(s.parent_phone,'')<>''", c.id).map((r) => r.parent_phone);
+    if (!phones.length) fail(400, 'شمارهٔ موبایلی برای این کلاس ثبت نشده است');
+    let sent = 0;
+    for (const p of phones) { try { await sendSms(p, body, { centerId: ctx.user.center_id, kind: 'teacher_class' }); sent++; } catch {} }
+    return { ok: true, sent, total: phones.length };
   });
 
   // ---------- لاگ تغییرات حضور و غیاب (Option 7) ----------

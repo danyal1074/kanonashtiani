@@ -180,12 +180,17 @@ export default function register(r) {
 
   // ---------- پیام‌رسان داخلی امن ----------
   r.get('/api/messages/contacts', {}, (ctx) => {
-    const contacts = contactsOf(ctx.user);
+    let contacts = contactsOf(ctx.user);
+    if (ctx.user.role === 'student') {
+      const mgr = get("SELECT id, full_name, role FROM users WHERE center_id=? AND role='manager' AND active=1 ORDER BY id LIMIT 1", ctx.user.center_id);
+      if (mgr && !contacts.some((c) => c.id === mgr.id)) contacts = [mgr, ...contacts];
+      contacts = contacts.map((c) => c.role === 'manager' ? { ...c, full_name: 'ارتباط مستقیم با مدیر', is_direct_manager: true } : c);
+    }
     const last = all(`SELECT CASE WHEN from_id=? THEN to_id ELSE from_id END other, MAX(id) mid FROM messages WHERE from_id=? OR to_id=? GROUP BY other`, ctx.user.id, ctx.user.id, ctx.user.id);
     const lastMap = Object.fromEntries(last.map((l) => [l.other, get('SELECT body, created_at, from_id FROM messages WHERE id=?', l.mid)]));
     const unread = Object.fromEntries(all('SELECT from_id, COUNT(*) n FROM messages WHERE to_id=? AND read_at IS NULL GROUP BY from_id', ctx.user.id).map((x) => [x.from_id, x.n]));
     return contacts.map((c) => ({ ...c, last: lastMap[c.id] || null, unread: unread[c.id] || 0 }))
-      .sort((a, b) => (b.last?.created_at || '').localeCompare(a.last?.created_at || ''));
+      .sort((a, b) => (b.is_direct_manager ? 1 : 0) - (a.is_direct_manager ? 1 : 0) || (b.last?.created_at || '').localeCompare(a.last?.created_at || ''));
   });
   r.get('/api/messages/:uid', {}, (ctx) => {
     const other = Number(ctx.params.uid);
@@ -390,5 +395,55 @@ export default function register(r) {
       categories: JSON.parse(row.categories_json || '[]'),
       answers: JSON.parse(row.answers_json || '[]')
     };
+  });
+
+  // ---------- یادداشت‌های کادر (مشاور، مدیر، معلم) ----------
+  const STAFF_ROLES = { roles: ['teacher', 'counselor', 'manager', 'admin'] };
+  r.get('/api/staff/notes', STAFF_ROLES, (ctx) => {
+    const notes = all(`
+      SELECT n.*, a.full_name author_name, a.role author_role, rec.full_name recipient_name, rec.role recipient_role
+      FROM staff_notes n
+      JOIN users a ON a.id=n.author_id
+      LEFT JOIN users rec ON rec.id=n.recipient_id
+      WHERE n.center_id=? AND (n.author_id=? OR n.recipient_id=?)
+      ORDER BY n.id DESC
+    `, ctx.user.center_id, ctx.user.id, ctx.user.id);
+    const recipients = all("SELECT id, full_name, role FROM users WHERE center_id=? AND id<>? AND COALESCE(archived,0)=0 ORDER BY role, full_name", ctx.user.center_id, ctx.user.id);
+    return { notes, recipients };
+  });
+  r.post('/api/staff/notes', STAFF_ROLES, (ctx) => {
+    const body = clampStr(ctx.body?.body || '', 4000);
+    if (!body) fail(400, 'متن یادداشت را وارد کنید');
+    const title = clampStr(ctx.body?.title || '', 150);
+    let recipientId = Number(ctx.body?.recipient_id) || null;
+    if (recipientId) {
+      const rec = get('SELECT id FROM users WHERE id=? AND center_id=?', recipientId, ctx.user.center_id);
+      if (!rec) fail(400, 'گیرندهٔ انتخاب‌شده معتبر نیست');
+    }
+    const res = run('INSERT INTO staff_notes (center_id, author_id, recipient_id, title, body) VALUES (?,?,?,?,?)', ctx.user.center_id, ctx.user.id, recipientId, title, body);
+    return { ok: true, id: Number(res.lastInsertRowid) };
+  });
+  r.patch('/api/staff/notes/:id', STAFF_ROLES, (ctx) => {
+    const n = get('SELECT * FROM staff_notes WHERE id=? AND center_id=?', Number(ctx.params.id), ctx.user.center_id);
+    if (!n || n.author_id !== ctx.user.id) fail(404, 'یادداشت یافت نشد');
+    const body = ctx.body?.body !== undefined ? clampStr(ctx.body.body, 4000) : n.body;
+    if (!body) fail(400, 'متن یادداشت نمی‌تواند خالی باشد');
+    const title = ctx.body?.title !== undefined ? clampStr(ctx.body.title, 150) : n.title;
+    let recipientId = n.recipient_id;
+    if (ctx.body?.recipient_id !== undefined) {
+      recipientId = Number(ctx.body.recipient_id) || null;
+      if (recipientId) {
+        const rec = get('SELECT id FROM users WHERE id=? AND center_id=?', recipientId, ctx.user.center_id);
+        if (!rec) fail(400, 'گیرندهٔ انتخاب‌شده معتبر نیست');
+      }
+    }
+    run("UPDATE staff_notes SET title=?, body=?, recipient_id=?, updated_at=datetime('now') WHERE id=?", title, body, recipientId, n.id);
+    return { ok: true };
+  });
+  r.del('/api/staff/notes/:id', STAFF_ROLES, (ctx) => {
+    const n = get('SELECT * FROM staff_notes WHERE id=? AND center_id=?', Number(ctx.params.id), ctx.user.center_id);
+    if (!n || n.author_id !== ctx.user.id) fail(404, 'یادداشت یافت نشد');
+    run('DELETE FROM staff_notes WHERE id=?', n.id);
+    return { ok: true };
   });
 }

@@ -129,7 +129,7 @@ export const JMONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'ت�
 const ALLOWED = { 'video/mp4': 'mp4', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf',
   'application/zip': 'zip', 'text/plain': 'txt', 'application/msword': 'doc',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx' };
-export function saveUpload(file, maxMb = 8) {
+export function saveUpload(file, maxMb = 500) {
   if (!file || !file.data) return null;
   const m = /^data:([\w/.+-]+);base64,(.+)$/s.exec(file.data);
   if (!m) fail(400, 'فرمت فایل نامعتبر است');

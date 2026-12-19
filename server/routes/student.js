@@ -613,11 +613,11 @@ export default function register(r) {
     const u = ctx.user, s = studentInfo(u.id);
     const ledger = all('SELECT amount, category, reason, created_at FROM points WHERE student_id=? ORDER BY id DESC', u.id);
     const schedule = all(`SELECT sc.weekday, sc.start, sc.end, sc.subject, sc.room, sc.kind, t.full_name teacher FROM schedule sc LEFT JOIN users t ON t.id=sc.teacher_id WHERE sc.class_id=? ORDER BY sc.weekday, sc.start`, s.class_id);
-    const materials = all('SELECT id, title, kind, subject, url, size_kb, created_at FROM materials WHERE center_id=? AND (grade IS NULL OR grade=?) AND (class_id IS NULL OR class_id=?) ORDER BY id DESC', u.center_id, s.grade, s.class_id || 0);
+    const materials = all('SELECT id, title, kind, subject, folder, url, size_kb, created_at FROM materials WHERE center_id=? AND (grade IS NULL OR grade=?) AND (class_id IS NULL OR class_id=?) AND (student_id IS NULL OR student_id=?) ORDER BY id DESC', u.center_id, s.grade, s.class_id || 0, u.id);
     const purchased = all('SELECT items, created_at, tracking_code FROM orders WHERE user_id=? ORDER BY id DESC', u.id).flatMap((o) => JSON.parse(o.items).map((i) => ({ ...i, tracking_code: o.tracking_code })));
     const sum = (f) => ledger.filter(f).reduce((a, x) => a + x.amount, 0);
     return {
-      info: { full_name: u.full_name, national_code: u.national_code, school: s.school, grade: s.grade, class_name: s.class_name, birth_date: s.birth_date, avatar: s.avatar },
+      info: { full_name: u.full_name, national_code: u.national_code, school: s.school, grade: s.grade, class_name: s.class_name, birth_date: s.birth_date, avatar: s.avatar, parent_phone: s.parent_phone, phone2: s.phone2, father_name: s.father_name, mother_name: s.mother_name, address: s.address },
       ledger, positive: sum((x) => x.amount > 0), negative: sum((x) => x.amount < 0), schedule, materials, purchased,
     };
   });
@@ -704,7 +704,7 @@ export default function register(r) {
     const subject = clampStr(ctx.body.subject, 50) || 'عمومی';
     const negative = ctx.body.negative_marking ? 1 : 0;
 
-    const questions = buildSelfExamQuestions({ subject, count, grade: s.grade });
+    const questions = buildSelfExamQuestions({ subject, count, grade: s.grade, studentId: ctx.user.id });
     const title = clampStr(ctx.body.title, 100) || `خودسنجی هوشمند (${subject})`;
 
     const res = run(`
@@ -805,9 +805,7 @@ export default function register(r) {
       `, JSON.stringify(answers), evalResult.score, evalResult.percentage, evalResult.correctCount,
          evalResult.wrongCount, evalResult.blankCount, evalResult.pointsAwarded, exam.id);
 
-      if (evalResult.pointsAwarded > 0) {
-        addPoints(ctx.user.id, evalResult.pointsAwarded, 'آزمون', `شرکت در خودسنجی: ${exam.title}`, `self_exam:${exam.id}`);
-      }
+      // امتیاز آزمون‌های خودسنجی فعلاً ترتیب اثر داده نمی‌شود
     });
 
     return {

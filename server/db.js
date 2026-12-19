@@ -221,6 +221,8 @@ CREATE TABLE IF NOT EXISTS materials (
   center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
   grade INTEGER,
   subject TEXT,
+  folder TEXT,
+  student_id INTEGER,
   title TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('video','pdf','file')),
   url TEXT NOT NULL,
@@ -251,6 +253,16 @@ CREATE TABLE IF NOT EXISTS counsel_notes (
   teacher_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
   body TEXT NOT NULL,
   created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS staff_notes (
+  id INTEGER PRIMARY KEY,
+  center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+  author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  recipient_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  title TEXT DEFAULT '',
+  body TEXT NOT NULL,
+  created_at TEXT DEFAULT (datetime('now')),
+  updated_at TEXT DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS transactions (
   id INTEGER PRIMARY KEY,
@@ -1317,6 +1329,10 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
   (database) => {
     const cols = database.prepare('PRAGMA table_info(materials)').all().map((c) => c.name);
     if (!cols.includes('class_id')) database.exec('ALTER TABLE materials ADD COLUMN class_id INTEGER');
+    if (!cols.includes('folder')) database.exec('ALTER TABLE materials ADD COLUMN folder TEXT');
+    if (!cols.includes('student_id')) database.exec('ALTER TABLE materials ADD COLUMN student_id INTEGER');
+    const uCols = database.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+    if (!uCols.includes('last_seen_at')) database.exec('ALTER TABLE users ADD COLUMN last_seen_at TEXT');
   },
   // نسخه ۴۹: آزمون جبرانی برای غایبان
   (database) => {

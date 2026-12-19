@@ -13,9 +13,10 @@ import { openScanner, printSheet, MAX_Q } from './omr.js';
 import * as UI from './teacher-ui.js';
 import { lookModules } from './look.js';
 import { questionBankView, qbBookDetailView } from './qb-teacher.js';
-import { counselorViews } from './counselor.js';
+import { counselorViews, reportCardsView } from './counselor.js';
 import { makeStudentDbView } from './student-db-ui.js';
 import { teacherInsightsView } from './teacher-insights.js';
+import { renderStaffNotes } from './staff-notes.js';
 
 export const { nav, bottomNav } = UI;
 
@@ -912,7 +913,8 @@ export function studentDetailHtml(d) {
     <div class="card"><div class="card-title"><span class="ib sun">${icon('timer', { size: 18 })}</span>برنامه این هفته</div>${d.week.plan.map((p) => `<div style="margin-bottom:8px"><div class="row between small"><span>${esc(p.subject)}</span><span>${fa(p.done)} از ${fa(p.target)}</span></div>${progress((p.done / p.target) * 100, 'orange sm')}</div>`).join('') || empty('calendar', 'برنامه‌ای تعیین نشده')}</div></div>
     <div class="grid c2" style="margin-top:18px"><div class="card"><div class="card-title"><span class="ib">${icon('trend', { size: 18 })}</span>روند پیشرفت ماهانه</div>${d.progress.length ? lineChart(d.progress.map((p) => JMONTHS[jparts(p.month + '-15')[1] - 1]), [{ name: 'میانگین درصد', color: '#0B5F66', values: d.progress.map((p) => p.avg) }], { max: 100, height: 180 }) : empty('trend', 'داده کافی نیست')}</div>
     <div class="card"><div class="card-title"><span class="ib">${icon('file-check', { size: 18 })}</span>تسلط درس‌ها (۶۰ روز اخیر)</div>${d.insights.map((x) => `<div style="margin-bottom:10px"><div class="row between small"><b>${subjIcon(x.s)} ${esc(x.s)}</b><span>${pct(x.pct)}</span></div>${progress(x.pct, x.pct >= 75 ? 'green' : x.pct >= 50 ? 'orange' : '')}</div>`).join('') || empty('file-check', 'بدون داده')}</div></div>
-    <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('award', { size: 18 })}</span>آخرین آزمون‌ها</div><div class="table-wrap"><table class="table"><thead><tr><th>آزمون</th><th>تاریخ</th><th>درصد</th><th>رتبه</th></tr></thead><tbody>${d.results.map((r) => `<tr><td>${esc(r.title)}</td><td class="tiny">${jdate(r.created_at)}</td><td><b>${pct(r.percent)}</b></td><td>${fa(r.rank)} از ${fa(r.of)}</td></tr>`).join('')}</tbody></table></div></div>`;
+    <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('award', { size: 18 })}</span>آخرین آزمون‌ها</div><div class="table-wrap"><table class="table"><thead><tr><th>آزمون</th><th>تاریخ</th><th>درصد</th><th>رتبه</th></tr></thead><tbody>${d.results.map((r) => `<tr><td>${esc(r.title)}</td><td class="tiny">${jdate(r.created_at)}</td><td><b>${pct(r.percent)}</b></td><td>${fa(r.rank)} از ${fa(r.of)}</td></tr>`).join('')}</tbody></table></div></div>
+    <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('star', { size: 18 })}</span>تاریخچه امتیازات (مثبت و منفی)</div>${(d.points_log || []).length ? `<div class="list">${d.points_log.map((p) => `<div class="list-item"><span class="badge ${p.amount >= 0 ? 'green' : 'red'}" style="min-width:54px;text-align:center">${p.amount >= 0 ? '+' : '−'}${fa(Math.abs(p.amount))}</span><div class="grow"><b class="small">${esc(p.category || 'امتیاز')}</b>${p.reason ? `<div class="tiny muted">${esc(p.reason)}</div>` : ''}</div><span class="tiny muted">${jdate(p.created_at)}</span></div>`).join('')}</div>` : empty('star', 'هنوز امتیازی ثبت نشده است')}</div>`;
 }
 
 function openIndividualAsg(sid, name, onDone) {
@@ -934,7 +936,7 @@ function openIndividualAsg(sid, name, onDone) {
 
 async function studentDetail(el, { id }) {
   const d = await api(`/api/teacher/students/${id}`);
-  setHead(esc(d.info.full_name), 'پرونده عملکرد، مسیر یادگیری و یادداشت مشاوره', `<button class="btn soft sm" id="tProgBtn">تحلیل جامع پیشرفت</button> <a class="btn soft sm" href="#/exams/new?student=${id}">آزمون فردی</a> <button class="btn soft sm" id="tAsgOne">تکلیف فردی</button> <a class="btn ghost sm" href="#/students">→ دانش‌آموزان</a> <button class="btn soft sm" id="tDetailMove">${icon('arrow-right-left', { size: 14 })} انتقال کلاس</button> <a class="btn soft sm" href="#/messages/${id}">${icon('message', { size: 16 })} پیام</a> <button class="btn sm" id="givePts">${icon('star', { size: 16 })} امتیاز کلاسی</button>`);
+  setHead(esc(d.info.full_name), 'پرونده عملکرد، مسیر یادگیری و یادداشت مشاوره', `<button class="btn sm primary" id="tEditStudent">ویرایش اطلاعات</button> <button class="btn soft sm" id="tProgBtn">تحلیل جامع پیشرفت</button> <a class="btn soft sm" href="#/exams/new?student=${id}">آزمون فردی</a> <button class="btn soft sm" id="tAsgOne">تکلیف فردی</button> <a class="btn ghost sm" href="#/students">→ دانش‌آموزان</a> <button class="btn soft sm" id="tDetailMove">${icon('arrow-right-left', { size: 14 })} انتقال کلاس</button> <a class="btn soft sm" href="#/messages/${id}">${icon('message', { size: 16 })} پیام</a> <button class="btn sm" id="givePts">${icon('star', { size: 16 })} امتیاز کلاسی</button>`);
   let steps = d.path.steps.map((s) => ({ ...s }));
   let summary = d.path.summary || '';
   el.innerHTML = studentDetailHtml(d) + `
@@ -950,6 +952,37 @@ async function studentDetail(el, { id }) {
       <textarea class="input" data-st="${i},detail" style="min-height:44px;margin-top:6px">${esc(s.detail || '')}</textarea>${s.done ? '<span class="badge green" style="margin-top:4px">انجام‌شده توسط دانش‌آموز</span>' : ''}</div>`).join('');
   };
   drawSteps();
+  $('#tEditStudent').onclick = async () => {
+    const cls = await myClasses();
+    const info = d.info || {};
+    modal({
+      title: `ویرایش اطلاعات ${esc(info.full_name)}`,
+      body: `<form class="stack" id="tEditStForm">
+        <div class="form-grid">
+          <div class="field"><label>نام و نام خانوادگی</label><input class="input" name="full_name" value="${esc(info.full_name || '')}" required></div>
+          <div class="field"><label>کد ملی</label><input class="input ltr" name="national_code" value="${esc(info.national_code || '')}"></div>
+          <div class="field"><label>کلاس</label><select class="input" name="class_id"><option value="">بدون تغییر</option>${cls.map((c) => `<option value="${c.id}" ${Number(info.class_id) === c.id ? 'selected' : ''}>${gradeName(c.grade)} — ${esc(c.name)}</option>`).join('')}</select></div>
+          <div class="field"><label>مدرسه</label><input class="input" name="school" value="${esc(info.school || '')}"></div>
+          <div class="field"><label>تاریخ تولد</label><input class="input ltr" name="birth_date" value="${esc(info.birth_date || '')}" placeholder="1390/01/01"></div>
+          <div class="field"><label>موبایل والدین</label><input class="input ltr" name="parent_phone" value="${esc(info.parent_phone || '')}" placeholder="09..."></div>
+          <div class="field"><label>موبایل دوم</label><input class="input ltr" name="phone2" value="${esc(info.phone2 || '')}" placeholder="09..."></div>
+          <div class="field"><label>نام پدر</label><input class="input" name="father_name" value="${esc(info.father_name || '')}"></div>
+          <div class="field"><label>نام مادر</label><input class="input" name="mother_name" value="${esc(info.mother_name || '')}"></div>
+        </div>
+        <div class="field"><label>نشانی</label><input class="input" name="address" value="${esc(info.address || '')}"></div>
+      </form>`,
+      actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
+        label: 'ذخیره تغییرات',
+        onClick: async (m) => {
+          const payload = formData($('#tEditStForm', m));
+          await put(`/api/teacher/students/${id}`, payload);
+          toast('اطلاعات دانش‌آموز به‌روزرسانی شد', 'ok');
+          studentDetail(el, { id });
+          return true;
+        },
+      }],
+    });
+  };
   $('#tProgBtn')?.addEventListener('click',()=>busy($('#tProgBtn'),async()=>{
     try{ const pr=await api(`/api/teacher/students/${id}/progress`); modal({title:'تحلیل جامع پیشرفت',wide:true,body:progressReportHtml(pr)}); }
     catch(err){ toast(err.message,'err'); }
@@ -1098,11 +1131,42 @@ async function uploadLargeMaterial(file, meta, onProgress) {
 }
 
 // ================= ویدیو و جزوه =================
-async function materials(el) {
+async function materials(el, activeFolder = '__all__') {
   setHead('ویدیو و جزوه', 'فایل‌های آموزشی و جزوه‌های کلاسی (حداکثر ۱ گیگابایت)', '<button class="btn sm" id="addMat">+ افزودن فایل</button>');
   const list = await api('/api/teacher/materials');
   const fmtSize = (kb) => !kb ? '' : (kb >= 1024 ? `${fa((kb / 1024).toFixed(1))} مگابایت` : `${fa(kb)} کیلوبایت`);
-  el.innerHTML = `<div class="card"><div class="list">${list.map((m) => `<div class="list-item"><div class="avatar sm" style="background:${m.kind === 'video' ? 'var(--red-soft)' : 'var(--blue-soft)'};color:${m.kind === 'video' ? 'var(--red-700)' : 'var(--slate-700)'}">${icon(m.kind === 'video' ? 'video' : 'file-text', { size: 18 })}</div><div class="grow"><b class="small">${esc(m.title)}</b><div class="tiny muted">${m.grade ? `پایه ${gradeName(m.grade)}` : 'همه پایه‌ها'}${m.subject ? ` • ${esc(m.subject)}` : ''}${m.size_kb ? ` • ${fmtSize(m.size_kb)}` : ''} • ${jdate(m.created_at)}</div></div>${m.kind === 'video' ? `<button class="btn sm primary" type="button" data-play-video="${esc(m.url)}" data-title="${esc(m.title)}">پخش</button>` : ''}<a class="btn sm ghost" href="${esc(m.url)}" target="_blank">مشاهده</a><button type="button" class="icon-btn" data-del-mat="${m.id}" title="حذف" style="color:var(--red)">${icon('trash', { size: 16 })}</button></div>`).join('') || empty('inbox', 'فایلی نیست')}</div></div>`;
+  const folders = [...new Set(list.map((m) => (m.folder || '').trim()).filter(Boolean))];
+  const uncatCount = list.filter((m) => !(m.folder || '').trim()).length;
+  const filtered = activeFolder === '__all__'
+    ? list
+    : activeFolder === '__none__'
+      ? list.filter((m) => !(m.folder || '').trim())
+      : list.filter((m) => (m.folder || '').trim() === activeFolder);
+  const folderTabs = folders.length ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:12px">
+    <button type="button" class="btn sm ${activeFolder === '__all__' ? 'primary' : 'ghost'}" data-folder-tab="__all__">همه (${fa(list.length)})</button>
+    ${folders.map((f) => `<button type="button" class="btn sm ${activeFolder === f ? 'primary' : 'ghost'}" data-folder-tab="${esc(f)}">${icon('folder', { size: 14 })} ${esc(f)} (${fa(list.filter((m) => (m.folder || '').trim() === f).length)})</button>`).join('')}
+    ${uncatCount ? `<button type="button" class="btn sm ${activeFolder === '__none__' ? 'primary' : 'ghost'}" data-folder-tab="__none__">بدون دسته‌بندی (${fa(uncatCount)})</button>` : ''}
+  </div>` : '';
+  el.innerHTML = `${folderTabs}<div class="card"><div class="list">${filtered.map((m) => `<div class="list-item"><div class="avatar sm" style="background:${m.kind === 'video' ? 'var(--red-soft)' : 'var(--blue-soft)'};color:${m.kind === 'video' ? 'var(--red-700)' : 'var(--slate-700)'}">${icon(m.kind === 'video' ? 'video' : 'file-text', { size: 18 })}</div><div class="grow"><b class="small">${esc(m.title)}</b> ${m.folder ? `<span class="badge blue" style="margin-right:6px">${esc(m.folder)}</span>` : ''}${m.student_name ? `<span class="badge green" style="margin-right:6px">انفرادی: ${esc(m.student_name)}</span>` : ''}<div class="tiny muted">${m.student_name ? `انفرادی (${esc(m.student_name)})` : (m.grade ? `پایه ${gradeName(m.grade)}` : 'همه پایه‌ها')}${m.subject ? ` • ${esc(m.subject)}` : ''}${m.size_kb ? ` • ${fmtSize(m.size_kb)}` : ''} • ${jdate(m.created_at)}</div></div><button type="button" class="btn sm ghost" data-edit-folder="${m.id}" data-cur-folder="${esc(m.folder || '')}" title="تغییر پوشه / دسته‌بندی">${icon('folder', { size: 15 })} پوشه</button>${m.kind === 'video' ? `<button class="btn sm primary" type="button" data-play-video="${esc(m.url)}" data-title="${esc(m.title)}">پخش</button>` : ''}<a class="btn sm ghost" href="${esc(m.url)}" target="_blank">مشاهده</a><button type="button" class="icon-btn" data-del-mat="${m.id}" title="حذف" style="color:var(--red)">${icon('trash', { size: 16 })}</button></div>`).join('') || empty('inbox', 'فایلی نیست')}</div></div>`;
+  on(el, 'click', '[data-folder-tab]', (_e, b) => materials(el, b.dataset.folderTab));
+  on(el, 'click', '[data-edit-folder]', (_e, b) => {
+    const id = b.dataset.editFolder;
+    const cur = b.dataset.curFolder || '';
+    modal({
+      title: 'دسته‌بندی / پوشهٔ فایل',
+      body: `<form class="stack" id="folderEditForm"><div class="field"><label>نام پوشه یا موضوع (برای حذف از دسته‌بندی خالی بگذارید)</label><input class="input" name="folder" list="matFolderEditList" value="${esc(cur)}" placeholder="مثلاً: فصل اول، مرور آزمون، نکات تستی"><datalist id="matFolderEditList">${folders.map((f) => `<option value="${esc(f)}">`).join('')}</datalist></div></form>`,
+      actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
+        label: 'ذخیره',
+        onClick: async (m) => {
+          const folder = ($('#folderEditForm', m).folder.value || '').trim();
+          await api(`/api/teacher/materials/${id}`, { method: 'PATCH', body: { folder } });
+          toast('دسته‌بندی به‌روزرسانی شد', 'ok');
+          materials(el, folder || activeFolder);
+          return true;
+        },
+      }],
+    });
+  });
   on(el, 'click', '[data-play-video]', (_e, b) => {
     const url = b.dataset.playVideo;
     modal({ title: b.dataset.title || 'پخش ویدیو', wide: true, body: `<div class="card" style="background:#0b0f17;padding:8px"><video controls autoplay playsinline preload="metadata" style="width:100%;max-height:70vh;border-radius:10px;display:block;background:#000" src="${esc(url)}"></video></div><div class="row" style="justify-content:flex-end;margin-top:10px"><a class="btn sm ghost" href="${esc(url)}" target="_blank" rel="noopener">بازکردن در تب جدید</a><a class="btn sm ghost" href="${esc(url)}" download>دانلود فایل</a></div>` });
@@ -1113,12 +1177,13 @@ async function materials(el) {
     toast('فایل حذف شد', 'ok');
     materials(el);
   });
-  const classes = await myClasses();
+  const [classes, students] = await Promise.all([myClasses(), api('/api/teacher/students').catch(() => [])]);
   const subjects = [...new Set(classes.flatMap((c) => String(c.subjects || '').split('،').map((t) => t.trim())).filter(Boolean))];
   $('#addMat').onclick = () => modal({
     title: 'افزودن ویدیو یا جزوه',
     body: `<form class="stack" id="matForm"><div class="field"><label>عنوان</label><input class="input" name="title" required></div><div class="form-grid"><div class="field"><label>نوع</label><select class="input" name="kind"><option value="pdf">${icon('file-text', { size: 16 })} جزوه (PDF)</option><option value="video">${icon('video', { size: 16 })} ویدیو</option><option value="file">${icon('file-text', { size: 16 })} سایر</option></select></div>
-      <div class="field"><label>پایه</label><select class="input" name="grade"><option value="">همه</option>${[...new Set(classes.map((c) => c.grade))].map((g) => `<option value="${g}">${gradeName(g)}</option>`).join('')}</select></div><div class="field"><label>کلاس مشخص (اختیاری — ارسال کلاس‌به‌کلاس)</label><select class="input" name="class_id"><option value="">همهٔ کلاس‌ها</option>${classes.map((c) => `<option value="${c.id}">${gradeName(c.grade)} — ${esc(c.name)}</option>`).join('')}</select></div><div class="field"><label>درس</label><input class="input" name="subject" list="matSubjList" value="${esc(subjects[0] || '')}"><datalist id="matSubjList">${subjects.map((s) => `<option value="${esc(s)}">`).join('')}</datalist></div></div>
+      <div class="field"><label>پایه</label><select class="input" name="grade"><option value="">همه</option>${[...new Set(classes.map((c) => c.grade))].map((g) => `<option value="${g}">${gradeName(g)}</option>`).join('')}</select></div><div class="field"><label>کلاس مشخص (اختیاری — ارسال کلاس‌به‌کلاس)</label><select class="input" name="class_id"><option value="">همهٔ کلاس‌ها</option>${classes.map((c) => `<option value="${c.id}">${gradeName(c.grade)} — ${esc(c.name)}</option>`).join('')}</select></div><div class="field"><label>دانش‌آموز مشخص (اختیاری — ارسال انفرادی)</label><select class="input" name="student_id"><option value="">همهٔ دانش‌آموزان (عمومی / کلاسی)</option>${students.map((s) => `<option value="${s.id}">${esc(s.full_name)}${s.class_name ? ` — ${esc(s.class_name)}` : ''}</option>`).join('')}</select></div><div class="field"><label>درس</label><input class="input" name="subject" list="matSubjList" value="${esc(subjects[0] || '')}"><datalist id="matSubjList">${subjects.map((s) => `<option value="${esc(s)}">`).join('')}</datalist></div></div>
+      <div class="field"><label>پوشه / موضوع دسته‌بندی (اختیاری)</label><input class="input" name="folder" list="matFolderList" placeholder="مثلاً: فصل اول، نکات تستی، مرور آزمون" value="${activeFolder !== '__all__' && activeFolder !== '__none__' ? esc(activeFolder) : ''}"><datalist id="matFolderList">${folders.map((f) => `<option value="${esc(f)}">`).join('')}</datalist></div>
       <div class="field"><label>انتخاب فایل (حداکثر ۱ گیگابایت)</label><input class="input" type="file" name="file" accept=".pdf,video/*,image/*,audio/*,.zip,.rar,.7z,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt"></div>
       <div class="field"><label>یا لینک (برای فایل‌های آنلاین)</label><input class="input ltr" name="url" placeholder="https://"></div>
       <div id="matProgWrap" style="display:none;margin-top:6px"><div class="row between small" style="margin-bottom:4px"><span id="matProgTxt">در حال بارگذاری...</span><b id="matProgPct">۰٪</b></div><div class="progress"><i id="matProgBar" style="width:0%"></i></div></div></form>`,
@@ -1157,7 +1222,9 @@ async function materials(el) {
               kind: d.kind || 'file',
               grade: d.grade || '',
               class_id: d.class_id || '',
+              student_id: d.student_id || '',
               subject: d.subject || '',
+              folder: d.folder || '',
               filename: file.name,
             });
             xhr.open('POST', `/api/teacher/materials/upload?${qsParams.toString()}`);
@@ -1234,6 +1301,20 @@ async function teacherArchiveView(el) {
 
 const teacherDatabank = makeStudentDbView({ base: '/api/teacher', title: 'بانک دانش‌آموزان', subtitle: 'جست‌وجو و فیلتر کامل دانش‌آموزان کلاس‌های من' });
 
+async function lastSeenView(el) {
+  setHead('آخرین بازدیدها', 'گزارش آخرین زمان حضور دانش‌آموزان کلاس‌های شما در سامانه');
+  const classes = await myClasses();
+  const q = {};
+  el.innerHTML = `${filterBar(classes, q)}<div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>دانش‌آموز</th><th>پایه و کلاس</th><th>آخرین بازدید</th><th>وضعیت</th></tr></thead><tbody id="lsBody"></tbody></table></div></div>`;
+  const draw = async () => {
+    const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v)).toString();
+    const rows = await api(`/api/teacher/last-seen${qs ? '?' + qs : ''}`);
+    $('#lsBody', el).innerHTML = rows.map((r) => `<tr><td><a href="#/students/${r.id}"><b>${esc(r.full_name)}</b></a></td><td>پایه ${gradeName(r.grade)}${r.class_name ? ` · ${esc(r.class_name)}` : ''}</td><td>${r.last_seen_at ? `${jdate(r.last_seen_at)} (${timeAgo(r.last_seen_at)})` : '<span class="muted">هنوز وارد نشده</span>'}</td><td>${r.last_seen_at ? '<span class="badge green">فعال</span>' : '<span class="badge gray">بدون ورود</span>'}</td></tr>`).join('') || `<tr><td colspan="4">${empty('clock', 'دانش‌آموزی یافت نشد')}</td></tr>`;
+  };
+  bindFilter(el, q, draw);
+  await draw();
+}
+
 export const routes = [
   { path: '/home', view: (...args) => lookModules.look === 'new' ? lookModules.ui.home(...args) : UI.home(...args) },
   { path: '/counselor', view: teacherCounselorHub },
@@ -1257,6 +1338,7 @@ export const routes = [
   { path: '/assignments', view: assignments },
   { path: '/assignments/report', view: asgReport },
   { path: '/exams', view: exams },
+  { path: '/report-cards', view: (el, p, me) => reportCardsView(el, p, me, '/api/teacher') },
   { path: '/exams/new', view: examBuilderView },
   { path: '/exams/:id', view: examDetail },
   { path: '/question-bank', view: questionBankView },
@@ -1271,7 +1353,9 @@ export const routes = [
   { path: '/students/:id', view: studentDetail },
   { path: '/plans', view: plans },
   { path: '/materials', view: materials },
+  { path: '/notes', view: renderStaffNotes },
   { path: '/att-log', view: L.attLog },
+  { path: '/last-seen', view: lastSeenView },
   { path: '/messages', view: messagesView },
   { path: '/messages/:id', view: messagesView },
   { path: '/announcements', view: announcementsView },

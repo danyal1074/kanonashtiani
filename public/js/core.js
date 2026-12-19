@@ -118,7 +118,7 @@ export const post = (p, body) => api(p, { method: 'POST', body: body || {} });
 export const put = (p, body) => api(p, { method: 'PUT', body: body || {} });
 export const del = (p) => api(p, { method: 'DELETE', body: {} });
 
-export function fileToData(file, maxMb = 8) {
+export function fileToData(file, maxMb = 500) {
   return new Promise((resolve, reject) => {
     if (!file) return resolve(null);
     if (file.size > maxMb * 1024 * 1024) return reject(new Error(`حجم فایل حداکثر ${fa(maxMb)} مگابایت است`));

@@ -50,7 +50,7 @@ export function listTeacherOnlineClasses(teacherId) {
   return all(`SELECT o.*, c.name class_name, c.grade,
                      (SELECT COUNT(*) FROM students s JOIN users u ON u.id=s.user_id WHERE s.class_id=o.class_id AND u.active=1) AS students
               FROM online_classes o JOIN classes c ON c.id=o.class_id
-              WHERE o.teacher_id = ? AND o.archived = 0 ORDER BY o.id DESC`, teacherId);
+              WHERE (o.teacher_id = ? OR c.center_id = (SELECT center_id FROM users WHERE id = ?)) AND o.archived = 0 ORDER BY o.id DESC`, teacherId, teacherId);
 }
 
 // ارسال یک کلاس به سامانهٔ کلاس مجازی (امضاشده)
