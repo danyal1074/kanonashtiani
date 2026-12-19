@@ -849,138 +849,140 @@ async function backup(el) {
   };
 }
 
-// ================= کلاس‌های آنلاین (نظارت و ورود مدیر سامانه) =================
+// ================= کلاس‌های آنلاین (فقط بر بستر class.kanonashtiani.ir) =================
 const VIRTUAL_SUBJECTS = { MATH: 'ریاضی', SCIENCE: 'علوم', IQ: 'هوش و استعداد', ENGLISH: 'زبان انگلیسی', PERSIAN: 'فارسی و نگارش' };
 
 async function onlineClasses(el) {
   const d = await api('/api/admin/online-classes');
-  const sessions = d.sessions || [];
-  const vClasses = (d.virtual_classes || []).filter((c) => !c.archived);
-  const liveCount = sessions.filter((s) => !s.ended_at).length;
+  const classes = d.classes || [];
+  const teachers = d.teachers || [];
+  const panelClasses = d.panel_classes || [];
 
-  setHead('کلاس‌های آنلاین سامانه', 'مشاهده همه کلاس‌های آنلاین زنده و ورود مستقیم به عنوان مدیر سامانه', '<button class="btn sm soft" id="admOnlRef">' + icon('refresh', { size: 15 }) + ' بروزرسانی</button>');
+  setHead(
+    'کلاس‌های آنلاین (class.kanonashtiani.ir)',
+    'ایجاد، مدیریت و ورود مستقیم به کلاس‌های مجازی بدون خروج از پنل رشد',
+    '<div class="row" style="gap:8px"><button class="btn sm green" id="admNewOnline">' + icon('plus', { size: 15 }) + ' ایجاد کلاس آنلاین</button><a class="btn sm soft" href="https://class.kanonashtiani.ir" target="_blank" rel="noopener">' + icon('video', { size: 15 }) + ' باز کردن class.kanonashtiani.ir</a></div>'
+  );
 
   el.innerHTML = `
     <div class="adm-kpi-grid" style="margin-top:0;grid-template-columns:repeat(3,minmax(0,1fr))">
       <div class="adm-kpi">
         <div>
-          <div class="adm-kpi-label">جلسات در حال برگزاری</div>
-          <div class="adm-kpi-val">${fa(liveCount)}</div>
-          <div class="adm-kpi-sub">آماده ورود فوری مدیر سامانه</div>
+          <div class="adm-kpi-label">کلاس‌های فعال آنلاین</div>
+          <div class="adm-kpi-val">${fa(classes.length)}</div>
+          <div class="adm-kpi-sub">همگام با class.kanonashtiani.ir</div>
         </div>
         <span class="adm-kpi-ic emerald">${icon('video', { size: 22 })}</span>
       </div>
       <div class="adm-kpi">
         <div>
-          <div class="adm-kpi-label">کل جلسات آنلاین ثبت‌شده</div>
-          <div class="adm-kpi-val">${fa(sessions.length)}</div>
-          <div class="adm-kpi-sub">همه کلاس‌ها و معلمان</div>
+          <div class="adm-kpi-label">وضعیت اتصال سرور</div>
+          <div class="adm-kpi-val" style="font-size:18px">${d.enabled ? 'متصل و فعال' : 'قطع'}</div>
+          <div class="adm-kpi-sub">ورود مستقیم با SSO</div>
         </div>
-        <span class="adm-kpi-ic blue">${icon('calendar', { size: 22 })}</span>
+        <span class="adm-kpi-ic ${d.enabled ? 'blue' : 'rose'}">${icon('check', { size: 22 })}</span>
       </div>
       <div class="adm-kpi">
         <div>
-          <div class="adm-kpi-label">کلاس‌های سامانه کلاس مجازی</div>
-          <div class="adm-kpi-val">${fa(vClasses.length)}</div>
-          <div class="adm-kpi-sub">${d.enabled ? 'متصل به کلاس مجازی کانون' : 'غیرفعال'}</div>
+          <div class="adm-kpi-label">معلمان فعال</div>
+          <div class="adm-kpi-val">${fa(teachers.length)}</div>
+          <div class="adm-kpi-sub">آماده اختصاص به کلاس آنلاین</div>
         </div>
-        <span class="adm-kpi-ic violet">${icon('building', { size: 22 })}</span>
+        <span class="adm-kpi-ic violet">${icon('board', { size: 22 })}</span>
       </div>
     </div>
 
     <div class="card" style="margin-top:16px">
-      <div class="card-title"><span class="ib green">${icon('video', { size: 18 })}</span>جلسات آنلاین زنده و اخیر</div>
+      <div class="card-title"><span class="ib green">${icon('video', { size: 18 })}</span>کلاس‌های آنلاین تعریف‌شده در class.kanonashtiani.ir</div>
       <div class="table-wrap">
         <table class="table">
           <thead>
             <tr>
-              <th>عنوان جلسه</th>
+              <th>عنوان و درس</th>
               <th>کلاس و معلم</th>
+              <th>دانش‌آموزان</th>
               <th>زمان و مدت</th>
-              <th>وضعیت و حضور</th>
-              <th style="text-align:left">ورود مدیر سامانه</th>
+              <th style="text-align:left">ورود و مدیریت</th>
             </tr>
           </thead>
           <tbody>
-            ${sessions.map((s) => {
-              const isLive = !s.ended_at;
-              return `<tr>
-                <td>
-                  <div class="bold small">${esc(s.title || 'جلسه آنلاین')}</div>
-                  ${s.passcode ? `<div class="tiny muted">رمز اتاق: <code class="ltr">${esc(s.passcode)}</code></div>` : ''}
-                </td>
-                <td class="small">
-                  ${s.grade ? `پایه ${gradeName(s.grade)}` : ''} ${esc(s.class_name || '—')}
-                  <div class="tiny muted">معلم: ${esc(s.teacher_name || '—')}</div>
-                </td>
-                <td class="tiny">
-                  ${jdatetime(s.starts_at || s.created_at)}
-                  <div class="muted">${fa(s.duration_min || 45)} دقیقه</div>
-                </td>
-                <td>
-                  ${isLive ? '<span class="badge green"><span class="adm-live-dot" style="margin-left:5px"></span>در حال برگزاری</span>' : '<span class="badge">پایان‌یافته</span>'}
-                  <div class="tiny muted" style="margin-top:3px">${fa(s.attendees || 0)} شرکت‌کننده</div>
-                </td>
-                <td>
-                  <div class="adm-actions">
-                    <button class="adm-imp-btn" data-join-sess="${s.id}">${icon('video', { size: 14 })} ورود به کلاس</button>
-                    ${isLive ? `<button class="adm-ic-btn danger" data-end-sess="${s.id}" title="پایان دادن به جلسه">${icon('lock', { size: 14 })}</button>` : ''}
-                  </div>
-                </td>
-              </tr>`;
-            }).join('') || `<tr><td colspan="5">${empty('video', 'هنوز جلسه آنلاینی ثبت نشده است')}</td></tr>`}
+            ${classes.map((c) => `<tr>
+              <td>
+                <div class="bold small">${esc(c.title || VIRTUAL_SUBJECTS[c.subject] || c.subject)}</div>
+                <div class="tiny muted">${esc(VIRTUAL_SUBJECTS[c.subject] || c.subject)}</div>
+              </td>
+              <td class="small">
+                پایه ${gradeName(c.grade)} ${esc(c.class_name || '')}
+                <div class="tiny muted">معلم: ${esc(c.teacher_name || '—')}</div>
+              </td>
+              <td class="num small">${fa(c.students || 0)} نفر</td>
+              <td class="tiny">
+                ${c.starts_at ? jdatetime(c.starts_at) : 'زمان آزاد'}
+                <div class="muted">${fa(c.duration_min || 60)} دقیقه</div>
+              </td>
+              <td>
+                <div class="adm-actions">
+                  <button class="adm-imp-btn" data-join-vc="${c.id}">${icon('video', { size: 14 })} ورود به کلاس</button>
+                  <button class="adm-ic-btn danger" data-del-vc="${c.id}" title="حذف کلاس">${icon('trash', { size: 14 })}</button>
+                </div>
+              </td>
+            </tr>`).join('') || `<tr><td colspan="5">${empty('video', 'هنوز کلاس آنلاینی در class.kanonashtiani.ir فعال نیست؛ با دکمه «ایجاد کلاس آنلاین» بسازید.')}</td></tr>`}
           </tbody>
         </table>
       </div>
     </div>
-
-    ${vClasses.length ? `
-    <div class="card" style="margin-top:16px">
-      <div class="card-title"><span class="ib">${icon('building', { size: 18 })}</span>کلاس‌های سامانه کلاس مجازی کانون</div>
-      <div class="table-wrap">
-        <table class="table">
-          <thead><tr><th>عنوان و درس</th><th>کلاس و معلم</th><th>دانش‌آموزان</th><th>زمان</th><th style="text-align:left">ورود</th></tr></thead>
-          <tbody>
-            ${vClasses.map((c) => `<tr>
-              <td class="small bold">${esc(c.title || VIRTUAL_SUBJECTS[c.subject] || c.subject)}<div class="tiny muted">${esc(VIRTUAL_SUBJECTS[c.subject] || c.subject)}</div></td>
-              <td class="small">پایه ${gradeName(c.grade)} ${esc(c.class_name || '')}<div class="tiny muted">معلم: ${esc(c.teacher_name || '—')}</div></td>
-              <td class="num small">${fa(c.students || 0)} نفر</td>
-              <td class="tiny">${c.starts_at ? jdatetime(c.starts_at) : '—'} (${fa(c.duration_min || 45)} دقیقه)</td>
-              <td><div class="adm-actions"><button class="adm-imp-btn" data-join-vc="${c.id}">${icon('video', { size: 14 })} ورود به کلاس مجازی</button></div></td>
-            </tr>`).join('')}
-          </tbody>
-        </table>
-      </div>
-    </div>` : ''}
   `;
 
-  document.getElementById('admOnlRef').onclick = () => onlineClasses(el);
-
-  on(el, 'click', '[data-join-sess]', (e, b) => busy(b, async () => {
-    const r = await post(`/api/admin/online-sessions/${b.dataset.joinSess}/join`);
-    let targetUrl = r.room_url;
-    if (/meet\.jit\.si/i.test(targetUrl) && !targetUrl.includes('#')) {
-      targetUrl += `#userInfo.displayName=${encodeURIComponent('"مدیر سامانه"')}`;
-    }
-    if (r.passcode) toast(`رمز ورود به اتاق: ${r.passcode}`, 'ok', 7000);
-    window.open(targetUrl, '_blank', 'noopener');
-  }));
-
-  on(el, 'click', '[data-end-sess]', async (e, b) => {
-    if (await confirmBox('این جلسه آنلاین پایان داده شود؟', 'پایان جلسه')) {
-      busy(b, async () => {
-        await post(`/api/admin/online-sessions/${b.dataset.endSess}/end`);
-        toast('جلسه پایان یافت', 'ok');
-        onlineClasses(el);
-      });
-    }
-  });
+  const newBtn = document.getElementById('admNewOnline');
+  if (newBtn) newBtn.onclick = () => {
+    if (!panelClasses.length || !teachers.length) return toast('کلاس یا معلمی ثبت نشده است', 'err');
+    modal({
+      title: 'ایجاد کلاس آنلاین در class.kanonashtiani.ir',
+      body: `<form class="stack" id="admVcForm">
+        <div class="field"><label>کلاس</label><select class="input" name="class_id">${panelClasses.map((c) => `<option value="${c.id}">پایه ${gradeName(c.grade)} — ${esc(c.name)}</option>`).join('')}</select></div>
+        <div class="field"><label>معلم</label><select class="input" name="teacher_id">${teachers.map((t) => `<option value="${t.id}">${esc(t.full_name)}</option>`).join('')}</select></div>
+        <div class="field"><label>درس</label><select class="input" name="subject"><option value="MATH">ریاضی</option><option value="SCIENCE">علوم</option><option value="IQ">هوش و استعداد</option><option value="ENGLISH">زبان انگلیسی</option><option value="PERSIAN">فارسی و نگارش</option></select></div>
+        <div class="field"><label>عنوان کلاس</label><input class="input" name="title" placeholder="مثلاً: رفع اشکال ریاضی" maxlength="120"></div>
+        <div class="field"><label>مدت (دقیقه)</label><input class="input ltr" type="number" name="duration_min" value="60" min="10" max="240"></div>
+      </form>`,
+      actions: [
+        { label: 'انصراف', cls: 'ghost', value: false },
+        {
+          label: 'ساخت کلاس در کانون', primary: true,
+          onClick: async (m) => {
+            const f = formData($('#admVcForm', m));
+            const r = await post('/api/admin/online-classes', {
+              class_id: Number(f.class_id),
+              teacher_id: Number(f.teacher_id),
+              subject: f.subject,
+              title: f.title,
+              duration_min: Number(f.duration_min) || 60,
+              starts_at: new Date().toISOString(),
+            });
+            toast(r.pushed ? 'کلاس آنلاین در class.kanonashtiani.ir ساخته شد' : (`ذخیره شد (خطای همگام‌سازی: ${r.push_error || 'نامشخص'})`), r.pushed ? 'ok' : '');
+            onlineClasses(el);
+            return true;
+          },
+        },
+      ],
+    });
+  };
 
   on(el, 'click', '[data-join-vc]', (e, b) => busy(b, async () => {
     const r = await post(`/api/admin/online-classes/${b.dataset.joinVc}/join`);
     if (r?.url) window.open(r.url, '_blank', 'noopener');
     else toast('لینک ورود دریافت نشد', 'err');
   }));
+
+  on(el, 'click', '[data-del-vc]', async (e, b) => {
+    if (await confirmBox('این کلاس آنلاین حذف شود؟', 'حذف کلاس')) {
+      busy(b, async () => {
+        await del(`/api/admin/online-classes/${b.dataset.delVc}`);
+        toast('کلاس آنلاین حذف شد', 'ok');
+        onlineClasses(el);
+      });
+    }
+  });
 }
 
 export const routes = [

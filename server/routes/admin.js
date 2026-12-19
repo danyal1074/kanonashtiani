@@ -13,6 +13,7 @@ import { staticCacheStats } from '../http.js';
 import { adminActivityStats } from '../activity.js';
 import { saveUserPasswordVault, getUserKnownPassword } from '../credentials-vault.js';
 import { classroomEnabled, classroomCall, ClassroomError } from '../classroom.js';
+import { ensureOnlineTable, listOnlineClasses, createOnlineClass, archiveOnlineClass, pushOnlineClass } from '../online-classes.js';
 
 const A = { roles: ['admin'] };
 export { makeBackup };
@@ -775,65 +776,71 @@ export default function register(r) {
     return { ok: true, removed, freed };
   });
 
-  // ---------- کلاس‌های آنلاین (جلسات زنده + سامانه کلاس مجازی) ----------
+  // ---------- کلاس‌های آنلاین (فقط بر بستر class.kanonashtiani.ir) ----------
   r.get('/api/admin/online-classes', A, () => {
-    let sessions = [];
+    const cid = get('SELECT id FROM centers ORDER BY id LIMIT 1')?.id || 1;
+    let classes = [];
     try {
-      sessions = all(`
-        SELECT os.id, os.title, os.room_url, os.starts_at, os.duration_min, os.ended_at, os.passcode, os.created_at,
-               c.name class_name, c.grade, u.full_name teacher_name,
-               (SELECT COUNT(DISTINCT oa.user_id) FROM online_attendance oa WHERE oa.session_id=os.id) attendees
-        FROM online_sessions os
-        LEFT JOIN classes c ON c.id=os.class_id
-        LEFT JOIN users u ON u.id=os.teacher_id
-        ORDER BY (os.ended_at IS NULL) DESC, os.id DESC
-        LIMIT 60
-      `);
+      ensureOnlineTable();
+      classes = listOnlineClasses(cid);
     } catch {}
-    let virtual_classes = [];
-    try {
-      virtual_classes = all(`
-        SELECT o.id, o.title, o.subject, o.starts_at, o.duration_min, o.ext_id, o.archived, o.created_at,
-               c.name class_name, c.grade, t.full_name teacher_name,
-               (SELECT COUNT(*) FROM students s JOIN users u ON u.id=s.user_id WHERE s.class_id=o.class_id AND u.active=1) students
-        FROM online_classes o
-        LEFT JOIN classes c ON c.id=o.class_id
-        LEFT JOIN users t ON t.id=o.teacher_id
-        ORDER BY o.archived ASC, o.id DESC
-        LIMIT 60
-      `);
-    } catch {}
-    return { enabled: classroomEnabled(), sessions, virtual_classes };
+    const teachers = all("SELECT id, full_name FROM users WHERE role='teacher' AND center_id=? AND active=1 ORDER BY full_name", cid);
+    const panel_classes = all('SELECT id, name, grade FROM classes WHERE center_id=? ORDER BY grade, name', cid);
+    return { enabled: classroomEnabled(), classes, teachers, panel_classes };
   });
 
-  r.post('/api/admin/online-sessions/:id/join', A, (ctx) => {
-    const s = get('SELECT id, title, room_url, passcode FROM online_sessions WHERE id=?', Number(ctx.params.id));
-    if (!s || !s.room_url) fail(404, 'جلسه آنلاین یافت نشد');
-    logAudit(ctx, 'online.join', 'online_session', s.id, `ورود مدیر کل به کلاس آنلاین: ${s.title}`);
-    return { ok: true, room_url: s.room_url, passcode: s.passcode || null, title: s.title };
-  });
-
-  r.post('/api/admin/online-sessions/:id/end', A, (ctx) => {
-    const id = Number(ctx.params.id);
-    const s = get('SELECT id, title FROM online_sessions WHERE id=?', id);
-    if (!s) fail(404, 'جلسه آنلاین یافت نشد');
-    run("UPDATE online_sessions SET ended_at=datetime('now') WHERE id=? AND ended_at IS NULL", id);
-    logAudit(ctx, 'online.end', 'online_session', id, `پایان دادن به جلسه آنلاین: ${s.title}`);
-    return { ok: true };
+  r.post('/api/admin/online-classes', A, async (ctx) => {
+    const cid = get('SELECT id FROM centers ORDER BY id LIMIT 1')?.id || 1;
+    const b = ctx.body || {};
+    try {
+      const res = await createOnlineClass(cid, {
+        class_id: Number(b.class_id),
+        teacher_id: Number(b.teacher_id),
+        subject: b.subject || 'MATH',
+        title: b.title || '',
+        duration_min: Number(b.duration_min) || 60,
+        starts_at: b.starts_at || new Date().toISOString(),
+      });
+      logAudit(ctx, 'online.create', 'online_class', res.id, `ایجاد کلاس آنلاین در class.kanonashtiani.ir: ${b.title || b.subject || ''}`);
+      return res;
+    } catch (e) {
+      fail(400, e.message || 'خطا در ایجاد کلاس آنلاین');
+    }
   });
 
   r.post('/api/admin/online-classes/:id/join', A, async (ctx) => {
     const id = Number(ctx.params.id);
     let row = null;
-    try { row = get('SELECT * FROM online_classes WHERE id=?', id); } catch {}
-    if (!row) fail(404, 'کلاس مجازی یافت نشد');
-    if (!classroomEnabled()) fail(400, 'سامانه کلاس مجازی متصل نیست');
+    try { row = get('SELECT * FROM online_classes WHERE id=? AND archived=0', id); } catch {}
+    if (!row) fail(404, 'کلاس آنلاین یافت نشد');
+    if (!classroomEnabled()) fail(400, 'سامانه class.kanonashtiani.ir متصل نیست');
+    const start = (ext) => classroomCall('POST', '/integrations/kanoon/panel/classes/start', { externalId: ext });
     try {
-      const out = await classroomCall('POST', '/integrations/kanoon/panel/classes/start', { externalId: row.ext_id });
-      logAudit(ctx, 'online.join', 'online_class', id, `ورود مدیر کل به کلاس مجازی: ${row.title || row.ext_id}`);
+      let out;
+      try {
+        out = await start(row.ext_id);
+      } catch (e) {
+        if (e instanceof ClassroomError && e.status === 404) {
+          await pushOnlineClass(row);
+          out = await start(row.ext_id);
+        } else throw e;
+      }
+      logAudit(ctx, 'online.join', 'online_class', id, `ورود مدیر کل به کلاس آنلاین: ${row.title || row.ext_id}`);
       return out;
     } catch (e) {
-      fail(502, e instanceof ClassroomError ? e.message : 'ارتباط با سامانهٔ کلاس مجازی برقرار نشد');
+      fail(502, e instanceof ClassroomError ? e.message : 'ارتباط با سامانهٔ class.kanonashtiani.ir برقرار نشد');
+    }
+  });
+
+  r.del('/api/admin/online-classes/:id', A, async (ctx) => {
+    const cid = get('SELECT id FROM centers ORDER BY id LIMIT 1')?.id || 1;
+    const id = Number(ctx.params.id);
+    try {
+      const res = await archiveOnlineClass(cid, id);
+      logAudit(ctx, 'online.end', 'online_class', id, `حذف کلاس آنلاین #${id}`);
+      return res;
+    } catch (e) {
+      fail(404, e.message || 'کلاس آنلاین یافت نشد');
     }
   });
 
