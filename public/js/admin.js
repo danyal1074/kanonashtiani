@@ -4,11 +4,12 @@ import {
   setHead, empty, jdate, jdatetime, logoHtml, formData, ROLE_NAMES, fileToData,
   icon, money, gradeName,
 } from './core.js';
-import { accountView } from './common.js';
+import { accountView, messagesView } from './common.js';
 
 export const nav = () => [
   { path: '/home', icon: 'dashboard', label: 'نمای کلی سامانه' },
   { path: '/users', icon: 'users', label: 'کاربران و ورود به پنل' },
+  { path: '/messages', icon: 'message', label: 'پیام‌رسان کانون' },
   { path: '/online', icon: 'video', label: 'کلاس‌های آنلاین' },
   { path: '/monitor', icon: 'chart', label: 'مانیتورینگ و لاگ' },
   { path: '/comms', icon: 'megaphone', label: 'اعلان و پیامک' },
@@ -85,6 +86,7 @@ async function home(el) {
       </div>
       <div class="adm-hero-actions">
         <a class="adm-hero-btn primary" href="#/users">${icon('users', { size: 16 })} ورود به پنل کاربران</a>
+        <a class="adm-hero-btn" href="#/messages">${icon('message', { size: 16 })} پیام‌رسان</a>
         <a class="adm-hero-btn" href="#/online">${icon('video', { size: 16 })} کلاس‌های آنلاین</a>
         <a class="adm-hero-btn" href="#/comms">${icon('megaphone', { size: 16 })} اعلان سراسری</a>
         <a class="adm-hero-btn" href="#/monitor">${icon('chart', { size: 16 })} مانیتورینگ زنده</a>
@@ -970,7 +972,7 @@ async function onlineClasses(el) {
 
   on(el, 'click', '[data-join-vc]', (e, b) => busy(b, async () => {
     const r = await post(`/api/admin/online-classes/${b.dataset.joinVc}/join`);
-    if (r?.url) window.open(r.url, '_blank', 'noopener');
+    if (r?.url) location.assign(r.url);
     else toast('لینک ورود دریافت نشد', 'err');
   }));
 
@@ -989,6 +991,8 @@ export const routes = [
   { path: '/home', view: home },
   { path: '/managers', view: (el, p) => { location.hash = '#/users?role=manager'; return users(el, p); } },
   { path: '/users', view: users },
+  { path: '/messages', view: messagesView },
+  { path: '/messages/:id', view: messagesView },
   { path: '/online', view: onlineClasses },
   { path: '/monitor', view: monitor },
   { path: '/comms', view: comms },
