@@ -1,7 +1,7 @@
 // پنل مدیریت کل سامانه: دسترسی یک‌کلیکی به پنل همه نقش‌ها، مدیریت کامل کاربران، مانیتورینگ زنده، اعلان و پیامک، تنظیمات و پشتیبان‌گیری
 import {
   api, post, put, del, esc, fa, num, $, on, toast, busy, modal, confirmBox,
-  setHead, empty, jdate, jdatetime_, logoHtml, formData, ROLE_NAMES, fileToData,
+  setHead, empty, jdate, jdatetime, logoHtml, formData, ROLE_NAMES, fileToData,
   icon, money, gradeName,
 } from './core.js';
 import { accountView } from './common.js';
@@ -558,7 +558,7 @@ async function monitor(el) {
               <span class="adm-audit-badge ${cls}">${esc(lbl)}</span>
               <div class="grow">
                 <div class="small bold">${esc(l.details || l.action)}</div>
-                <div class="tiny muted">توسط: ${esc(l.actor_name || 'سامانه')} • ${jdatetime_(l.created_at)}${l.ip ? ` • IP: ${esc(l.ip)}` : ''}</div>
+                <div class="tiny muted">توسط: ${esc(l.actor_name || 'سامانه')} • ${jdatetime(l.created_at)}${l.ip ? ` • IP: ${esc(l.ip)}` : ''}</div>
               </div>
             </div>`;
           }).join('') || empty('shield', 'هنوز رویدادی ثبت نشده است')}
@@ -603,7 +603,7 @@ async function comms(el) {
               <div class="grow">
                 <b class="small">${esc(a.emoji || '📢')} ${esc(a.title)}</b>
                 <div class="tiny muted" style="margin-top:2px">${esc(a.body.slice(0, 140))}${a.body.length > 140 ? '…' : ''}</div>
-                <div class="tiny muted" style="margin-top:4px">${esc(a.author_name || 'مدیر')} • ${jdatetime_(a.created_at)}</div>
+                <div class="tiny muted" style="margin-top:4px">${esc(a.author_name || 'مدیر')} • ${jdatetime(a.created_at)}</div>
               </div>
               <button class="adm-ic-btn danger" data-del-ann="${a.id}" title="حذف اعلان">${icon('trash', { size: 15 })}</button>
             </div>
@@ -632,7 +632,7 @@ async function comms(el) {
                 <td class="num small">${fa(s.recipient_phone || '—')}</td>
                 <td class="small">${esc((s.content || '').slice(0, 120))}${s.error_message ? `<div class="tiny" style="color:#dc2626">خطا: ${esc(s.error_message)}</div>` : ''}</td>
                 <td><span class="badge ${s.status === 'sent' ? 'green' : s.status === 'failed' ? 'red' : 'orange'}">${s.status === 'sent' ? 'ارسال شد' : s.status === 'failed' ? 'ناموفق' : 'در انتظار'}</span></td>
-                <td class="tiny">${jdatetime_(s.sent_at || s.created_at)}</td>
+                <td class="tiny">${jdatetime(s.sent_at || s.created_at)}</td>
               </tr>
             `).join('') || `<tr><td colspan="5">${empty('message', 'هنوز پیامکی در صندوق ثبت نشده است')}</td></tr>`}
           </tbody>
