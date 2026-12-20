@@ -1419,6 +1419,11 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
     if (!cols.includes('last_seen_at')) database.exec('ALTER TABLE users ADD COLUMN last_seen_at TEXT');
   },
 
+  // نسخه ۵۸: چند پیوست برای تکلیف، با پشتیبانی از پایگاه‌هایی که قبلاً این ستون را ساخته‌اند
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(submissions)').all();
+    if (!cols.some((column) => column.name === 'files_json')) database.exec('ALTER TABLE submissions ADD COLUMN files_json TEXT');
+  },
 ];
 
 export function migrate(database = db) {

@@ -83,6 +83,39 @@ check('ارسال تکلیف فقط با یادداشت بدون پیوست', no
 const submittedNote = (await call(elementarySession.ck, 'GET', '/api/student/assignments')).data.find(a => a.id === elementaryAssignment.id);
 check('یادداشت تکلیف بدون فایل در پایگاه داده ذخیره می‌شود', !!submittedNote.sub_id && submittedNote.note === 'پاسخ متنی تکلیف، بدون پیوست' && submittedNote.file_path === null && submittedNote.file_name === null);
 
+// The first attachment alone exceeds both previous upload limits.
+const gradeSevenAssignments = await call(S.student.ck, 'GET', '/api/student/assignments');
+const teacherAssignments = await call(S.teacher.ck, 'GET', '/api/teacher/assignments');
+const photoAssignment = gradeSevenAssignments.data.find(a =>
+  !a.sub_id && teacherAssignments.data.some(t => t.id === a.id));
+const files = [
+  { name: 'page-1.jpg', size: 26 * 1024 * 1024, type: 'image/jpeg' },
+  { name: 'page-2.jpg', size: 5 * 1024 * 1024, type: 'image/jpeg' },
+];
+const photoPayload = (parts) => {
+  const metadata = Buffer.from(JSON.stringify({ note: 'پاسخ چند صفحه‌ای', files }));
+  return {
+    method: 'POST',
+    headers: { Cookie: S.student.ck, 'Content-Type': 'application/octet-stream', 'X-Assignment-Metadata-Length': String(metadata.length) },
+    body: new Blob([metadata, ...parts]),
+  };
+};
+const uploadEndpoint = `${B}/api/student/assignments/${photoAssignment.id}/submit-files`;
+const photoContents = files.map(({ size }, index) => Buffer.alloc(size, index + 1));
+const priorUploads = fs.readdirSync(env.ROSHD_UPLOAD_DIR).sort();
+const incomplete = await fetch(uploadEndpoint, photoPayload([photoContents[0], Buffer.alloc(1)]));
+const remainingUploads = fs.readdirSync(env.ROSHD_UPLOAD_DIR).sort();
+check('ارسال ناقص فایل ذخیره نمی‌کند', incomplete.status === 400 && JSON.stringify(remainingUploads) === JSON.stringify(priorUploads), incomplete.status);
+const multiSubmission = await fetch(uploadEndpoint, photoPayload(photoContents));
+check('ارسال یک تکلیف پایه هفتم با دو پیوست', multiSubmission.status === 200, multiSubmission.status);
+const assignmentReview = await call(S.teacher.ck, 'GET', `/api/teacher/assignments/${photoAssignment.id}`);
+const reviewedFiles = assignmentReview.data?.students?.find(s => s.files?.[0]?.file_name === files[0].name)?.files ?? [];
+check('هر دو پیوست در نمای معلم ثبت شده‌اند', reviewedFiles.map(f => f.file_name).join() === files.map(f => f.name).join());
+for (const [index, file] of reviewedFiles.entries()) {
+  const photo = await fetch(B + '/uploads/' + file.file_path, { headers: { Cookie: S.teacher.ck } });
+  check(`معلم می‌تواند ${file.file_name} را دریافت کند`, photo.ok && Buffer.from(await photo.arrayBuffer()).equals(photoContents[index]));
+}
+
 
 // قفل پنل دانش‌آموز بدهکار: داشبورد قفل، پرداخت باز
 check('پنل قفل‌شده: داشبورد ۴۲۳', (await call(S.locked.ck, 'GET', '/api/student/dashboard')).status === 423);
