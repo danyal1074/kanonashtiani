@@ -89,8 +89,9 @@ const teacherAssignments = await call(S.teacher.ck, 'GET', '/api/teacher/assignm
 const photoAssignment = gradeSevenAssignments.data.find(a =>
   !a.sub_id && teacherAssignments.data.some(t => t.id === a.id));
 const files = [
-  { name: 'page-1.jpg', size: 26 * 1024 * 1024, type: 'image/jpeg' },
-  { name: 'page-2.jpg', size: 5 * 1024 * 1024, type: 'image/jpeg' },
+  { name: 'page-1.jpg', size: 26 * 1024 * 1024, type: '' },
+  { name: 'page-2.png', size: 5 * 1024 * 1024, type: 'application/octet-stream' },
+  { name: 'page-3.heic', size: 24, type: 'application/octet-stream' },
 ];
 const photoPayload = (parts, cookie = S.student.ck) => {
   const metadata = Buffer.from(JSON.stringify({ note: 'پاسخ چند صفحه‌ای', files }));
@@ -102,7 +103,20 @@ const photoPayload = (parts, cookie = S.student.ck) => {
 };
 const uploadEndpoint = `${B}/api/student/assignments/${photoAssignment.id}/submit-files`;
 const photoContents = files.map(({ size }, index) => Buffer.alloc(size, index + 1));
+Buffer.from([0xff, 0xd8, 0xff]).copy(photoContents[0]);
+Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(photoContents[1]);
+Buffer.from('00000018667479706d696631000000006d69663168656963', 'hex').copy(photoContents[2]);
 const priorUploads = fs.readdirSync(env.ROSHD_UPLOAD_DIR).sort();
+const mislabeled = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+const mislabeledMetadata = Buffer.from(JSON.stringify({
+  files: [{ name: 'fake.jpg', size: mislabeled.length, type: 'application/octet-stream' }],
+}));
+const rejectedPhoto = await fetch(uploadEndpoint, {
+  method: 'POST',
+  headers: { Cookie: S.student.ck, 'Content-Type': 'application/octet-stream', 'X-Assignment-Metadata-Length': String(mislabeledMetadata.length) },
+  body: new Blob([mislabeledMetadata, mislabeled]),
+});
+check('پسوند عکس برای پذیرفتن فایل نامعتبر کافی نیست', rejectedPhoto.status === 400, rejectedPhoto.status);
 const incomplete = await fetch(uploadEndpoint, photoPayload([photoContents[0], Buffer.alloc(1)]));
 const remainingUploads = fs.readdirSync(env.ROSHD_UPLOAD_DIR).sort();
 check('ارسال ناقص فایل ذخیره نمی‌کند', incomplete.status === 400 && JSON.stringify(remainingUploads) === JSON.stringify(priorUploads), incomplete.status);
@@ -113,13 +127,14 @@ const reviewedFiles = assignmentReview.data?.students?.find(s => s.files?.[0]?.f
 check('هر دو پیوست در نمای معلم ثبت شده‌اند', reviewedFiles.map(f => f.file_name).join() === files.map(f => f.name).join());
 for (const [index, file] of reviewedFiles.entries()) {
   const photo = await fetch(B + '/uploads/' + file.file_path, { headers: { Cookie: S.teacher.ck } });
-  check(`معلم می‌تواند ${file.file_name} را دریافت کند`, photo.ok && Buffer.from(await photo.arrayBuffer()).equals(photoContents[index]));
+  const expectedType = ['image/jpeg', 'image/png', 'image/heic'][index];
+  check(`معلم می‌تواند ${file.file_name} را دریافت کند`, photo.ok && photo.headers.get('content-type') === expectedType && Buffer.from(await photo.arrayBuffer()).equals(photoContents[index]));
 }
 const elementaryUpload = await fetch(`${B}/api/student/assignments/${elementaryAssignment.id}/submit-files`, photoPayload(photoContents, elementarySession.ck));
-check('ارسال دو پیوست بزرگ از حساب دانش‌آموز دبستان', elementaryUpload.ok, elementaryUpload.status);
+check('ارسال عکس‌های گوشی از حساب دانش‌آموز دبستان', elementaryUpload.ok, elementaryUpload.status);
 const assignmentDb = new DatabaseSync(path.join(env.ROSHD_DATA_DIR, 'roshd.db'), { readOnly: true });
 const primaryFiles = assignmentDb.prepare('SELECT files_json FROM submissions WHERE id=?').get(submittedNote.sub_id);
-check('هر دو پیوست در تکلیف دبستان ثبت شده‌اند', JSON.parse(primaryFiles?.files_json || '[]').map(file => file.file_name).join() === files.map(file => file.name).join());
+check('همه پیوست‌ها در تکلیف دبستان ثبت شده‌اند', JSON.parse(primaryFiles?.files_json || '[]').map(file => file.file_name).join() === files.map(file => file.name).join());
 assignmentDb.close();
 
 

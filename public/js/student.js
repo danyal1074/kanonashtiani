@@ -4,8 +4,8 @@ import { studentHooshStudioView, studentHooshExamView } from './hoosh-student.js
 matchMedia('(min-width:1100px)').addEventListener('change', () => {
   if (document.body.classList.contains('student-ui')) document.querySelector('.scrim')?.click();
 });
-import * as elementary from './elementary.js?v=20261220c';
-import { assignmentAttachments } from './assignment-attachments.js';
+import * as elementary from './elementary.js?v=20261220d';
+import { assignmentAttachments } from './assignment-attachments.js?v=20261220d';
 import { isElementary } from './student-variant.js';
 export { isElementary };
 import * as studentDesign from './student-design.js';
@@ -89,10 +89,10 @@ const reviewBadge = (st) => st === 'approved'
     ? '<span class="badge orange">نیاز به اصلاح</span>'
     : '<span class="badge">در انتظار بررسی معلم</span>';
 
-const isImgPath = (p) => /\.(png|jpe?g|webp|gif)$/i.test(p || '');
+const isImgPath = (p) => /\.(png|jpe?g|webp|gif|avif)$/i.test(p || '');
 
 async function assignments(el) {
-  setHead('تکالیف من', 'تکالیفت را به‌موقع بفرست یا عکس/فایل تکلیف انجام‌شده را مستقیم برای معلم بارگذاری کن');
+  setHead('تکالیف من', 'تکلیف درس را باز کن و عکس‌ها یا فایل‌هایت را همان‌جا بفرست');
   const [list, hw] = await Promise.all([
     api('/api/student/assignments'),
     api('/api/student/homework-uploads').catch(() => ({ uploads: [], teachers: [] })),

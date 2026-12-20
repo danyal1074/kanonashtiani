@@ -1,5 +1,5 @@
 import { api, post, esc, fa, num, pct, $, $$, on, setHead, jdate, jtime, gradeName, isProfilePhoto, modal, toast, confetti, countdown, cdHtml, WEEKDAYS, faWeekday } from './core.js';
-import { assignmentAttachments } from './assignment-attachments.js';
+import { assignmentAttachments } from './assignment-attachments.js?v=20261220d';
 import { studentAvatarAsset } from './student-avatars.js';
 import { openPhotoPicker } from './profile-photo.js';
 import { SV, tileIcon, u } from './elementary-art.js';
