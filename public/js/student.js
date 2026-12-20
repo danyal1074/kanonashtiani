@@ -4,7 +4,8 @@ import { studentHooshStudioView, studentHooshExamView } from './hoosh-student.js
 matchMedia('(min-width:1100px)').addEventListener('change', () => {
   if (document.body.classList.contains('student-ui')) document.querySelector('.scrim')?.click();
 });
-import * as elementary from './elementary.js';
+import * as elementary from './elementary.js?v=20261220c';
+import { assignmentAttachments } from './assignment-attachments.js';
 import { isElementary } from './student-variant.js';
 export { isElementary };
 import * as studentDesign from './student-design.js';
@@ -128,61 +129,16 @@ async function assignments(el) {
   on(el, 'click', '[data-submit]', (e, b) => {
     const a = list.find((x) => x.id === Number(b.dataset.submit));
     const late = countdown(a.deadline).late;
-    const pendingFiles = [];
+    const attachments = assignmentAttachments(a.id);
     modal({
       title: `${icon('upload', { size: 16 })} ارسال «${esc(a.title)}»`,
       body: `${late ? '<div class="badge red" style="margin-bottom:10px">مهلت تمام شده؛ ارسال با برچسب دیرکرد ثبت می‌شود</div>' : `<div style="margin-bottom:10px">${cdHtml(a.deadline)}</div>`}
         <div class="stack"><div class="field"><label>یادداشت برای معلم</label><textarea class="input" name="note" placeholder="مثلاً: پاسخ تمرین ۳ را با دو روش نوشتم">${esc(a.note || '')}</textarea></div>
-        <div class="field"><label for="assignmentFiles">افزودن عکس یا فایل تکلیف</label><small>تا ۱۰ فایل. می‌توانی عکس‌ها را یک‌جا یا چند نوبت انتخاب کنی.</small><input id="assignmentFiles" class="input" type="file" name="file" accept="image/*,.pdf,.doc,.docx,.zip,.txt" multiple><ul class="stack" id="assignmentFileList"></ul></div>
-        <div id="assignmentUploadStatus" class="small" hidden><label for="assignmentUploadProgress">در حال بارگذاری تکلیف</label> <progress id="assignmentUploadProgress" max="100" value="0"></progress></div></div>`,
-      onOpen: (m) => {
-        const input = $('#assignmentFiles', m), selected = $('#assignmentFileList', m);
-        input.addEventListener('change', () => {
-          const added = [...input.files];
-          input.value = '';
-          const next = [...pendingFiles, ...added];
-          if (next.length > 10) return toast('حداکثر ۱۰ فایل برای هر تکلیف مجاز است');
-          pendingFiles.push(...added);
-          for (const file of added) {
-            const item = document.createElement('li');
-            item.textContent = file.name + ' ';
-            const remove = document.createElement('button');
-            remove.type = 'button';
-            remove.className = 'btn ghost sm';
-            remove.textContent = 'حذف';
-            remove.setAttribute('aria-label', `حذف ${file.name}`);
-            remove.onclick = () => { pendingFiles.splice(pendingFiles.indexOf(file), 1); item.remove(); };
-            item.append(remove);
-            selected.append(item);
-          }
-        });
-      },
+        ${attachments.html}</div>`,
+      onOpen: attachments.bind,
       actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
         label: 'ارسال تکلیف ', onClick: async (m) => {
-          const note = m.querySelector('[name=note]').value;
-          const files = [...pendingFiles];
-          const endpoint = `/api/student/assignments/${a.id}/submit`;
-          const metadata = new TextEncoder().encode(JSON.stringify({
-            note: note.slice(0, 2000),
-            files: files.map(({ name, size, type }) => ({ name: name.slice(0, 120), size, type })),
-          }));
-          const status = $('#assignmentUploadStatus', m);
-          const progress = $('#assignmentUploadProgress', m);
-          progress.value = 0;
-          status.hidden = !files.length;
-          let r;
-          try {
-            r = files.length ? await api(`${endpoint}-files`, {
-              method: 'POST',
-              headers: { 'X-Assignment-Metadata-Length': String(metadata.byteLength) },
-              body: new Blob([metadata, ...files], { type: 'application/octet-stream' }),
-              onUploadProgress: (event) => {
-                if (event.lengthComputable) progress.value = 100 * event.loaded / event.total;
-              },
-            }) : await post(endpoint, { note });
-          } finally {
-            status.hidden = true;
-          }
+          const r = await attachments.submit(m);
           if (r.reward) { confetti(60); toast(`آفرین! ${fa(r.reward)} امتیاز تشویقی گرفتی`, 'ok'); } else toast(r.late ? 'تکلیف با برچسب دیرکرد ثبت شد' : 'تکلیف ثبت شد', r.late ? '' : 'ok');
           assignments(el);
         },
