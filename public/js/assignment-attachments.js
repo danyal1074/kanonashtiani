@@ -3,7 +3,7 @@ import { $, api, post, toast } from './core.js';
 export function assignmentAttachments(assignmentId) {
   const pendingFiles = [];
   const html = `
-    <div class="field"><label for="assignmentFiles">افزودن عکس یا فایل تکلیف</label><small>تا ۱۰ فایل. می‌توانی عکس‌ها را یک‌جا یا چند نوبت انتخاب کنی.</small><input id="assignmentFiles" class="input" type="file" name="file" accept="image/*,.pdf,.doc,.docx,.zip,.txt" multiple><ul class="stack" id="assignmentFileList"></ul></div>
+    <div class="field"><label for="assignmentFiles">افزودن عکس یا فایل تکلیف</label><small>تا ۱۰ فایل. می‌توانی عکس‌ها را یک‌جا یا چند نوبت انتخاب کنی.</small><input id="assignmentFiles" class="input" type="file" name="file" accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.avif,.pdf,.doc,.docx,.zip,.txt" multiple><ul class="stack" id="assignmentFileList"></ul></div>
     <div id="assignmentUploadStatus" class="small" hidden><label for="assignmentUploadProgress">در حال بارگذاری تکلیف</label> <progress id="assignmentUploadProgress" max="100" value="0"></progress></div>`;
 
   function bind(m) {

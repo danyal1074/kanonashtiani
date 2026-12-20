@@ -36,7 +36,7 @@ const tReviewBadge = (st) => st === 'approved'
   : st === 'needs_revision'
     ? '<span class="badge orange">نیاز به اصلاح</span>'
     : '<span class="badge">در انتظار بررسی</span>';
-const isImgFile = (p) => /\.(png|jpe?g|webp|gif)$/i.test(p || '');
+const isImgFile = (p) => /\.(png|jpe?g|webp|gif|avif)$/i.test(p || '');
 
 async function assignments(el) {
   const classes = await myClasses();
