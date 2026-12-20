@@ -128,17 +128,41 @@ async function assignments(el) {
   on(el, 'click', '[data-submit]', (e, b) => {
     const a = list.find((x) => x.id === Number(b.dataset.submit));
     const late = countdown(a.deadline).late;
+    const pendingFiles = [];
     modal({
       title: `${icon('upload', { size: 16 })} ارسال «${esc(a.title)}»`,
       body: `${late ? '<div class="badge red" style="margin-bottom:10px">مهلت تمام شده؛ ارسال با برچسب دیرکرد ثبت می‌شود</div>' : `<div style="margin-bottom:10px">${cdHtml(a.deadline)}</div>`}
         <div class="stack"><div class="field"><label>یادداشت برای معلم</label><textarea class="input" name="note" placeholder="مثلاً: پاسخ تمرین ۳ را با دو روش نوشتم">${esc(a.note || '')}</textarea></div>
-        <div class="field"><label>فایل یا عکس‌های تکلیف (امکان انتخاب چند عکس — حداکثر ۸ مگابایت برای هر فایل)</label><input class="input" type="file" name="file" accept="image/*,.pdf,.doc,.docx,.zip,.txt" multiple></div></div>`,
+        <div class="field"><label for="assignmentFiles">افزودن عکس یا فایل تکلیف</label><small>تا ۱۰ فایل، هر فایل تا ۸ و مجموعاً تا ۲۴ مگابایت. می‌توانی عکس‌ها را یک‌جا یا چند نوبت انتخاب کنی.</small><input id="assignmentFiles" class="input" type="file" name="file" accept="image/*,.pdf,.doc,.docx,.zip,.txt" multiple><ul class="stack" id="assignmentFileList"></ul></div></div>`,
+      onOpen: (m) => {
+        const input = $('#assignmentFiles', m), selected = $('#assignmentFileList', m);
+        input.addEventListener('change', () => {
+          const added = [...input.files];
+          input.value = '';
+          const next = [...pendingFiles, ...added];
+          if (next.length > 10) return toast('حداکثر ۱۰ فایل برای هر تکلیف مجاز است');
+          if (added.some((file) => file.size > 8 * 1024 * 1024)) return toast('حجم هر فایل باید حداکثر ۸ مگابایت باشد');
+          if (next.reduce((total, file) => total + file.size, 0) > 24 * 1024 * 1024) return toast('حجم مجموع فایل‌ها باید حداکثر ۲۴ مگابایت باشد');
+          pendingFiles.push(...added);
+          for (const file of added) {
+            const item = document.createElement('li');
+            item.textContent = file.name + ' ';
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'btn ghost sm';
+            remove.textContent = 'حذف';
+            remove.setAttribute('aria-label', `حذف ${file.name}`);
+            remove.onclick = () => { pendingFiles.splice(pendingFiles.indexOf(file), 1); item.remove(); };
+            item.append(remove);
+            selected.append(item);
+          }
+        });
+      },
       actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
         label: 'ارسال تکلیف ', onClick: async (m) => {
-          const fl = [...(m.querySelector('[name=file]').files || [])].slice(0, 10);
           const files = [];
-          for (const f of fl) files.push(await fileToData(f));
-          const r = await post(`/api/student/assignments/${a.id}/submit`, { note: m.querySelector('[name=note]').value, file: files[0] || null, files });
+          for (const file of [...pendingFiles]) files.push(await fileToData(file, 8));
+          const r = await post(`/api/student/assignments/${a.id}/submit`, { note: m.querySelector('[name=note]').value, files });
           if (r.reward) { confetti(60); toast(`آفرین! ${fa(r.reward)} امتیاز تشویقی گرفتی`, 'ok'); } else toast(r.late ? 'تکلیف با برچسب دیرکرد ثبت شد' : 'تکلیف ثبت شد', r.late ? '' : 'ok');
           assignments(el);
         },

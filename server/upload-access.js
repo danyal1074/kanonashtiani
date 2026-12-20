@@ -23,7 +23,12 @@ export function canReadUpload(user, name) {
     }
     return false;
   });
-  const submissions = all('SELECT s.student_id,a.center_id,a.class_id,a.teacher_id FROM submissions s JOIN assignments a ON a.id=s.assignment_id WHERE s.file_path=? OR s.file_path=?',name,url);
+  const submissions = all(`SELECT s.student_id,a.center_id,a.class_id,a.teacher_id
+    FROM submissions s JOIN assignments a ON a.id=s.assignment_id
+    WHERE s.file_path IN (?,?) OR EXISTS (
+      SELECT 1 FROM json_each(CASE WHEN json_valid(s.files_json) THEN s.files_json ELSE '[]' END) j
+      WHERE j.type='object' AND json_extract(j.value,'$.file_path') IN (?,?)
+    )`, name, url, name, url);
   if (submissions.length) return submissions.some(s => user.role === 'admin' || (user.center_id === s.center_id && (user.role === 'manager' || user.id === s.student_id || (user.role === 'teacher' && (s.teacher_id === user.id || get('SELECT 1 FROM teacher_classes WHERE teacher_id=? AND class_id=?',user.id,s.class_id) || get('SELECT 1 FROM schedule WHERE teacher_id=? AND class_id=?',user.id,s.class_id))))));
   const hwUploads = all('SELECT student_id,teacher_id,center_id FROM homework_uploads WHERE file_path=? OR file_path=?',name,url);
   if (hwUploads.length) return hwUploads.some(h => user.role === 'admin' || (user.center_id === h.center_id && (user.role === 'manager' || user.id === h.student_id || user.id === h.teacher_id)));
