@@ -133,7 +133,8 @@ async function assignments(el) {
       title: `${icon('upload', { size: 16 })} ارسال «${esc(a.title)}»`,
       body: `${late ? '<div class="badge red" style="margin-bottom:10px">مهلت تمام شده؛ ارسال با برچسب دیرکرد ثبت می‌شود</div>' : `<div style="margin-bottom:10px">${cdHtml(a.deadline)}</div>`}
         <div class="stack"><div class="field"><label>یادداشت برای معلم</label><textarea class="input" name="note" placeholder="مثلاً: پاسخ تمرین ۳ را با دو روش نوشتم">${esc(a.note || '')}</textarea></div>
-        <div class="field"><label for="assignmentFiles">افزودن عکس یا فایل تکلیف</label><small>تا ۱۰ فایل. می‌توانی عکس‌ها را یک‌جا یا چند نوبت انتخاب کنی.</small><input id="assignmentFiles" class="input" type="file" name="file" accept="image/*,.pdf,.doc,.docx,.zip,.txt" multiple><ul class="stack" id="assignmentFileList"></ul></div></div>`,
+        <div class="field"><label for="assignmentFiles">افزودن عکس یا فایل تکلیف</label><small>تا ۱۰ فایل. می‌توانی عکس‌ها را یک‌جا یا چند نوبت انتخاب کنی.</small><input id="assignmentFiles" class="input" type="file" name="file" accept="image/*,.pdf,.doc,.docx,.zip,.txt" multiple><ul class="stack" id="assignmentFileList"></ul></div>
+        <div id="assignmentUploadStatus" class="small" hidden><label for="assignmentUploadProgress">در حال بارگذاری تکلیف</label> <progress id="assignmentUploadProgress" max="100" value="0"></progress></div></div>`,
       onOpen: (m) => {
         const input = $('#assignmentFiles', m), selected = $('#assignmentFileList', m);
         input.addEventListener('change', () => {
@@ -165,11 +166,23 @@ async function assignments(el) {
             note: note.slice(0, 2000),
             files: files.map(({ name, size, type }) => ({ name: name.slice(0, 120), size, type })),
           }));
-          const r = files.length ? await api(`${endpoint}-files`, {
-            method: 'POST',
-            headers: { 'X-Assignment-Metadata-Length': String(metadata.byteLength) },
-            body: new Blob([metadata, ...files], { type: 'application/octet-stream' }),
-          }) : await post(endpoint, { note });
+          const status = $('#assignmentUploadStatus', m);
+          const progress = $('#assignmentUploadProgress', m);
+          progress.value = 0;
+          status.hidden = !files.length;
+          let r;
+          try {
+            r = files.length ? await api(`${endpoint}-files`, {
+              method: 'POST',
+              headers: { 'X-Assignment-Metadata-Length': String(metadata.byteLength) },
+              body: new Blob([metadata, ...files], { type: 'application/octet-stream' }),
+              onUploadProgress: (event) => {
+                if (event.lengthComputable) progress.value = 100 * event.loaded / event.total;
+              },
+            }) : await post(endpoint, { note });
+          } finally {
+            status.hidden = true;
+          }
           if (r.reward) { confetti(60); toast(`آفرین! ${fa(r.reward)} امتیاز تشویقی گرفتی`, 'ok'); } else toast(r.late ? 'تکلیف با برچسب دیرکرد ثبت شد' : 'تکلیف ثبت شد', r.late ? '' : 'ok');
           assignments(el);
         },
