@@ -126,10 +126,9 @@ async function handle(req, res) {
       if (user?.role === 'student' && route.auth !== false && !route.allowLocked && feeStatus(user.id)?.locked) {
         throw new HttpError(423, 'پنل شما به دلیل پرداخت نشدن حق عضویت قفل است');
       }
-      const assignmentUpload = method === 'POST' && /^\/api\/student\/assignments\/[^/]+\/submit$/.test(pathname);
       const ctx = {
         req, res, user, impersonator, params, query: Object.fromEntries(url.searchParams),
-        body: route.rawBody ? {} : (method !== 'GET' ? await readBody(req, assignmentUpload ? 33 * 1024 * 1024 : (pathname === '/api/admin/restore' ? 300 * 1024 * 1024 : (pathname.includes('/barpa-exams/upload') ? 50 * 1024 * 1024 : (pathname === '/api/qb/import/validate' ? 30 * 1024 * 1024 : undefined)))) : {}),
+        body: route.rawBody ? {} : (method !== 'GET' ? await readBody(req, pathname === '/api/admin/restore' ? 300 * 1024 * 1024 : (pathname.includes('/barpa-exams/upload') ? 50 * 1024 * 1024 : (pathname === '/api/qb/import/validate' ? 30 * 1024 * 1024 : undefined))) : {}),
         ip, handled: false,
       };
       if (user && !impersonator && pathname !== '/api/me/ping' && !pathname.startsWith('/api/admin/monitor')) { recordUserActivity(user, pathname, method); }

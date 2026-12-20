@@ -16,6 +16,7 @@ import { loadHooshTopics, buildHooshPdfForPages, generateHooshQuestions } from '
 import { resolveBookPage } from '../book-pages.js';
 import { serveFile } from '../http.js';
 import { progressAnalysis } from '../progress.js';
+import { readAssignmentUpload } from '../assignment-upload.js';
 
 const S = { roles: ['student'] };
 
@@ -347,29 +348,37 @@ export default function register(r) {
       attachment_url: a.attachment_path ? (String(a.attachment_path).startsWith('/') ? a.attachment_path : `/uploads/${a.attachment_path}`) : null,
     }));
   });
-  r.post('/api/student/assignments/:id/submit', S, (ctx) => {
+  async function submitAssignment(ctx, streamFiles = false) {
     const s = studentInfo(ctx.user.id);
     const a = get('SELECT * FROM assignments WHERE id=? AND class_id=?', Number(ctx.params.id), s.class_id);
     if (a?.target_students) { let ids = []; try { ids = JSON.parse(a.target_students); } catch { ids = []; } if (!ids.includes(ctx.user.id)) fail(404, 'تکلیف یافت نشد'); }
     if (!a) fail(404, 'تکلیف یافت نشد');
-    const note = clampStr(ctx.body.note, 2000);
-    const rawFiles = Array.isArray(ctx.body.files) && ctx.body.files.length ? ctx.body.files : (ctx.body.file ? [ctx.body.file] : []);
-    if (!note && !rawFiles.length) fail(400, 'یادداشت یا فایل تکلیف را وارد کنید');
-    if (rawFiles.length > 10) fail(400, 'حداکثر ۱۰ فایل برای هر تکلیف مجاز است');
-    if (rawFiles.some((file) => typeof file?.data !== 'string' || !file.data)) fail(400, 'فرمت فایل نامعتبر است');
-    const totalBytes = rawFiles.reduce((sum, file) => sum + Buffer.byteLength(file.data.slice(file.data.indexOf(',') + 1), 'base64'), 0);
-    if (totalBytes > 24 * 1024 * 1024) fail(400, 'حجم مجموع فایل‌ها باید حداکثر ۲۴ مگابایت باشد');
     const late = nowIso() > a.deadline ? 1 : 0;
-    const prev = get('SELECT * FROM submissions WHERE assignment_id=? AND student_id=?', a.id, ctx.user.id);
-    if (prev && prev.late === 0 && late) fail(400, 'مهلت ویرایش این تکلیف تمام شده است');
-    let prevFiles = [];
-    try { if (prev?.files_json) prevFiles = JSON.parse(prev.files_json); } catch {}
+    const previousSubmission = () => {
+      const prev = get('SELECT * FROM submissions WHERE assignment_id=? AND student_id=?', a.id, ctx.user.id);
+      if (prev && prev.late === 0 && late) fail(400, 'مهلت ویرایش این تکلیف تمام شده است');
+      return prev;
+    };
+    previousSubmission();
     const savedFiles = [];
     try {
-      for (const file of rawFiles) {
-        const fileName = clampStr(file.name, 120) || 'فایل';
-        savedFiles.push({ file_path: saveUpload(file, 8), file_name: fileName, note: '' });
+      let note;
+      if (streamFiles) {
+        note = await readAssignmentUpload(ctx.req, savedFiles);
+      } else {
+        note = clampStr(ctx.body.note, 2000);
+        const files = Array.isArray(ctx.body.files) && ctx.body.files.length ? ctx.body.files : (ctx.body.file ? [ctx.body.file] : []);
+        if (files.length > 10) fail(400, 'حداکثر ۱۰ فایل برای هر تکلیف مجاز است');
+        for (const file of files) {
+          if (typeof file?.data !== 'string' || !file.data) fail(400, 'فرمت فایل نامعتبر است');
+          const fileName = clampStr(file.name, 120) || 'فایل';
+          savedFiles.push({ file_path: saveUpload(file), file_name: fileName, note: '' });
+        }
       }
+      if (!note && !savedFiles.length) fail(400, 'یادداشت یا فایل تکلیف را وارد کنید');
+      const prev = previousSubmission();
+      let prevFiles = [];
+      try { if (prev?.files_json) prevFiles = JSON.parse(prev.files_json); } catch {}
       const finalFiles = savedFiles.length ? savedFiles : prevFiles;
       const file = savedFiles[0]?.file_path ?? prev?.file_path ?? null;
       const fileName = savedFiles[0]?.file_name ?? prev?.file_name ?? null;
@@ -387,7 +396,9 @@ export default function register(r) {
       throw error;
     }
     return { ok: true, late: !!late, reward: late ? 0 : a.reward_points };
-  });
+  }
+  r.post('/api/student/assignments/:id/submit', S, (ctx) => submitAssignment(ctx));
+  r.post('/api/student/assignments/:id/submit-files', { ...S, rawBody: true }, (ctx) => submitAssignment(ctx, true));
 
   r.get('/api/student/homework-uploads', S, (ctx) => {
     const s = studentInfo(ctx.user.id);
