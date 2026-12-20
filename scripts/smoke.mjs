@@ -92,11 +92,11 @@ const files = [
   { name: 'page-1.jpg', size: 26 * 1024 * 1024, type: 'image/jpeg' },
   { name: 'page-2.jpg', size: 5 * 1024 * 1024, type: 'image/jpeg' },
 ];
-const photoPayload = (parts) => {
+const photoPayload = (parts, cookie = S.student.ck) => {
   const metadata = Buffer.from(JSON.stringify({ note: 'پاسخ چند صفحه‌ای', files }));
   return {
     method: 'POST',
-    headers: { Cookie: S.student.ck, 'Content-Type': 'application/octet-stream', 'X-Assignment-Metadata-Length': String(metadata.length) },
+    headers: { Cookie: cookie, 'Content-Type': 'application/octet-stream', 'X-Assignment-Metadata-Length': String(metadata.length) },
     body: new Blob([metadata, ...parts]),
   };
 };
@@ -115,6 +115,12 @@ for (const [index, file] of reviewedFiles.entries()) {
   const photo = await fetch(B + '/uploads/' + file.file_path, { headers: { Cookie: S.teacher.ck } });
   check(`معلم می‌تواند ${file.file_name} را دریافت کند`, photo.ok && Buffer.from(await photo.arrayBuffer()).equals(photoContents[index]));
 }
+const elementaryUpload = await fetch(`${B}/api/student/assignments/${elementaryAssignment.id}/submit-files`, photoPayload(photoContents, elementarySession.ck));
+check('ارسال دو پیوست بزرگ از حساب دانش‌آموز دبستان', elementaryUpload.ok, elementaryUpload.status);
+const assignmentDb = new DatabaseSync(path.join(env.ROSHD_DATA_DIR, 'roshd.db'), { readOnly: true });
+const primaryFiles = assignmentDb.prepare('SELECT files_json FROM submissions WHERE id=?').get(submittedNote.sub_id);
+check('هر دو پیوست در تکلیف دبستان ثبت شده‌اند', JSON.parse(primaryFiles?.files_json || '[]').map(file => file.file_name).join() === files.map(file => file.name).join());
+assignmentDb.close();
 
 
 // قفل پنل دانش‌آموز بدهکار: داشبورد قفل، پرداخت باز
