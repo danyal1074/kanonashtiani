@@ -18,7 +18,21 @@ const FEE_TYPES = { tuition: 'شهریه', membership: 'حق عضویت', camp: 
 // ---------- جدول‌های مشترک (دانش‌آموز، ولی، مدیر) ----------
 export const scoresTable = (rows, { teacher = true, student = false } = {}) => rows.length ? `<div class="table-wrap"><table class="table"><thead><tr>${student ? '<th>دانش‌آموز</th>' : ''}<th>درس</th><th>عنوان</th><th>نمره از ۲۰</th>${teacher ? '<th>معلم</th>' : ''}<th>تاریخ</th></tr></thead><tbody>${rows.map((m) => `<tr>${student ? `<td>${esc(m.student_name)}</td>` : ''}<td>${esc(m.subject)}</td><td>${esc(m.title)}</td><td><b class="${m.score < 10 ? 'red-t' : ''}">${score20(m.score)}</b></td>${teacher ? `<td>${esc(m.teacher_name || '')}</td>` : ''}<td class="tiny muted">${dt(m.created_at)}</td></tr>`).join('')}</tbody></table></div>` : empty('inbox', 'نمره‌ای ثبت نشده');
 export const invoicesTable = (rows, { student = false, pay = false } = {}) => rows.length ? `<div class="table-wrap"><table class="table"><thead><tr>${student ? '<th>دانش‌آموز</th>' : ''}<th>نوع</th><th>دوره</th><th>مبلغ</th><th>پرداخت‌شده</th><th>مانده</th><th>وضعیت</th>${pay ? '<th></th>' : ''}</tr></thead><tbody>${rows.map((i) => `<tr>${student ? `<td>${esc(i.full_name)}</td>` : ''}<td>${esc(FEE_TYPES[i.fee_type] || i.fee_type)}</td><td>${esc(i.period)}</td><td>${money(i.amount)}</td><td>${money(i.paid)}</td><td><b>${money(i.remaining)}</b></td><td>${invBadge(i.status)}</td>${pay ? `<td>${i.remaining > 0 ? `<button class="btn sm" data-payinv="${i.id}" data-rem="${i.remaining}">پرداخت</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : empty('receipt', 'فاکتوری صادر نشده');
-export const barpaList = (rows, { student = false } = {}) => rows.length ? `<div class="list">${rows.map((r) => `<a class="list-item" href="#/barpa/${r.id}"><span class="ib sun">${icon('trophy', { size: 18 })}</span><div class="grow"><b>${esc(r.exam_title)}</b><div class="tiny muted">${student ? `${esc(r.student_name || '')} · ` : ''}تراز ${nv(r.overall_traz)} · رتبه کانون ${nv(r.overall_rank_center)} · رتبه کشوری ${nv(r.overall_rank_all)}</div></div><span class="badge green">${pv(r.overall_percentage)}</span></a>`).join('')}</div>` : empty('trophy', 'کارنامه‌ای صادر نشده');
+export function barpaList(rows, { student = false, nameAsTitle = false } = {}) {
+  if (!rows.length) return empty('trophy', 'کارنامه‌ای صادر نشده');
+  return `<div class="list">${rows.map((r) => {
+    const name = r.student_name?.trim();
+    const title = nameAsTitle ? (name || (r.candidate_code ? `داوطلب ${fa(r.candidate_code)}` : 'نام دانش‌آموز ثبت نشده')) : r.exam_title;
+    return `<a class="list-item" href="#/barpa/${r.id}">
+      <span class="ib sun">${icon('trophy', { size: 18 })}</span>
+      <div class="grow"><b>${esc(title)}</b>
+        ${nameAsTitle ? `<div class="small">${esc(r.exam_title)}</div>` : ''}
+        <div class="tiny muted">${student ? `${esc(r.student_name || '')} · ` : ''}تراز ${nv(r.overall_traz)} · رتبه کانون ${nv(r.overall_rank_center)} · رتبه کشوری ${nv(r.overall_rank_all)}</div>
+      </div>
+      <span class="badge green">${pv(r.overall_percentage)}</span>
+    </a>`;
+  }).join('')}</div>`;
+}
 
 const shortExamTitle = (t, idx) => {
   const s = String(t || `آزمون ${fa(idx + 1)}`).replace(/^آزمون\s*(جامع)?\s*/i, '').trim();
