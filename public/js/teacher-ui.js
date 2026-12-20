@@ -145,7 +145,7 @@ export async function home(el, _p, me) {
   ]);
   classesCache = d.classes;
   setHead('خانه');
-  const wlHtml = wl && (wl.submissions || wl.essays || wl.attendance) ? `<div class="row wrap" style="gap:8px;margin-bottom:12px">
+  const wlHtml = wl && (wl.submissions || wl.essays || wl.attendance) ? `<div class="row wrap tp-workload">
     ${wl.submissions ? `<a class="btn sm soft" href="#/assignments">${icon('clipboard', { size: 16 })} ${fa(wl.submissions)} تکلیف در انتظار بررسی</a>` : ''}
     ${wl.essays ? `<a class="btn sm soft" href="#/exams">${icon('file-text', { size: 16 })} ${fa(wl.essays)} پاسخ تشریحی تصحیح‌نشده</a>` : ''}
     ${wl.attendance ? `<a class="btn sm soft" href="#/attendance">${icon('user-check', { size: 16 })} ${fa(wl.attendance)} کلاس بدون حضور امروز</a>` : ''}

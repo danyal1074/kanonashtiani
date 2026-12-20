@@ -10,7 +10,7 @@ import { api, post, put, del, esc, fa, num, pct, $, $$, on, toast, busy, modal, 
 import { messagesView, announcementsView, accountView } from './common.js';
 import { progressReportHtml } from './progress-ui.js';
 import { openScanner, printSheet, MAX_Q } from './omr.js';
-import * as UI from './teacher-ui.js?v=20261219i';
+import * as UI from './teacher-ui.js?v=20261220f';
 import { lookModules } from './look.js';
 import { questionBankView, qbBookDetailView } from './qb-teacher.js';
 import { counselorViews } from './counselor.js';
