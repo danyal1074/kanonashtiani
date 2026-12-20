@@ -1286,7 +1286,7 @@ async function teacherBarpaList(el) {
   const draw = () => {
     const list = !q.trim() ? rows : rows.filter((r) => [r.student_name, r.exam_title, r.grade, r.candidate_code, r.school_name].some((v) => String(v || '').toLowerCase().includes(q.trim().toLowerCase())));
     $('#barpaListBox', el).innerHTML = !rows.length ? '<div class="card">' + empty('award', 'هنوز کارنامهٔ برپایی برای دانش‌آموزان شما ثبت نشده است.') + '</div>'
-      : (list.length ? L.barpaList(list) : '<div class="card">' + empty('search', 'کارنامه‌ای با این جستجو پیدا نشد.') + '</div>');
+      : (list.length ? L.barpaList(list, { nameAsTitle: true }) : '<div class="card">' + empty('search', 'کارنامه‌ای با این جستجو پیدا نشد.') + '</div>');
   };
   el.innerHTML = '<div class="card" style="margin-bottom:12px"><div class="row wrap" style="gap:8px"><input class="input grow" id="barpaSearch" placeholder="جستجوی نام دانش‌آموز، عنوان آزمون، پایه یا کد داوطلبی…" aria-label="جستجوی کارنامه‌های برپا"></div></div><div id="barpaListBox"></div>';
   $('#barpaSearch', el).oninput = (e) => { q = e.target.value; draw(); };
