@@ -131,7 +131,13 @@ export function recalcInvoice(invoiceId) {
 
 // ---------- اطلاعیه‌ها ----------
 function parseTarget(a) {
-  try { return JSON.parse(a.target_value || '[]'); } catch { return []; }
+  try {
+    const v = JSON.parse(a?.target_value || '[]');
+    if (Array.isArray(v)) return v;
+    return v == null ? [] : [v];
+  } catch {
+    return a?.target_value ? [a.target_value] : [];
+  }
 }
 export function audienceMatcher(user) {
   if (user.role === 'student') {
