@@ -260,7 +260,7 @@ export function initSupportWidget() {
               <span style="font-size:11px;padding:2px 8px;border-radius:999px;white-space:nowrap;${st.cls}">${st.label}</span>
             </div>
             <div style="font-size:12.5px;color:#334155;white-space:pre-wrap;margin-bottom:6px;">${esc(t.description)}</div>
-            <div style="font-size:11px;color:#64748b;">${esc(CAT_LABELS[t.category] || t.category)} • ${esc(t.page_url || '')}</div>
+            <div style="font-size:11px;color:#64748b;">${esc(CAT_LABELS[t.category] || t.category)}${t.page_title || t.page_url ? ` • از صفحه: ${esc(t.page_title || '')} ${t.page_url ? `(${esc(t.page_url)})` : ''}` : ''}</div>
             ${t.admin_note ? `<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#eff6ff;border:1px solid #bfdbfe;font-size:12px;color:#1e3a8a;"><strong>پاسخ پشتیبانی:</strong> ${esc(t.admin_note)}</div>` : ''}
           </div>
         `;

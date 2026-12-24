@@ -998,6 +998,28 @@ async function supportTicketsView(el) {
     const data = await api(`/api/admin/support/tickets${q}`);
     const c = data.counts || {};
     const items = data.items || [];
+    const routeName = (url) => {
+      const base = String(url || '').split('?')[0];
+      const map = {
+        '#/home': 'خانه / داشبورد',
+        '#/assignments': 'تکالیف',
+        '#/exams': 'آزمون‌ها',
+        '#/messages': 'پیام‌رسان کانون',
+        '#/online': 'کلاس آنلاین',
+        '#/lessons': 'درس‌ها',
+        '#/progress': 'مسیر پیشرفت',
+        '#/challenges': 'چالش‌ها',
+        '#/games': 'بازی آموزشی',
+        '#/profile': 'پروفایل من',
+        '#/students': 'دانش‌آموزان',
+        '#/staff': 'معلمان و کلاس‌ها',
+        '#/more': 'موارد بیشتر',
+        '#/users': 'کاربران و ورود به پنل',
+        '#/monitor': 'مانیتورینگ و لاگ',
+        '#/support': 'پشتیبانی آنلاین'
+      };
+      return map[base] || '';
+    };
     const statusBadge = (s) => {
       if (s === 'open') return '<span style="background:#fef3c7;color:#92400e;padding:2px 8px;border-radius:999px;font-size:11px;">در انتظار بررسی</span>';
       if (s === 'in_progress') return '<span style="background:#dbeafe;color:#1e40af;padding:2px 8px;border-radius:999px;font-size:11px;">در حال پیگیری</span>';
@@ -1029,7 +1051,7 @@ async function supportTicketsView(el) {
             <div style="font-size:12px;color:#475569;margin-bottom:8px;">
               <strong>کاربر:</strong> ${esc(t.user_name || t.user_username || '-')} (${esc(ROLE_NAMES[t.user_role] || t.user_role)})
               ${t.center_name ? ` • <strong>کانون:</strong> ${esc(t.center_name)}` : ''}
-              ${t.page_url ? ` • <strong>صفحه:</strong> <code dir="ltr">${esc(t.page_url)}</code>` : ''}
+              ${(t.page_title || t.page_url) ? `<br><strong>محل ثبت مشکل:</strong> ${esc(routeName(t.page_url) || t.page_title || 'نامشخص')}${t.page_title && routeName(t.page_url) ? ` (${esc(t.page_title)})` : ''}${t.page_url ? ` — <code dir="ltr">${esc(t.page_url)}</code>` : ''}` : ''}
             </div>
             <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:13px;white-space:pre-wrap;margin-bottom:10px;">${esc(t.description)}</div>
             <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
