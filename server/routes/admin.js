@@ -934,7 +934,7 @@ export default function register(r) {
     return { items, counts };
   });
 
-  r.patch('/api/admin/support/tickets/:id', { roles: ['superadmin'] }, (ctx) => {
+  r.put('/api/admin/support/tickets/:id', { roles: ['superadmin'] }, (ctx) => {
     const id = Number(ctx.params.id);
     const existing = get('SELECT * FROM support_tickets WHERE id=?', id);
     if (!existing) fail(404, 'تیکت پشتیبانی یافت نشد');

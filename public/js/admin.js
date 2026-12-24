@@ -1054,7 +1054,7 @@ async function supportTicketsView(el) {
         const id = b.dataset.id;
         const note = el.querySelector(`#note-${id}`)?.value || '';
         await api(`/api/admin/support/tickets/${id}`, {
-          method: 'PATCH',
+          method: 'PUT',
           body: { status: b.dataset.act, admin_note: note }
         });
         toast('وضعیت تیکت به‌روزرسانی شد', 'success');
