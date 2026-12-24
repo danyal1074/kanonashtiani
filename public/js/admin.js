@@ -659,10 +659,30 @@ async function monitor(el) {
 
 // ================= ۴. اعلان سراسری و نظارت پیامک =================
 async function comms(el) {
-  const d = await api('/api/admin/comms');
-  setHead('اعلان سراسری و نظارت پیامک', 'ارسال اطلاعیه فوری به کل سامانه یا نقش‌ها و پایش صندوق پیامک');
+  const [d, annStats] = await Promise.all([
+    api('/api/admin/comms'),
+    api('/api/admin/announcements/stats').catch(() => ({ items: [] }))
+  ]);
+  setHead('اعلان سراسری و نظارت پیامک', 'ارسال اطلاعیه فوری به کل سامانه یا نقش‌ها، آمار بازدید اطلاعیه‌ها و پایش صندوق پیامک');
 
   el.innerHTML = `
+    <div class="card" style="margin-bottom:14px;">
+      <div class="card-title"><span class="ib">${icon('chart', { size: 18 })}</span>آمار بازدید اطلاعیه‌ها</div>
+      <div style="display:grid;gap:8px;margin-top:8px;">
+        ${(annStats.items || []).length ? (annStats.items || []).map((a) => `
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;">
+            <div>
+              <strong>${esc(a.emoji || '📢')} ${esc(a.title)}</strong>
+              <div style="font-size:11.5px;color:#64748b;">#${a.id} • ${esc(a.created_at || '')}</div>
+            </div>
+            <div style="display:flex;gap:8px;font-size:12px;">
+              <span style="background:#dbeafe;color:#1e40af;padding:3px 10px;border-radius:999px;font-weight:700;">کل بازدید: ${fa(a.seen_count || 0)} نفر</span>
+              <span style="background:#dcfce7;color:#166534;padding:3px 10px;border-radius:999px;font-weight:700;">دانش‌آموزان: ${fa(a.student_seen_count || 0)} نفر</span>
+            </div>
+          </div>
+        `).join('') : '<div style="color:#64748b;font-size:13px;">اطلاعیه‌ای ثبت نشده است.</div>'}
+      </div>
+    </div>
     <div class="grid c2">
       <div class="card">
         <div class="card-title"><span class="ib">${icon('megaphone', { size: 18 })}</span>ارسال اعلان سراسری جدید</div>

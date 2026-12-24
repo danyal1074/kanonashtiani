@@ -949,4 +949,20 @@ export default function register(r) {
     logAudit(ctx, 'support.update', 'support_ticket', id, `${status}`);
     return { ok: true, ticket: get('SELECT * FROM support_tickets WHERE id=?', id) };
   });
+
+  // ---------- آمار بازدید اطلاعیه‌ها ----------
+  r.get('/api/admin/announcements/stats', A, () => {
+    const items = all(`
+      SELECT a.id, a.title, a.emoji, a.target_type, a.created_at,
+             COUNT(DISTINCT v.user_id) AS seen_count,
+             COUNT(DISTINCT CASE WHEN u.role='student' THEN v.user_id END) AS student_seen_count
+      FROM announcements a
+      LEFT JOIN announcement_views v ON v.announcement_id = a.id
+      LEFT JOIN users u ON u.id = v.user_id
+      GROUP BY a.id
+      ORDER BY a.id DESC
+      LIMIT 30
+    `);
+    return { items };
+  });
 }
