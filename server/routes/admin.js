@@ -908,7 +908,7 @@ export default function register(r) {
   });
 
   // ---------- پشتیبانی آنلاین (مشاهده و پیگیری تیکت‌های همه کاربران) ----------
-  r.get('/api/admin/support/tickets', { roles: ['superadmin'] }, (ctx) => {
+  r.get('/api/admin/support/tickets', A, (ctx) => {
     const status = String(ctx.query?.status || '').trim();
     const validStatuses = ['open', 'in_progress', 'resolved'];
     const where = validStatuses.includes(status) ? 'WHERE st.status=?' : '';
@@ -934,7 +934,7 @@ export default function register(r) {
     return { items, counts };
   });
 
-  r.put('/api/admin/support/tickets/:id', { roles: ['superadmin'] }, (ctx) => {
+  r.put('/api/admin/support/tickets/:id', A, (ctx) => {
     const id = Number(ctx.params.id);
     const existing = get('SELECT * FROM support_tickets WHERE id=?', id);
     if (!existing) fail(404, 'تیکت پشتیبانی یافت نشد');
