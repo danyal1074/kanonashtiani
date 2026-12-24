@@ -43,12 +43,12 @@ export async function qbBuilderView(el, params = {}) {
         </div>
         <div id="qbScopeDetails"></div>
         <div class="field"><label>۳) تعداد سؤالات</label>
-          <div class="qb-pills" id="qbCountPills">${[10, 15, 20, 30, 50].map((n) => `<button type="button" class="chip ${n === 15 ? 'on' : ''}" data-cnt="${n}">${fa(n)} سؤال</button>`).join('')}</div>
-          <input type="hidden" name="question_count" id="qbCountVal" value="15">
+          <div class="qb-pills" id="qbCountPills">${[5, 10, 15, 20, 30, 50].map((n) => `<button type="button" class="chip ${n === 5 ? 'on' : ''}" data-cnt="${n}">${fa(n)} سؤال</button>`).join('')}</div>
+          <input type="hidden" name="question_count" id="qbCountVal" value="5">
         </div>
         <div class="field"><label>۴) سطح دشواری</label>
-          <div class="qb-pills" id="qbDiffPills">${[['easy', 'آسان'], ['medium', 'متوسط'], ['hard', 'سخت'], ['mixed', 'ترکیبی']].map(([k, l]) => `<button type="button" class="chip ${k === 'mixed' ? 'on' : ''}" data-diff="${k}">${l}</button>`).join('')}</div>
-          <input type="hidden" name="difficulty_mode" id="qbDiffVal" value="mixed">
+          <div class="qb-pills" id="qbDiffPills">${[['hard', 'ترکیب دشوارِ مفهومی و چالشی']].map(([k, l]) => `<button type="button" class="chip ${k === 'hard' ? 'on' : ''}" data-diff="${k}">${l}</button>`).join('')}</div>
+          <input type="hidden" name="difficulty_mode" id="qbDiffVal" value="hard">
         </div>
         <details class="card flat" style="padding:10px 14px">
           <summary style="cursor:pointer;font-weight:700;font-size:13px">تنظیمات پیشرفته (نوع سؤال و زمان‌بندی)</summary>

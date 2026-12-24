@@ -1,8 +1,9 @@
+import { recordUserActivity } from './activity.js';
 // نقطه ورود سرور «پلتفرم رشد نخبه»
 import './env.js'; // باید اول باشد (اندازه استخر نخ‌ها)
 import http from 'node:http';
 import path from 'node:path';
-import { ROOT, UPLOAD_DIR, get, db, closeDb } from './db.js';
+import { ROOT, UPLOAD_DIR, get, run, db, closeDb } from './db.js';
 import { Router, parseCookies, readBody, sendJson, serveFile, safeJoin, clientIp, isHttps, COOKIE } from './http.js';
 import { canReadUpload } from './upload-access.js';
 import { HttpError, readToken } from './util.js';
@@ -10,9 +11,10 @@ import { feeStatus, runPenaltyJob } from './logic.js';
 import { metrics, snapshot } from './metrics.js';
 import { allow, purge as purgeBuckets } from './ratelimit.js';
 import { backupTick } from './backup.js';
-import { classroomEnabled, fullSync } from './classroom.js';
 import { mirrorEnabled, syncClasses } from './classroom-classes.js';
+import { classroomEnabled, fullSync } from './classroom.js';
 import { missingBuiltinBooks } from './book-pages.js';
+import { ensureOnlineTable } from './online-classes.js';
 import registerCommon from './routes/common.js';
 import registerStudent from './routes/student.js';
 import registerTeacher from './routes/teacher.js';
@@ -23,8 +25,8 @@ import registerTextbooks from './routes/textbooks.js';
 import registerTextbookExercises from './routes/textbook-exercises.js';
 import registerQuestionBank from './routes/question-bank.js';
 import registerGroups from './routes/groups.js';
-import { recordStudentActivity, recordUserActivity } from './activity.js';
 
+ensureOnlineTable();
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.ROSHD_HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -46,6 +48,7 @@ router.get('/api/health', { auth: false }, () => {
   return { ok: true, uptime_s: Math.round((Date.now() - metrics.started) / 1000) };
 });
 
+const lastSeenTouch = new Map();
 function loadUser(req) {
   const tok = parseCookies(req.headers.cookie)[COOKIE];
   const p = readToken(tok);
@@ -56,7 +59,12 @@ function loadUser(req) {
   // اعتبار توکن پس از تغییر رمز از بین می‌رود
   if (p.pv && p.pv !== user.pass_hash.slice(-8)) return {};
   delete user.pass_hash;
-  // مشاهده‌به‌جای کاربر: مدیر سامانه (هر کاربر) یا مدیر کانون (دانش‌آموز، معلم یا مشاور کانون خودش)
+  // ثبت آخرین بازدید (حداکثر هر ۶۰ ثانیه یک‌بار برای هر کاربر)
+  try {
+    const now = Date.now(), last = lastSeenTouch.get(user.id) || 0;
+    if (now - last > 60000) { lastSeenTouch.set(user.id, now); run("UPDATE users SET last_seen_at=datetime('now') WHERE id=?", user.id); }
+  } catch { /* ignore */ }
+  // مشاهده‌به‌جای کاربر: مدیر سامانه (هر کاربر) یا مدیر کانون (فقط دانش‌آموزان کانون خودش)
   const impersonator = p.imp ? get(`SELECT id, full_name, role FROM users WHERE id=? AND active=1 AND (role='admin' OR (role='manager' AND center_id=? AND ? IN ('student','teacher','counselor')))`, p.imp, user.center_id, user.role) : null;
   return { user, impersonator };
 }
@@ -121,12 +129,10 @@ async function handle(req, res) {
       }
       const ctx = {
         req, res, user, impersonator, params, query: Object.fromEntries(url.searchParams),
-        body: route.rawBody ? {} : (method !== 'GET' ? await readBody(req, pathname === '/api/admin/restore' ? 300 * 1024 * 1024 : (pathname.includes('/barpa-exams/upload') ? 50 * 1024 * 1024 : (pathname === '/api/qb/import/validate' ? 30 * 1024 * 1024 : (pathname.startsWith('/api/groups/') || pathname.startsWith('/api/pv/') ? 16 * 1024 * 1024 : undefined)))) : {}),
+        body: route.rawBody ? {} : (method !== 'GET' ? await readBody(req, pathname === '/api/admin/restore' ? 300 * 1024 * 1024 : (pathname.includes('/barpa-exams/upload') ? 50 * 1024 * 1024 : (pathname === '/api/qb/import/validate' ? 30 * 1024 * 1024 : undefined))) : {}),
         ip, handled: false,
       };
-      if (user && !impersonator && pathname !== '/api/me/ping' && !pathname.startsWith('/api/admin/monitor')) {
-        recordUserActivity(user, pathname, method);
-      }
+      if (user && !impersonator && pathname !== '/api/me/ping' && !pathname.startsWith('/api/admin/monitor')) { recordUserActivity(user, pathname, method); }
       const out = await route.handler(ctx);
       if (!ctx.handled) sendJson(res, 200, out ?? { ok: true });
       return;
@@ -180,15 +186,13 @@ const timers = [
   setInterval(safe('optimize', () => db.exec('PRAGMA optimize')), 6 * 3600e3),
   setInterval(safe('purge', () => purgeBuckets()), 60e3),
   // همگام‌سازی کامل دانش‌آموزان و کلاس‌ها با «کلاس آنلاین» (جبران تغییرات جاافتاده)
-  setInterval(() => { if (classroomEnabled()) fullSync().catch((e) => console.warn('[classroom-sync]', e.message)); }, 6 * 3600e3),
-  // آینهٔ کلاس‌های «کلاس مجازی» (هر ۱۰ دقیقه؛ فقط خواندن)
   setInterval(() => { if (mirrorEnabled()) syncClasses().catch((e) => console.warn('[classroom-classes]', e.message)); }, 10 * 60e3),
+  setInterval(() => { if (classroomEnabled()) fullSync().catch((e) => console.warn('[classroom-sync]', e.message)); }, 6 * 3600e3),
   setInterval(safe('metrics', () => { const s = snapshot({ reset: true }); if (s.event_loop_ms.p99 > 250) console.warn('تأخیر حلقه رویداد بالاست', JSON.stringify(s.event_loop_ms)); }), 60e3),
 ];
 timers.forEach((t) => t.unref());
 setTimeout(safe('penalty', () => runPenaltyJob()), 3000).unref();
 setTimeout(() => { if (classroomEnabled()) fullSync().then((r) => console.log(`همگام‌سازی کلاس آنلاین: ${r.total} دانش‌آموز (جدید ${r.created}، به‌روز ${r.updated})`)).catch((e) => console.warn('[classroom-sync]', e.message)); }, 60e3).unref();
-setTimeout(() => { if (mirrorEnabled()) syncClasses().then((r) => console.log(`آینهٔ کلاس‌های کلاس مجازی: ${r.total} کلاس (جدید ${r.added}، به‌روز ${r.updated}، عضو ${r.members})`)).catch((e) => console.warn('[classroom-classes]', e.message)); }, 90e3).unref();
 
 // ---------- خاموش شدن تمیز و ثبت خطاهای پیش‌بینی‌نشده ----------
 let closing = false;

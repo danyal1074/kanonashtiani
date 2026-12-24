@@ -1,7 +1,14 @@
 // ظاهر جدید پنل معلم: پوسته، خانه، کلاس‌های من، حضور و غیاب، گزارش‌ها و موارد بیشتر (داده‌ها همان APIهای موجودند)
-import { api, post, esc, fa, $, $$, on, busy, modal, setHead, avatar, empty, jdate, timeAgo, subjIcon, gradeName, dateField, readDate, addDays, state, icon, logoHtml, jparts, JMONTHS } from './core.js';
+import { api, post, del, esc, fa, $, $$, on, busy, modal, confirmBox, toast, setHead, avatar, empty, jdate, timeAgo, subjIcon, gradeName, dateField, readDate, addDays, state, icon, logoHtml, jparts, JMONTHS } from './core.js';
 
 // آیکون‌های خطی منو و نوار پایین
+const csvDownload = (name, headers, rows) => {
+  const escv = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const blob = new Blob(['\uFEFF' + [headers.map(escv).join(','), ...rows.map((r) => r.map(escv).join(','))].join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
 const LINE = {
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="M10 19.5v-5h4v5"/>',
@@ -30,10 +37,19 @@ const LINE = {
 };
 export const li = (name, size = 24) => `<svg class="tp-li" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LINE[name] || ''}</svg>`;
 
-const NAV_LINE = { '/home': 'home', '/classes': 'users', '/assignments': 'clipboard', '/exams': 'exam', '/attendance': 'check', '/reports': 'chart', '/messages': 'message', '/materials': 'play', '/timetable': 'calendar', '/plans': 'calendar', '/more': 'grid', '/account': 'user' };
+const NAV_LINE = { '/home': 'home', '/classes': 'users', '/assignments': 'clipboard', '/exams': 'exam', '/attendance': 'check', '/reports': 'chart', '/messages': 'message', '/materials': 'play', '/online': 'play', '/timetable': 'calendar', '/plans': 'calendar', '/more': 'grid', '/account': 'user' };
 export const nav = (me) => [
   { path: '/home', icon: 'home', label: 'خانه' },
   { path: '/classes', icon: 'users', label: 'کلاس‌های من' },
+  { path: '/databank', icon: 'database', label: 'بانک دانش‌آموزان' },
+  { path: '/insights', icon: 'chart', label: 'دستیار تحلیل' },
+  { path: '/archive', icon: 'inbox', label: 'بایگانی دانش‌آموزان' },
+  { path: '/online', icon: 'video', label: 'کلاس آنلاین' },
+  { path: '/barpa', icon: 'award', label: 'کارنامه‌های برپا' },
+  { path: '/sms', icon: 'message', label: 'سامانه پیامک' },
+  { path: '/last-seen', icon: 'eye', label: 'آخرین بازدیدها' },
+  { path: '/announcements', icon: 'megaphone', label: 'اطلاعیه‌ها' },
+  { path: '/search', icon: 'search', label: 'جست‌وجو' },
   { path: '/assignments', icon: 'clipboard', label: 'تکالیف' },
   { path: '/exams', icon: 'file-check', label: 'آزمون‌ها' },
   { path: '/question-bank', icon: 'database', label: 'بانک سؤالات' },
@@ -65,7 +81,7 @@ const score20 = (v) => fa((Math.round(v / 5 * 10) / 10).toString()).replace('.',
 const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 const BAR_COLORS = ['blue', 'green', 'yellow'];
 let classesCache = null;
-const myClasses = async () => (classesCache ??= (await api('/api/teacher/overview')).classes);
+const myClasses = async () => (await api('/api/teacher/overview')).classes;
 
 // Close the tablet drawer when the viewport crosses into the desktop layout.
 window.matchMedia('(min-width: 1200px)').addEventListener('change', () => {
@@ -123,18 +139,23 @@ function calendarHtml(today, cursor) {
 }
 
 export async function home(el, _p, me) {
-  const [d, students, report, exams, asg, contacts] = await Promise.all([
+  const [d, students, report, exams, asg, contacts, wl] = await Promise.all([
     api('/api/teacher/overview'), api('/api/teacher/students').catch(() => []), api('/api/teacher/assignments-report').catch(() => ({ classes: [] })),
-    api('/api/teacher/exams').catch(() => []), api('/api/teacher/assignments').catch(() => []), api('/api/messages/contacts').catch(() => []),
+    api('/api/teacher/exams').catch(() => []), api('/api/teacher/assignments').catch(() => []), api('/api/messages/contacts').catch(() => []), api('/api/teacher/workload').catch(() => null),
   ]);
   classesCache = d.classes;
   setHead('خانه');
+  const wlHtml = wl && (wl.submissions || wl.essays || wl.attendance) ? `<div class="row wrap tp-workload">
+    ${wl.submissions ? `<a class="btn sm soft" href="#/assignments">${icon('clipboard', { size: 16 })} ${fa(wl.submissions)} تکلیف در انتظار بررسی</a>` : ''}
+    ${wl.essays ? `<a class="btn sm soft" href="#/exams">${icon('file-text', { size: 16 })} ${fa(wl.essays)} پاسخ تشریحی تصحیح‌نشده</a>` : ''}
+    ${wl.attendance ? `<a class="btn sm soft" href="#/attendance">${icon('user-check', { size: 16 })} ${fa(wl.attendance)} کلاس بدون حضور امروز</a>` : ''}
+  </div>` : '';
   const name = esc(lastName(me.user.full_name));
   const female = isFemale(me);
   const tiles = [
     ['#/attendance', 'check-circle', 'حضور و غیاب', 'mint', 3, ''], ['#/assignments?new=1', 'clipboard', 'ثبت تکلیف', 'mint2', 1, ''],
     ['#/hoosh-studio', 'sparkles', 'استودیوی هوش', 'lilac', 2, ''], ['#/materials', 'video', 'محتوای آموزشی', 'rose', 6, ''],
-    ['#/exams', 'file-check', 'آزمون جدید', 'sand', 5, ''], ['#/messages', 'users', 'پیام به دانش‌آموزان', 'sky', 4, ''],
+    ['#/exams', 'file-check', 'آزمون جدید', 'sand', 5, ''], ['#/messages', 'users', 'پیام به دانش‌آموزان', 'sky', 4, ''], ['#/online', 'video', 'کلاس آنلاین', 'lilac', 7, ''],
   ];
   const perf = classPerformance(d.classes, students).slice(0, 3);
   const t = report.classes.reduce((a, c) => ({ o: a.o + (c.onTime || 0), l: a.l + (c.late || 0), m: a.m + (c.missing || 0) }), { o: 0, l: 0, m: 0 });
@@ -145,7 +166,7 @@ export async function home(el, _p, me) {
     .filter((x) => x.at).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 4);
   const msgs = contacts.filter((c) => c.last).slice(0, 3);
 
-  el.innerHTML = `<div class="tp-home">
+  el.innerHTML = `<div class="tp-home">${wlHtml}
     <div class="tp-col">
       <section class="tp-hero ${female ? 'female' : ''}">
         <picture><source media="(min-width:768px)" srcset="/img/teacher/hero-desktop.webp"><img class="tp-hero-bg" src="/img/teacher/hero-mobile${female ? '-bg' : ''}.webp" alt=""></picture>
@@ -180,7 +201,7 @@ export async function classes(el) {
   classesCache = d.classes;
   const live = d.classes.filter((c) => d.today.some((s) => s.class_id === c.id));
   let tab = live.length ? 'live' : 'all';
-  setHead('کلاس‌های من', 'حضور و غیاب و تکلیف هر کلاس', `<a class="tp-round tp-primary tp-head-act" href="#/assignments?new=1" aria-label="تکلیف جدید">${li('plus', 24)}</a>`);
+  setHead('کلاس‌های من', 'حضور و غیاب و تکلیف هر کلاس', `<a class="tp-round tp-head-act" href="#/classes/split" aria-label="تقسیم دانش‌آموزان بین دو کلاس" title="تقسیم دانش‌آموزان">${li('users', 24)}</a><a class="tp-round tp-primary tp-head-act" href="#/assignments?new=1" aria-label="تکلیف جدید">${li('plus', 24)}</a>`);
   const ICONS = ['book', 'file-text', 'target', 'flask'];
   const draw = () => {
     const list = tab === 'live' ? live : d.classes;
@@ -193,20 +214,90 @@ export async function classes(el) {
 }
 
 // ---------- حضور و غیاب ----------
-export async function attendance(el, params) {
-  const list = await myClasses();
+export async function attendance(el, params, options = {}) {
+  const counselor = options.counselor === true;
+  const attendanceApi = counselor ? '/api/counselor/attendance' : '/api/teacher/attendance';
+  const list = counselor ? await api('/api/counselor/attendance/classes') : await myClasses();
+  if (!list.length) {
+    setHead('حضور و غیاب', '');
+    el.innerHTML = empty('users', 'کلاسی برای حضور و غیاب در دسترس نیست');
+    return;
+  }
   let classId = Number(params.id) || list[0]?.id;
   let date = state.me.today, rows = [], saved = false, term = '';
-  const NEXT = { present: 'absent', absent: 'excused', excused: 'present' };
-  const LBL = { present: 'حاضر', absent: 'غایب', excused: 'با اطلاع' };
-  const MARK = { present: 'tick', absent: 'x', excused: 'dash' };
-  setHead('حضور و غیاب', 'با هر لمس وضعیت عوض می‌شود: حاضر ← غایب ← غایب با اطلاع', `<button type="button" class="tp-round tp-head-act tp-cal-btn" id="pickDate" aria-label="انتخاب تاریخ">${li('calendar', 24)}</button>`);
-  if (!list.length) { el.innerHTML = `<div class="tp-card">${empty('calendar', 'کلاسی به شما اختصاص داده نشده است')}</div>`; return; }
+  let loadVersion = 0, ready = false;
+  const NEXT = { present: 'late', late: 'absent', absent: 'excused', excused: 'present' };
+  const LBL = { present: 'حاضر', late: 'تأخیر', absent: 'غایب', excused: 'با اطلاع' };
+  const MARK = { present: 'tick', late: 'clock', absent: 'x', excused: 'dash' };
+  setHead('حضور و غیاب', 'با هر لمس وضعیت عوض می‌شود: حاضر ← تأخیر ← غایب ← با اطلاع', `<button type="button" class="tp-round tp-head-act tp-cal-btn" id="pickDate" aria-label="انتخاب تاریخ">${li('calendar', 24)}</button><button type="button" class="btn sm soft" id="excusebtn" style="margin-inline-start:8px">توجیه‌ها</button>`);
+  const showExcuses = async () => {
+    if (counselor) { location.hash = '#/excuses'; return; }
+    const xs = await api('/api/teacher/excuses');
+    modal({
+      title: 'درخواست‌های توجیه غیبت', wide: true,
+      body: xs.length ? `<div class="stack" style="gap:8px">${xs.map((x) => `<div class="card flat"><div class="row between wrap"><b class="small">${esc(x.full_name)}</b><span class="badge gray">${jdate(x.date)}</span></div><p class="small" style="margin:6px 0">${esc(x.reason)}</p>${x.file_path ? `<a class="btn ghost sm" href="/uploads/${esc(x.file_path)}" target="_blank">مشاهدهٔ مدرک</a>` : ''}<div class="row" style="gap:6px;margin-top:8px"><button class="btn sm green" data-ex-ok="${x.id}">تأیید</button><button class="btn sm red" data-ex-no="${x.id}">رد</button></div></div>`).join('')}</div>` : empty('inbox', 'درخواست توجیهی در انتظار نیست'),
+      onOpen: (m) => {
+        on(m, 'click', '[data-ex-ok]', async (_e, b) => { await post(`/api/teacher/excuses/${b.dataset.exOk}/review`, { status: 'approved' }); toast('تأیید شد', 'ok'); showExcuses(); m.close?.(); });
+        on(m, 'click', '[data-ex-no]', async (_e, b) => { await post(`/api/teacher/excuses/${b.dataset.exNo}/review`, { status: 'rejected' }); toast('رد شد', 'ok'); showExcuses(); m.close?.(); });
+      },
+    });
+  };
+
   const count = (st) => rows.filter((r) => r.status === st).length;
-  const drawStats = () => { $('#attStats', el).innerHTML = [['excused', 'clock', 'violet'], ['absent', 'x', 'orange'], ['present', 'tick', 'green']].map(([k, ic, c]) => `<div class="tp-att-stat ${c}"><div><span class="tp-mark ${k}">${li(ic, 16)}</span>${LBL[k]}</div><b>${fa(count(k))} نفر</b></div>`).join(''); };
+  const openPoints = (r, initialSign = 1) => {
+    let sign = initialSign;
+    modal({
+      title: `ثبت امتیاز برای ${r.full_name}`,
+      body: `<div class="stack" style="gap:10px">
+        <div class="seg" id="ptSign"><button type="button" data-sign="1" class="${initialSign > 0 ? 'on' : ''}">امتیاز مثبت (+)</button><button type="button" data-sign="-1" class="${initialSign < 0 ? 'on' : ''}">امتیاز منفی (−)</button></div>
+        <div class="field"><label>مقدار امتیاز</label>
+          <div class="row wrap" style="gap:6px">
+            ${[1, 2, 3, 5, 10, 20].map((n) => `<button type="button" class="btn sm ghost" data-n="${n}">${fa(n)}</button>`).join('')}
+            <input class="input ltr" id="ptAmount" type="number" min="1" max="100" value="5" style="width:100px">
+          </div>
+        </div>
+        <div class="field"><label>علت (اختیاری)</label><input class="input" id="ptReason" maxlength="120" placeholder="مثلاً: مشارکت فعال در کلاس / بی‌نظمی"></div>
+        <div class="tiny muted">امتیاز فعلی: <b>${fa(r.points || 0)}</b> — این ثبت در پروندهٔ دانش‌آموز ذخیره می‌شود.</div>
+        <div id="ptHist" class="tiny" style="margin-top:6px">در حال دریافت سابقه…</div>
+      </div>`,
+      onOpen: (m) => {
+        on(m, 'click', '[data-sign]', (_e, b) => { sign = Number(b.dataset.sign); $$('[data-sign]', m).forEach((x) => x.classList.toggle('on', x === b)); });
+        on(m, 'click', '[data-n]', (_e, b) => { $('#ptAmount', m).value = b.dataset.n; });
+        const loadHist = async () => {
+          const box = $('#ptHist', m);
+          try {
+            const h = await api(`/api/teacher/students/${r.id}/points`);
+            box.innerHTML = h.rows.length
+              ? `<b>سابقه (آخرین ۳۰):</b>` + h.rows.map((x) => `<div class="row between" style="gap:6px;border-top:1px solid var(--line);padding:3px 0"><span>${x.amount > 0 ? '＋' : '−'}${fa(Math.abs(x.amount))} · ${esc(x.reason || '')}</span><button type="button" class="btn sm ghost" data-del-point="${x.id}" title="حذف این ثبت">${icon('trash', { size: 12 })}</button></div>`).join('')
+              : '<span class="muted">سابقه‌ای ثبت نشده است.</span>';
+          } catch { box.textContent = 'دریافت سابقه ممکن نشد'; }
+        };
+        loadHist();
+        on(m, 'click', '[data-del-point]', async (e2, b2) => {
+          e2.stopPropagation();
+          if (!(await confirmBox('این ثبت امتیاز حذف شود؟', 'حذف'))) return;
+          try { await del(`/api/teacher/points/${b2.dataset.delPoint}`); toast('ثبت حذف شد', 'ok'); loadHist(); load(true); } catch (err) { toast(err.message, 'err'); }
+        });
+      },
+      actions: [
+        { label: 'انصراف', cls: 'ghost', value: false },
+        {
+          label: 'ثبت امتیاز', primary: true, onClick: async (m) => {
+            const n = Math.abs(Number($('#ptAmount', m).value));
+            if (!Number.isFinite(n) || n < 1) { toast('مقدار امتیاز را وارد کنید', 'err'); return false; }
+            const res = await post(`/api/teacher/students/${r.id}/points`, { amount: sign * n, reason: $('#ptReason', m).value });
+            toast(`امتیاز ${sign > 0 ? 'مثبت' : 'منفی'} ثبت شد (${sign > 0 ? '+' : '−'}${fa(n)}) · امتیاز کل: ${fa(res.total)}`, 'ok');
+            load(true);
+            return true;
+          },
+        },
+      ],
+    });
+  };
+  const drawStats = () => { $('#attStats', el).innerHTML = [['excused', 'clock', 'violet'], ['late', 'clock', 'sand'], ['absent', 'x', 'orange'], ['present', 'tick', 'green']].map(([k, ic, c]) => `<div class="tp-att-stat ${c}"><div><span class="tp-mark ${k}">${li(ic, 16)}</span>${LBL[k]}</div><b>${fa(count(k))} نفر</b></div>`).join(''); };
   const drawRows = () => {
     const shown = rows.filter((r) => r.full_name.includes(term));
-    $('#attList', el).innerHTML = shown.map((r) => `<button type="button" class="tp-att-row" data-sid="${r.id}" aria-label="${esc(r.full_name)}: ${LBL[r.status]}">${avatar(r.avatar, 'sm')}<b class="grow">${esc(r.full_name)}</b><span class="tp-mark ${r.status}">${li(MARK[r.status], 18)}</span></button>`).join('') || '<p class="tp-none">دانش‌آموزی پیدا نشد</p>';
+    $('#attList', el).innerHTML = shown.map((r) => `<div class="tp-att-row" data-sid="${r.id}" role="button" tabindex="0" aria-label="${esc(r.full_name)}: ${LBL[r.status]}">${avatar(r.avatar, 'sm')}<b class="grow">${esc(r.full_name)}<span class="tp-pts" title="امتیاز فعلی">${fa(r.points || 0)}</span></b><span class="tp-mark ${r.status}">${li(MARK[r.status], 18)}</span>${counselor ? '' : `<button type="button" class="tp-pts-btn" data-pts-quick="1" data-ptsid="${r.id}" title="امتیاز مثبت با علت" aria-label="امتیاز مثبت برای ${esc(r.full_name)}">＋</button><button type="button" class="tp-pts-btn tp-neg" data-pts-quick="-1" data-ptsid="${r.id}" title="امتیاز منفی با علت" aria-label="امتیاز منفی برای ${esc(r.full_name)}">−</button><button type="button" class="tp-pts-btn" data-pts="${r.id}" aria-label="ثبت امتیاز برای ${esc(r.full_name)}">${li('star', 16)} امتیاز</button>`}</div>`).join('') || '<p class="tp-none">دانش‌آموزی پیدا نشد</p>';
   };
   const draw = () => {
     $('#attDay', el).textContent = jdate(date, { weekday: true });
@@ -214,11 +305,33 @@ export async function attendance(el, params) {
     $('#attSaved', el).hidden = !saved;
     drawStats(); drawRows();
   };
-  const load = async () => {
-    const d = await api(`/api/teacher/attendance?class_id=${classId}&date=${date}`);
-    rows = d.students.map((s) => ({ ...s, status: s.status || 'present' }));
-    saved = d.saved;
+  const load = async (preserveStatuses = false) => {
+    const selectedStatuses = preserveStatuses && ready ? new Map(rows.map((row) => [row.id, row.status])) : null;
+    const version = ++loadVersion;
+    ready = false;
+    $('#saveAtt', el).disabled = true;
+    $('#allPresent', el).disabled = true;
+    rows = [];
+    saved = false;
     draw();
+    $('#attList', el).textContent = 'در حال دریافت فهرست دانش‌آموزان…';
+    try {
+      const d = await api(`${attendanceApi}?class_id=${classId}&date=${date}`);
+      if (version !== loadVersion || !$('#saveAtt', el)) return;
+      rows = d.students.map((s) => ({ ...s, status: selectedStatuses?.get(s.id) ?? s.status ?? 'present' }));
+      saved = d.saved;
+      ready = true;
+      draw();
+    } catch (err) {
+      if (version !== loadVersion || !$('#saveAtt', el)) return;
+      $('#attList', el).textContent = 'دریافت فهرست ناموفق بود؛ کلاس یا تاریخ را دوباره انتخاب کنید.';
+      toast(err.message, 'err');
+    } finally {
+      if (version === loadVersion && $('#saveAtt', el)) {
+        $('#saveAtt', el).disabled = !ready;
+        $('#allPresent', el).disabled = !ready;
+      }
+    }
   };
   el.innerHTML = `<div class="tp-att">
     <label class="tp-select">${icon('users', { size: 26 })}<span class="sr-only">کلاس</span><select id="attClass">${list.map((c) => `<option value="${c.id}" ${c.id === classId ? 'selected' : ''}>${esc(clsTitle(c))}</option>`).join('')}</select></label>
@@ -229,17 +342,29 @@ export async function attendance(el, params) {
     <div class="tp-att-list" id="attList"></div>
     <div class="tp-att-actions"><button type="button" class="tp-btn primary" id="saveAtt">${li('tick', 20)}ثبت نهایی</button><button type="button" class="tp-btn" id="allPresent" title="همه را حاضر می‌کند">${li('qr', 22)}ثبت خودکار</button></div>
   </div>`;
+  if (counselor) $('.tp-att', el).style.cssText = '--tp-navy:var(--ink);--tp-blue:var(--primary);--tp-ink:var(--ink-2);--tp-muted:var(--muted);--tp-line:var(--line);--tp-card:var(--surface);--tp-shadow:0 4px 14px rgba(44,60,90,.08);';
   $('#attClass', el).onchange = (e) => { classId = Number(e.target.value); load(); };
   $('#prevDay', el).onclick = () => { date = addDays(date, -1); load(); };
   $('#nextDay', el).onclick = () => { if (date < state.me.today) { date = addDays(date, 1); load(); } };
   $('#attQ', el).oninput = (e) => { term = e.target.value.trim(); drawRows(); };
+  $('#excusebtn') && ($('#excusebtn').onclick = showExcuses);
   $('#pickDate').onclick = () => modal({ title: 'انتخاب تاریخ', body: dateField('attDate', date, { minYear: 1404, maxYear: 1406 }), actions: [{ label: 'انصراف', cls: 'ghost', value: false }, { label: 'نمایش', onClick: async (m) => { const d = readDate(m, 'attDate'); if (!d) throw new Error('تاریخ را کامل کنید'); if (d > state.me.today) throw new Error('ثبت حضور برای روزهای آینده ممکن نیست'); date = d; await load(); } }] });
-  on(el, 'click', '.tp-att-row', (e, b) => { const r = rows.find((x) => x.id === Number(b.dataset.sid)); r.status = NEXT[r.status]; drawStats(); drawRows(); });
+  on(el, 'click', '.tp-att-row', (e, b) => { if (e.target.closest('[data-pts], [data-pts-quick]')) return; const r = rows.find((x) => x.id === Number(b.dataset.sid)); if (!r) return; r.status = NEXT[r.status]; drawStats(); drawRows(); });
+  on(el, 'click', '[data-pts]', (e, b) => { e.stopPropagation(); const r = rows.find((x) => x.id === Number(b.dataset.pts)); if (r) openPoints(r); });
+  on(el, 'click', '[data-pts-quick]', (e, b) => { e.stopPropagation(); const r = rows.find((x) => x.id === Number(b.dataset.ptsid)); if (r) openPoints(r, Number(b.dataset.ptsQuick)); });
   $('#allPresent', el).onclick = () => { rows.forEach((r) => { r.status = 'present'; }); drawStats(); drawRows(); };
   $('#saveAtt', el).onclick = (e) => busy(e.currentTarget, async () => {
-    const r = await post('/api/teacher/attendance', { class_id: classId, date, records: rows.map((x) => ({ student_id: x.id, status: x.status })) });
+    if (!ready) throw new Error('ابتدا فهرست دانش‌آموزان را دریافت کنید');
+    const r = await post(attendanceApi, { class_id: classId, date, records: rows.map((x) => ({ student_id: x.id, status: x.status })) });
+    const smsAction = r.sms ? { label: 'ارسال پیامک غایبین', primary: true, onClick: async () => {
+      const ok = await confirmBox('برای ' + fa(r.sms) + ' والد پیامک غیبت ارسال شود؟', 'ارسال پیامک');
+      if (!ok) return false;
+      const x = await post('/api/teacher/attendance/sms', { class_id: classId, date });
+      toast('پیامک غیبت: ' + fa(x.sent) + ' ارسال' + (x.failed ? '، ' + fa(x.failed) + ' ناموفق' : '') + (x.simulated ? ' (شبیه‌سازی)' : ''), x.failed ? 'error' : 'ok');
+      return true;
+    } } : null;
     await modal({ title: 'حضور و غیاب ثبت شد', body: `<div class="grid c3 center"><div class="card flat"><div class="pos" style="font-size:26px">${fa(r.present)}</div><div class="small">حاضر</div></div><div class="card flat"><div class="neg" style="font-size:26px">${fa(r.absent)}</div><div class="small">غایب</div></div><div class="card flat"><div style="font-size:26px;color:#a16207;font-weight:800">${fa(r.excused)}</div><div class="small">غایب با اطلاع</div></div></div>
-      <div class="card tint-orange" style="margin-top:14px"><div class="row"><span class="ib">${icon('phone', { size: 18 })}</span><div><b>تعداد پیامک غیبت برای ارسال به والدین: ${fa(r.sms)}</b><div class="small muted">ارسال پیامک از داشبورد مدیر کانون انجام می‌شود. غیبت بدون اطلاع ۵ امتیاز منفی دارد.</div></div></div></div>`, actions: [{ label: 'باشه', value: true }] });
+      <div class="card tint-orange" style="margin-top:14px"><div class="row"><span class="ib">${icon('phone', { size: 18 })}</span><div><b>تعداد پیامک غیبت آماده برای ارسال به والدین: ${fa(r.sms)}</b><div class="small muted">می‌توانید همین حالا از این پنجره برای والدین غایبین پیامک بفرستید. غیبت بدون اطلاع ۵ امتیاز منفی دارد.</div></div></div></div>`, actions: [{ label: 'باشه', value: true }, ...(smsAction ? [smsAction] : [])] });
     load();
   });
   await load();
@@ -247,7 +372,7 @@ export async function attendance(el, params) {
 
 // ---------- گزارش‌ها ----------
 export async function reports(el) {
-  setHead('گزارش‌ها', 'عملکرد کلاس‌ها، تکالیف، آزمون‌ها و حضور');
+  setHead('گزارش‌ها', 'عملکرد کلاس‌ها، تکالیف، آزمون‌ها و حضور', `<button class="btn sm ghost" id="repCsv" type="button">خروجی CSV</button>`);
   const [list, students, report, exams] = await Promise.all([myClasses(), api('/api/teacher/students').catch(() => []), api('/api/teacher/assignments-report').catch(() => ({ classes: [] })), api('/api/teacher/exams').catch(() => [])]);
   let tab = 'perf';
   const perf = classPerformance(list, students);
@@ -270,7 +395,7 @@ export async function reports(el) {
 // ---------- موارد بیشتر ----------
 export function more(el) {
   setHead('موارد بیشتر', 'همه‌ی بخش‌های پنل معلم');
-  const items = [['#/assignments', 'clipboard', 'تکالیف'], ['#/exams', 'file-check', 'آزمون و اسکن پاسخ‌برگ'], ['#/attendance', 'check-circle', 'حضور و غیاب'], ['#/hoosh-studio', 'sparkles', 'استودیوی هوش کمپلکس'], ['#/students', 'users', 'عملکرد دانش‌آموزان'], ['#/plans', 'timer', 'برنامه پومودوروی هفتگی'], ['#/materials', 'video', 'ویدیو و جزوه'], ['#/att-log', 'user-check', 'لاگ تغییر حضور'], ['#/messages', 'message', 'پیام‌ها'], ['#/announcements', 'megaphone', 'اطلاعیه‌ها'], ['#/account', 'sliders', 'حساب کاربری']];
+  const items = [['#/online', 'video', 'کلاس آنلاین'], ['#/assignments', 'clipboard', 'تکالیف'], ['#/exams', 'file-check', 'آزمون و اسکن پاسخ‌برگ'], ['#/attendance', 'check-circle', 'حضور و غیاب'], ['#/hoosh-studio', 'sparkles', 'استودیوی هوش کمپلکس'], ['#/students', 'users', 'عملکرد دانش‌آموزان'], ['#/plans', 'timer', 'برنامه پومودوروی هفتگی'], ['#/materials', 'video', 'ویدیو و جزوه'], ['#/att-log', 'user-check', 'لاگ تغییر حضور'], ['#/messages', 'message', 'پیام‌ها'], ['#/announcements', 'megaphone', 'اطلاعیه‌ها'], ['#/account', 'sliders', 'حساب کاربری']];
   el.innerHTML = `<div class="tp-more">${items.map(([h, i, l]) => `<a class="tp-tile sky" href="${h}"><span class="tp-ti">${icon(i, { size: 46 })}</span><b>${l}</b></a>`).join('')}<button type="button" class="tp-tile sky pwa-install" data-pwa-install><span class="tp-ti"><img src="/icons/icon-192.png" alt="" width="46" height="46"></span><b>نصب در موبایل</b></button><button type="button" class="tp-tile rose" id="tpOut"><span class="tp-ti">${icon('logout', { size: 46 })}</span><b>خروج از حساب</b></button></div>`;
   $('#tpOut', el).onclick = () => $('#logoutBtn')?.click();
 }

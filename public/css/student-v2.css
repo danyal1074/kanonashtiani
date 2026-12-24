@@ -9,7 +9,7 @@ body.student-ui { --student-header-size:92px; --student-dock-space:104px; backgr
 .student-icon-v2 { object-fit:contain; background:none!important; clip-path:none!important; filter:drop-shadow(0 2px 1px #2b28661a); }
 .student-art-v2 { object-fit:contain; filter:drop-shadow(0 3px 2px #3b3a7a1a); }
 .student-dashboard { gap:18px; }
-.student-first-screen { height:calc(100svh - var(--student-header-size)); padding-bottom:var(--student-dock-space); display:grid; grid-template-rows:minmax(0,1.15fr) minmax(0,.7fr) minmax(0,1.1fr) minmax(0,.95fr); gap:14px; }
+.student-first-screen { height:calc(100vh - var(--student-header-size)); height:calc(100svh - var(--student-header-size)); padding-bottom:var(--student-dock-space); display:grid; grid-template-rows:minmax(0,1.15fr) minmax(0,.7fr) minmax(0,1.1fr) minmax(0,.95fr); gap:14px; }
 .student-first-screen > * { min-height:0; }
 .student-welcome { position:relative; display:grid; grid-template-columns:1.15fr 1fr; align-items:center; height:auto; margin:0; border-radius:30px; background:radial-gradient(ellipse at 20% 80%,#addbd94d,transparent 45%),radial-gradient(ellipse at 5% 10%,#d4c4ff88,transparent 70%),linear-gradient(115deg,#d0edff88,#f8fcffcc); border:1px solid #fff; overflow:visible; isolation:isolate; }
 .student-welcome::after { display:none; }
@@ -43,9 +43,9 @@ body.student-ui { --student-header-size:92px; --student-dock-space:104px; backgr
 .student-level-medal > .student-art { width:44px; height:36px; top:-26px; }
 .student-level-medal small { font-size:12px; }
 .student-level-medal b { font-size:21px; }
-.student-features { grid-template-columns:repeat(3,minmax(0,1fr)); grid-auto-rows:1fr; gap:12px; }
-.student-features .student-feature { min-height:120px; padding:10px 6px; gap:6px; border-radius:27px; }
-.student-features .student-feature .student-art { width:62px; height:58px; max-height:none; }
+.student-features { grid-template-columns:repeat(3,minmax(0,1fr)); grid-template-rows:repeat(3,minmax(0,1fr)); grid-auto-rows:1fr; gap:10px; }
+.student-features .student-feature { min-height:0; height:100%; padding:8px 5px; gap:4px; border-radius:20px; }
+.student-features .student-feature .student-art { width:clamp(34px,6.2svh,54px); height:clamp(32px,5.8svh,50px); max-height:60%; }
 .student-features .student-feature b { font-size:14px; }
 .student-feature { transition:box-shadow .2s ease,filter .2s ease; }
 .student-feature:hover { filter:brightness(1.035); box-shadow:0 8px 16px #3779bf3b,inset 0 2px 4px #fff; }
@@ -109,10 +109,10 @@ body.student-ui { --student-header-size:92px; --student-dock-space:104px; backgr
  .student-level-medal > .student-art { position:static; width:22px; height:21px; }
  .student-level-medal small { font-size:11px; }
  .student-level-medal b { font-size:13px; }
- .student-features { gap:9px; }
- .student-features .student-feature { border-radius:20px; min-height:91px; gap:4px; padding:8px 2px 6px; }
- .student-features .student-feature .student-art { width:46px; height:44px; max-height:none; }
- .student-features .student-feature b { font-size:11px; line-height:1.6; }
+ .student-features { gap:8px; }
+ .student-features .student-feature { border-radius:18px; gap:2px; padding:4px 2px; }
+ .student-features .student-feature .student-art { width:clamp(30px,6.3svh,56px); height:clamp(29px,6svh,53px); max-height:63%; }
+ .student-features .student-feature b { font-size:clamp(9px,2.6vw,12px); line-height:1.6; }
  .student-feature .student-counter { left:4px; top:2px; }
  .student-first-screen .student-today { border-radius:22px; padding:9px 10px; }
  .student-today h2 { font-size:15px; line-height:1.4; gap:5px; margin-bottom:5px; }
@@ -150,8 +150,8 @@ body.student-ui { --student-header-size:92px; --student-dock-space:104px; backgr
  .student-rank h2 { font-size:11px; }
  .student-rank strong { font-size:23px; line-height:1; }
  .student-rank small { font-size:11px; }
- .student-features .student-feature { padding:8px 2px 6px; border-radius:20px; min-height:91px; }
- .student-features .student-feature .student-art { width:46px; height:44px; }
+ .student-features .student-feature { padding:2px; border-radius:14px; }
+ .student-features .student-feature .student-art { width:28px; height:27px; }
  .student-features .student-feature b { font-size:11px; }
  .student-first-screen .student-today { padding:5px 8px; }
  .student-today h2 { font-size:12px; margin-bottom:3px; }
@@ -189,9 +189,9 @@ body.student-ui { --student-header-size:92px; --student-dock-space:104px; backgr
  .student-level h2 { font-size:11px; margin-bottom:5px; }
  .student-level-copy small { font-size:11px; }
  .student-level-medal { display:none; }
- .student-features .student-feature { padding:10px 6px; border-radius:27px; min-height:120px; }
- .student-features .student-feature .student-art { width:62px; height:58px; }
- .student-features .student-feature b { font-size:14px; }
+ .student-features .student-feature { padding:4px; border-radius:15px; }
+ .student-features .student-feature .student-art { width:30px; height:29px; }
+ .student-features .student-feature b { font-size:11px; }
  .student-first-screen .student-today { padding:7px 10px; }
  .student-today h2 { font-size:14px; }
  .student-today h2 .student-art { width:22px; height:22px; }
@@ -235,7 +235,7 @@ body.student-secondary .student-brand > img { width:52px; height:52px; flex:none
 body.student-secondary .student-brand > span { min-width:0; }
 body.student-secondary .student-brand b { font-size:15px; line-height:1.6; }
 body.student-secondary .student-brand small { display:block; max-width:none; font-size:14px; font-weight:750; line-height:1.7; text-wrap:balance; }
-body.student-secondary .student-first-screen { height:calc(100svh - var(--student-header-size) - var(--student-dock-space)); padding:12px 0 0; }
+body.student-secondary .student-first-screen { height:calc(100vh - var(--student-header-size) - var(--student-dock-space)); height:calc(100svh - var(--student-header-size) - var(--student-dock-space)); padding:12px 0 0; }
 body.student-secondary .student-welcome { overflow:hidden; container:student-greeting / size; }
 body.student-secondary .student-welcome-copy { align-self:center; padding-block:8px; }
 body.student-secondary .student-welcome-kicker { white-space:normal; font-size:11px; }
@@ -291,4 +291,45 @@ body.student-secondary .student-today-row b { overflow:hidden; text-overflow:ell
  body.student-secondary .student-today-row b { font-size:11px; line-height:1.3; }
  body.student-secondary .student-task-check { width:14px; height:14px; border-width:1px; border-radius:4px; }
  body.student-secondary .student-today-row > .ic { width:16px!important; height:16px!important; }
+}
+
+/* ---------- رفع به‌هم‌ریختگی صفحهٔ اصلی روی گوشی‌های کوچک ---------- */
+@media(max-width:640px) {
+  /* اعلان‌ها بالای هدر و محتوا را نپوشانند */
+  .toasts {
+    top: auto !important;
+    bottom: calc(86px + env(safe-area-inset-bottom));
+    width: calc(100vw - 20px);
+    max-width: calc(100vw - 20px);
+    align-items: stretch;
+  }
+  .profile-hint-popup {
+    top: auto !important;
+    bottom: calc(160px + env(safe-area-inset-bottom)) !important;
+    width: calc(100vw - 20px) !important;
+  }
+}
+@media(max-width:380px) {
+  body.student-secondary .student-first-screen {
+    grid-template-rows: auto auto auto auto;
+    gap: 8px;
+  }
+  body.student-secondary .student-welcome { min-height: 128px; grid-template-columns: 1.35fr 1fr; }
+  body.student-secondary .student-welcome-copy { padding: 6px 2px 6px 0; }
+  body.student-secondary .student-welcome-kicker { font-size: 9.5px; white-space: normal; line-height: 1.45; }
+  body.student-secondary .student-welcome h1 { font-size: 18px; line-height: 1.45; }
+  body.student-secondary .student-welcome p { font-size: 12px; line-height: 1.7; margin: 2px 0 4px; }
+  body.student-secondary .student-character { max-width: 135px; height: 96%; }
+  body.student-secondary .student-portrait-star .student-art { width: 18px; height: 18px; }
+  body.student-secondary .student-status-grid { gap: 7px; }
+  body.student-secondary .student-rank { padding: 7px; }
+  body.student-secondary .student-rank .student-art { display: none; }
+  body.student-secondary .student-rank h2 { font-size: 10px; white-space: normal; line-height: 1.35; }
+  body.student-secondary .student-rank strong { font-size: 25px; }
+  body.student-secondary .student-rank small { font-size: 10px; line-height: 1.4; }
+  body.student-secondary .student-level { padding: 8px; gap: 4px; }
+  body.student-secondary .student-level h2 { font-size: 10.5px; }
+  body.student-secondary .student-level-copy small { font-size: 10px; }
+  body.student-secondary .student-features { gap: 6px; }
+  body.student-secondary .student-features .student-feature { min-height: 70px; }
 }

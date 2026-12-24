@@ -1,14 +1,16 @@
+import { ACTIVE_STUDENT_SQL } from '../student-roster.js';
 // پنل مدیر کانون
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseBarpaPdfFile } from '../../scripts/barpa-parser.mjs';
 import { all, get, run, tx, ROOT, UPLOAD_DIR } from '../db.js';
-import { fail, ymd, addDays, clampStr, hashPassword, isValidNationalCode, normalizeNationalCode, normalizeIranianMobile, parseBirthDate, toEnDigits, j2g, jMonthOf, JMONTHS, saveUpload } from '../util.js';
-import { feeStatus, announcementAudience, saveExamResult, recalcInvoice, markFeePaid, unmarkFeePaid, backfillZeroPayments, periodLabel, jalaliMonthContext } from '../logic.js';
+import { fail, ymd, addDays, clampStr, hashPassword, isValidNationalCode, normalizeNationalCode, normalizeIranianMobile, parseBirthDate, toEnDigits, j2g, jMonthOf, JMONTHS, saveUpload, decryptSecret } from '../util.js';
+import { recordStudentCredentials } from '../student-credentials.js';
+import { feeStatus, announcementAudience, saveExamResult, recalcInvoice, markFeePaid, unmarkFeePaid, backfillZeroPayments, periodLabel, jalaliMonthContext, markSeminarAttendance, recentJalaliMonths } from '../logic.js';
 export { recalcInvoice };
 import { importStudents } from '../importer.js';
 import { syncStudentsLater, removeStudentsLater, classroomEnabled, pendingRemovals, fullSync, ClassroomError } from '../classroom.js';
-import { mirrorEnabled, mirrorStatus, listMirroredClasses, syncClasses } from '../classroom-classes.js';
+import { ensureOnlineTable, listOnlineClasses, createOnlineClass, updateOnlineClass, archiveOnlineClass } from '../online-classes.js';
 import { sendSms, smsProvider } from '../sms.js';
 import { extractScheduleFromImage } from '../schedule-ocr.js';
 import { counselorScope, validateCounselorClasses, saveCounselorClasses, validateCounselorGrades } from '../counselor-access.js';
@@ -16,7 +18,9 @@ import { setSession } from './common.js';
 import { parseQuestions, examWithResults, performanceList, studentDetail } from './teacher.js';
 import { buildXlsx } from '../qb-xlsx.js';
 import { ensureClassGroups, syncClassGroupOnRename } from '../group-access.js';
+import { mirrorEnabled, listMirroredClasses, syncClasses } from '../classroom-classes.js';
 import { managerActivityStats } from '../activity.js';
+import { progressAnalysis } from '../progress.js';
 
 const M = { roles: ['manager'] };
 const GRADES = [4, 5, 6, 7, 8, 9];
@@ -52,8 +56,17 @@ function studentPayload(ctx, b, existingId = null) {
   }
   const dup = get(`SELECT id FROM users WHERE role='student' AND national_code=? AND id<>?`, national_code, existingId ?? -1);
   if (dup) fail(400, 'دانش‌آموزی با این کد ملی قبلاً ثبت شده است');
+  const rawUsername = String(b.username ?? '').trim();
+  const username = rawUsername ? toEnDigits(rawUsername).toLowerCase() : (existingId ? null : national_code);
+  if (username && !/^[a-zA-Z0-9_.-]{3,40}$/.test(username)) fail(400, 'نام کاربری باید ۳ تا ۴۰ حرف انگلیسی/عدد/نقطه باشد');
+  if (username) {
+    const dupUser = get(`SELECT id FROM users WHERE role='student' AND (username=? OR national_code=?) AND id<>?`, username, username, existingId ?? -1);
+    if (dupUser) fail(400, 'این نام کاربری قبلاً برای دانش‌آموز دیگری استفاده شده است');
+  }
+  const password = b.password ? String(b.password) : '';
+  if (password && password.length < 4) fail(400, 'رمز عبور باید حداقل ۴ کاراکتر باشد');
   return { full_name, national_code, parent_phone, grade, class_id: cls?.id ?? null, school: clampStr(b.school, 100), birth_date,
-    address: clampStr(b.address, 300), gender: b.gender === 'f' ? 'f' : 'm' };
+    address: clampStr(b.address, 300), gender: b.gender === 'f' ? 'f' : 'm', username, password };
 }
 
 function currentPeriodSql(alias = 'p') {
@@ -68,16 +81,35 @@ function paymentStateSql() {
 }
 
 function prevUnpaidSql() {
-  const { prevName, prevStart, curStart } = jalaliMonthContext();
-  const matchPrev = `((p.period IS NOT NULL AND (p.period LIKE '%${prevName}%' OR p.period LIKE '%کل سال%')) OR (p.period IS NULL AND date(p.created_at) >= '${prevStart}' AND date(p.created_at) < '${curStart}'))`;
-  return `CASE WHEN date(u.created_at) < '${curStart}'
-    AND COALESCE((SELECT amount FROM fee_settings fs WHERE fs.center_id=u.center_id AND fs.grade=s.grade), 0) > 0
-    AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.student_id=u.id AND p.status='approved' AND p.invoice_id IS NULL AND ${matchPrev})
-    THEN 1 ELSE 0 END`;
+  // نمایش «بدهی ماه قبل» عمداً غیرفعال شده است (درخواست مدیر)
+  return '0';
 }
 
 export default function register(r) {
   // شمارنده‌های سبک برای نشانهٔ اعلان در نوار بالا (فقط خواندنی)
+  // ---------- کلاس‌های آنلاین: مدیر تعریف می‌کند، در سامانهٔ کلاس مجازی ساخته می‌شود ----------
+  r.get('/api/manager/activity', M, (ctx) => managerActivityStats(ctx.user.center_id));
+  r.get('/api/manager/online-classes', M, (ctx) => {
+    ensureOnlineTable();
+    return {
+      enabled: classroomEnabled(),
+      classes: listOnlineClasses(ctx.user.center_id),
+      teachers: all("SELECT id, full_name FROM users WHERE role='teacher' AND center_id=? AND active=1 ORDER BY full_name", ctx.user.center_id),
+      panel_classes: all('SELECT id, name, grade FROM classes WHERE center_id=? ORDER BY grade, name', ctx.user.center_id),
+    };
+  });
+  r.post('/api/manager/online-classes', M, async (ctx) => {
+    try { return await createOnlineClass(ctx.user.center_id, ctx.body); }
+    catch (e) { fail(400, e.message || 'ساخت کلاس آنلاین ناموفق بود'); }
+  });
+  r.put('/api/manager/online-classes/:id', M, async (ctx) => {
+    try { return await updateOnlineClass(ctx.user.center_id, ctx.params.id, ctx.body); }
+    catch (e) { fail(400, e.message || 'ویرایش کلاس آنلاین ناموفق بود'); }
+  });
+  r.del('/api/manager/online-classes/:id', M, async (ctx) => {
+    try { return await archiveOnlineClass(ctx.user.center_id, ctx.params.id); }
+    catch (e) { fail(400, e.message || 'حذف کلاس آنلاین ناموفق بود'); }
+  });
   r.get('/api/manager/badges', M, (ctx) => ({
     pending_receipts: get(`SELECT COUNT(*) n FROM payments p JOIN users u ON u.id=p.student_id WHERE u.center_id=? AND p.status='pending'`, ctx.user.center_id).n,
   }));
@@ -85,6 +117,38 @@ export default function register(r) {
   const jm = (dateStr) => { const [y, m] = jMonthOf(dateStr.slice(0, 10)); return y * 12 + (m - 1); };
   const jmLabel = (k) => JMONTHS[k % 12];
   const analyticsCache = new Map();
+  // هشدارهای عملیاتی داشبورد
+  r.get('/api/manager/alerts', M, (ctx) => {
+    const cid = ctx.user.center_id;
+    const pendingReceipts = get(`SELECT COUNT(*) n FROM payments p JOIN users u ON u.id=p.student_id WHERE u.center_id=? AND p.status='pending'`, cid).n;
+    const ungradedExams = get(`SELECT COUNT(*) n FROM exam_text_answers t JOIN exams e ON e.id=t.exam_id WHERE e.center_id=? AND t.graded_at IS NULL`, cid).n;
+    const classesNoAtt = get(`SELECT COUNT(*) n FROM (SELECT c.id FROM classes c JOIN schedule sc ON sc.class_id=c.id
+      WHERE c.center_id=? AND NOT EXISTS (SELECT 1 FROM attendance a WHERE a.class_id=c.id AND a.date >= date('now','-7 day')) GROUP BY c.id)`, cid).n;
+    const debt60 = get(`SELECT COUNT(*) n FROM users u JOIN students s ON s.user_id=u.id WHERE u.center_id=? AND u.active=1
+      AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.student_id=u.id AND p.status='approved' AND p.created_at >= date('now','-60 day'))`, cid).n;
+    return [
+      { key: 'receipts', label: 'رسید در انتظار تأیید', count: pendingReceipts, href: '#/fees', icon: 'receipt' },
+      { key: 'ungraded', label: 'آزمون تشریحی تصحیح‌نشده', count: ungradedExams, href: '#/exams', icon: 'file-text' },
+      { key: 'attendance', label: 'کلاس بدون ثبت حضور در ۷ روز', count: classesNoAtt, href: '#/timetable', icon: 'user-check' },
+      { key: 'debt', label: 'بدون پرداخت در ۶۰ روز گذشته', count: debt60, href: '#/fees', icon: 'card' },
+    ].filter((x) => x.count > 0);
+  });
+
+  // جست‌وجوی سراسری مدیر
+  r.get('/api/manager/search', M, (ctx) => {
+    const q = clampStr(ctx.query.q, 60);
+    const cid = ctx.user.center_id;
+    if (!q || q.length < 2) return { q, students: [], staff: [], classes: [] };
+    const like = `%${q}%`;
+    return {
+      q,
+      students: all(`SELECT u.id, u.full_name, s.grade, c.name class_name FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id
+        WHERE u.center_id=? AND u.active=1 AND (u.full_name LIKE ? OR u.national_code LIKE ? OR u.mobile LIKE ?) ORDER BY u.full_name LIMIT 12`, cid, like, like, like),
+      staff: all(`SELECT u.id, u.full_name, u.role, u.username, u.mobile FROM users u WHERE u.center_id=? AND u.role IN ('teacher','counselor','manager') AND u.active=1 AND (u.full_name LIKE ? OR u.username LIKE ? OR u.mobile LIKE ?) ORDER BY u.full_name LIMIT 10`, cid, like, like, like),
+      classes: all(`SELECT c.id, c.name, c.grade FROM classes c WHERE c.center_id=? AND c.name LIKE ? ORDER BY c.grade, c.name LIMIT 10`, cid, like),
+    };
+  });
+
   r.get('/api/manager/analytics', M, (ctx) => {
     const cid = ctx.user.center_id, grade = GRADES.includes(Number(ctx.query.grade)) ? Number(ctx.query.grade) : null;
     const days = [7, 14, 30].includes(Number(ctx.query.days)) ? Number(ctx.query.days) : 14;
@@ -184,8 +248,6 @@ export default function register(r) {
     if (analyticsCache.size > 50) analyticsCache.clear();
     return out;
   });
-  r.get('/api/manager/activity', M, (ctx) => managerActivityStats(ctx.user.center_id));
-
   r.get('/api/manager/dashboard', M, (ctx) => {
     const cid = ctx.user.center_id, today = ymd();
     const rows = all(`SELECT s.grade, ${paymentStateSql()} st FROM users u JOIN students s ON s.user_id=u.id WHERE u.center_id=? AND u.role='student' AND u.active=1`, cid);
@@ -294,8 +356,19 @@ export default function register(r) {
   });
 
   // ---------- مدیریت دانش‌آموزان ----------
+  // ---------- آخرین نام کاربری و رمز دانش‌آموزان (فقط مدیر کانون) ----------
+  r.get('/api/manager/student-credentials', M, (ctx) => {
+    const rows = all(`SELECT u.id, u.full_name, u.username, u.national_code, u.must_change_password, s.grade, c.name class_name,
+        sc.username last_username, sc.password_enc, sc.updated_at, sc.changed_by, cb.full_name changed_by_name
+      FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id
+      LEFT JOIN student_credentials sc ON sc.student_id=u.id LEFT JOIN users cb ON cb.id=sc.changed_by
+      WHERE u.center_id=? AND u.role='student' AND u.active=1
+      ORDER BY (sc.updated_at IS NULL), sc.updated_at DESC, u.full_name LIMIT 500`, ctx.user.center_id);
+    return rows.map((r) => ({ ...r, password_enc: undefined, last_password: r.password_enc ? decryptSecret(r.password_enc) : null }));
+  });
+
   r.get('/api/manager/students', M, (ctx) => {
-    const q = ctx.query, where = [`u.center_id=?`, `u.role='student'`], p = [ctx.user.center_id];
+    const q = ctx.query, where = [`u.center_id=?`, ACTIVE_STUDENT_SQL], p = [ctx.user.center_id];
     if (q.q) { where.push('(u.full_name LIKE ? OR u.national_code LIKE ?)'); const s = `%${toEnDigits(q.q).trim()}%`; p.push(s, s); }
     if (q.grade) { where.push('s.grade=?'); p.push(Number(q.grade)); }
     if (q.class_id) { where.push('s.class_id=?'); p.push(Number(q.class_id)); }
@@ -551,13 +624,14 @@ export default function register(r) {
   r.post('/api/manager/students', M, (ctx) => {
     const d = studentPayload(ctx, ctx.body);
     const id = tx(() => {
-      const res = run(`INSERT INTO users (center_id, role, national_code, pass_hash, full_name, gender, must_change_password) VALUES (?,?,?,?,?,?,1)`, ctx.user.center_id, 'student', d.national_code, hashPassword(d.national_code), d.full_name, d.gender);
+      const res = run(`INSERT INTO users (center_id, role, national_code, username, pass_hash, full_name, gender, must_change_password) VALUES (?,?,?,?,?,?,?,?)`, ctx.user.center_id, 'student', d.national_code, d.username, hashPassword(d.password || d.national_code), d.full_name, d.gender, d.password ? 0 : 1);
       const uid = Number(res.lastInsertRowid);
       run('INSERT INTO students (user_id, school, grade, class_id, birth_date, parent_phone, address, avatar, profile_done) VALUES (?,?,?,?,?,?,?,?,?)', uid, d.school, d.grade, d.class_id, d.birth_date, d.parent_phone, d.address, 'sprout', d.school && d.birth_date && d.address ? 1 : 0);
       return uid;
     });
     syncStudentsLater([id]);
-    return { ok: true, id, credentials: { student: `نام کاربری و رمز اولیه دانش‌آموز: کد ملی (${d.national_code})` } };
+    recordStudentCredentials(id, d.username, d.password || d.national_code, ctx.user.id);
+    return { ok: true, id, credentials: { student: `نام کاربری: ${d.username} — رمز عبور: ${d.password || d.national_code}` } };
   });
   // ثبت‌نام گروهی از CSV؛ با dry_run فقط اعتبارسنجی و گزارش خطای هر سطر بدون ثبت
   r.post('/api/manager/students/import', M, async (ctx) => {
@@ -571,12 +645,15 @@ export default function register(r) {
     const d = studentPayload(ctx, ctx.body, s.id);
     tx(() => {
       run('UPDATE users SET full_name=?, national_code=?, gender=? WHERE id=?', d.full_name, d.national_code, d.gender, s.id);
+      if (d.username) run('UPDATE users SET username=? WHERE id=?', d.username, s.id);
+      if (d.password) run('UPDATE users SET pass_hash=?, must_change_password=0 WHERE id=?', hashPassword(d.password), s.id);
       run('UPDATE students SET school=?, grade=?, class_id=?, birth_date=?, parent_phone=?, address=? WHERE user_id=?', d.school, d.grade, d.class_id, d.birth_date, d.parent_phone, d.address, s.id);
     });
     syncStudentsLater([s.id]);
+    if (d.username || d.password) recordStudentCredentials(s.id, d.username || s.username, d.password || null, ctx.user.id);
     return { ok: true };
   });
-  // ورود به پنل دانش‌آموز، معلم یا مشاور (مشاهده‌به‌جای کاربر)؛ بازگشت از نوار بالای صفحه
+  // ورود به پنل دانش‌آموز (مشاهده‌به‌جای دانش‌آموز)؛ بازگشت از نوار بالای صفحه
   r.post('/api/manager/students/:id/impersonate', M, (ctx) => {
     const u = get(`SELECT * FROM users WHERE id=? AND center_id=? AND role='student' AND active=1`, Number(ctx.params.id), ctx.user.center_id);
     if (!u) fail(404, 'دانش‌آموز فعال در این کانون یافت نشد');
@@ -598,12 +675,41 @@ export default function register(r) {
   r.del('/api/manager/students/:id', M, (ctx) => {
     const s = ownStudent(ctx, ctx.params.id);
     tx(() => {
-      run('DELETE FROM users WHERE id=?', s.id);
-      // حذف والد بدون فرزند
-      run(`DELETE FROM users WHERE role='parent' AND center_id=? AND NOT EXISTS (SELECT 1 FROM parent_children pc WHERE pc.parent_id=users.id)`, ctx.user.center_id);
+      run("UPDATE users SET active=0, archived_at=datetime('now'), archived_by=? WHERE id=?", ctx.user.id, s.id);
+      run('UPDATE students SET class_id=NULL WHERE user_id=?', s.id);
     });
     removeStudentsLater([s.id]);
-    return { ok: true };
+    return { ok: true, archived: true };
+  });
+
+  r.get('/api/manager/archive/staff', M, (ctx) => all(`SELECT u.id, u.full_name, u.username, u.mobile, u.role, u.archived_at, a.full_name archived_by_name
+    FROM users u LEFT JOIN users a ON a.id=u.archived_by
+    WHERE u.center_id=? AND u.role IN ('teacher','counselor') AND u.archived_at IS NOT NULL ORDER BY u.archived_at DESC`, ctx.user.center_id));
+  r.post('/api/manager/staff/:id/restore', M, (ctx) => {
+    const t = get("SELECT id, full_name FROM users WHERE id=? AND center_id=? AND role IN ('teacher','counselor')", Number(ctx.params.id), ctx.user.center_id);
+    if (!t) fail(404, 'حساب پیدا نشد');
+    run('UPDATE users SET active=1, archived_at=NULL, archived_by=NULL WHERE id=?', t.id);
+    return { ok: true, name: t.full_name };
+  });
+
+
+  // تحلیل توصیفی جامع پیشرفت (مدیر)
+  r.get('/api/manager/students/:id/progress', M, (ctx) => {
+    const st = ownStudent(ctx, Number(ctx.params.id));
+    if (!st) fail(404, 'دانش‌آموز پیدا نشد');
+    const out = progressAnalysis(ctx.user.center_id, st.id ?? Number(ctx.params.id));
+    if (!out) fail(404, 'تحلیل برای این دانش‌آموز در دسترس نیست');
+    return out;
+  });
+
+  // بایگانی: دانش‌آموزان حذف‌شده
+  r.get('/api/manager/archive/students', M, (ctx) => all(`SELECT u.id, u.full_name, u.archived_at, s.grade, s.school, s.avatar, u2.full_name archived_by_name
+    FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN users u2 ON u2.id=u.archived_by
+    WHERE u.center_id=? AND u.role='student' AND u.archived_at IS NOT NULL ORDER BY u.archived_at DESC`, ctx.user.center_id));
+  r.post('/api/manager/students/:id/restore', M, (ctx) => {
+    const s = ownStudent(ctx, ctx.params.id, true);
+    run('UPDATE users SET active=1, archived_at=NULL, archived_by=NULL WHERE id=?', s.id);
+    return { ok: true, student: s.full_name };
   });
   // ---------- عملیات گروهی روی دانش‌آموزان ----------
   // هدف: فهرست شناسه‌ها (ids) یا همهٔ نتایج یک فیلتر (filter: {q, grade, class_id, school}) یا همه (all: true)
@@ -674,11 +780,13 @@ export default function register(r) {
     const ids = pickStudents(ctx);
     if (!ids.length) fail(400, 'دانش‌آموزی برای حذف نیست');
     tx(() => {
-      for (const id of ids) run('DELETE FROM users WHERE id=?', id);
-      run(`DELETE FROM users WHERE role='parent' AND center_id=? AND NOT EXISTS (SELECT 1 FROM parent_children pc WHERE pc.parent_id=users.id)`, ctx.user.center_id);
+      for (const id of ids) {
+        run("UPDATE users SET active=0, archived_at=datetime('now'), archived_by=? WHERE id=?", ctx.user.id, id);
+        run('UPDATE students SET class_id=NULL WHERE user_id=?', id);
+      }
     });
     removeStudentsLater(ids);
-    return { ok: true, deleted: ids.length };
+    return { ok: true, archived: ids.length };
   });
   // تقسیم دانش‌آموزان یک پایه بین چند کلاس (به‌ترتیب حروف الفبا، یکی در میان؛ دختر/پسر جداگانه متعادل می‌شوند)
   r.post('/api/manager/classes/distribute', M, (ctx) => {
@@ -719,20 +827,19 @@ export default function register(r) {
         for (const x of st) { run('UPDATE students SET class_id=? WHERE user_id=?', x.gender === 'f' ? gc : bc, x.id); if (x.gender === 'f') out.girls++; else out.boys++; }
       }
     });
-    ensureClassGroups(cid);
     syncStudentsLater(null);
     return out;
   });
   // وضعیت و همگام‌سازی دستی با «کلاس آنلاین»
   r.get('/api/manager/classroom/status', M, () => ({ enabled: classroomEnabled(), pending_removals: pendingRemovals() }));
-  // آینهٔ کلاس‌های «کلاس مجازی» — فقط خواندن از سامانهٔ کلاس و نمایش در پنل
-  r.get('/api/manager/classroom-classes', M, () => ({ ...mirrorStatus(), classes: mirrorEnabled() ? listMirroredClasses() : [] }));
-  r.post('/api/manager/classroom-classes/sync', M, async () => {
+  r.get('/api/manager/classroom-classes', M, (ctx) => ({ enabled: mirrorEnabled(), classes: mirrorEnabled() ? listMirroredClasses(ctx.user.center_id) : [] }));
+  r.post('/api/manager/classroom-classes/sync', M, async (ctx) => {
     if (!mirrorEnabled()) fail(503, 'خواندن کلاس‌های کلاس مجازی روی این سرور تنظیم نشده است');
-    try { return { ok: true, ...(await syncClasses()) }; } catch (e) {
-      console.warn('[classroom-classes]', e.message);
-      fail(502, 'دریافت کلاس‌ها از کلاس مجازی ناموفق بود؛ چند دقیقه بعد دوباره تلاش کنید');
-    }
+    try {
+      await syncClasses();
+      const classes = listMirroredClasses(ctx.user.center_id);
+      return { ok: true, total: classes.length, members: classes.reduce((n, c) => n + c.members, 0), added: 0, updated: classes.length };
+    } catch (e) { console.warn('[classroom-classes]', e.message); fail(502, 'دریافت کلاس‌ها از کلاس مجازی ناموفق بود'); }
   });
   r.post('/api/manager/classroom/sync', M, async () => {
     if (!classroomEnabled()) fail(503, 'اتصال به کلاس آنلاین هنوز تنظیم نشده است');
@@ -751,7 +858,7 @@ export default function register(r) {
       else if (what === 'schedule') n = run('DELETE FROM schedule WHERE class_id IN (SELECT id FROM classes WHERE center_id=?)', cid).changes;
       else if (what === 'transactions') n = run(`DELETE FROM transactions WHERE center_id=? AND (ref IS NULL OR (ref NOT LIKE 'pay:%' AND ref NOT LIKE 'reversal:%'))`, cid).changes;
       else if (what === 'classes') n = run(`DELETE FROM classes WHERE center_id=? AND NOT EXISTS (SELECT 1 FROM students s WHERE s.class_id=classes.id) AND NOT EXISTS (SELECT 1 FROM schedule sc WHERE sc.class_id=classes.id)`, cid).changes;
-      else if (what === 'teachers' || what === 'counselors') n = run('DELETE FROM users WHERE center_id=? AND role=?', cid, what === 'teachers' ? 'teacher' : 'counselor').changes;
+      else if (what === 'teachers' || what === 'counselors') n = run("UPDATE users SET active=0, archived_at=datetime('now'), archived_by=? WHERE center_id=? AND role=? AND archived_at IS NULL", ctx.user.id, cid, what === 'teachers' ? 'teacher' : 'counselor').changes;
       else fail(400, 'بخش نامعتبر است');
     });
     return { ok: true, deleted: n };
@@ -759,13 +866,14 @@ export default function register(r) {
   r.post('/api/manager/students/:id/reset-password', M, (ctx) => {
     const s = ownStudent(ctx, ctx.params.id);
     run('UPDATE users SET pass_hash=?, must_change_password=1 WHERE id=?', hashPassword(s.national_code), s.id);
+    recordStudentCredentials(s.id, s.username, s.national_code, ctx.user.id);
     return { ok: true };
   });
 
   // ---------- معلمان و برنامه کلاسی ----------
   r.post('/api/manager/teachers', M, (ctx) => {
     const b = ctx.body, username = toEnDigits(clampStr(b.username, 40)).toLowerCase(), full_name = clampStr(b.full_name, 80);
-    if (!full_name || !/^[a-z0-9_.]{3,40}$/.test(username)) fail(400, 'نام و نام کاربری لاتین (حداقل ۳ حرف) لازم است');
+    if (!full_name || !/^[\p{L}\p{M}\p{N}_.\u200c]{3,40}$/u.test(username)) fail(400, 'نام و نام کاربری (۳ تا ۴۰ کاراکتر، حروف فارسی یا لاتین، عدد، نقطه و زیرخط، بدون فاصله) لازم است');
     if (!b.password || String(b.password).length < 6) fail(400, 'رمز عبور حداقل ۶ کاراکتر');
     if (get(`SELECT 1 FROM users WHERE role='teacher' AND username=?`, username)) fail(400, 'این نام کاربری تکراری است');
     const isCounselor = b.is_counselor ? 1 : 0;
@@ -811,9 +919,9 @@ export default function register(r) {
     tx(() => {
       run('UPDATE schedule SET teacher_id=NULL WHERE teacher_id=?', t.id);
       run('DELETE FROM teacher_classes WHERE teacher_id=?', t.id);
-      run('DELETE FROM users WHERE id=?', t.id);
+      run("UPDATE users SET active=0, archived_at=datetime('now'), archived_by=? WHERE id=?", ctx.user.id, t.id);
     });
-    return { ok: true };
+    return { ok: true, archived: true };
   });
   r.get('/api/manager/schedule/colors', M, (ctx) => JSON.parse(get('SELECT config FROM schedule_colors WHERE center_id=?', ctx.user.center_id)?.config || '{}'));
   r.put('/api/manager/schedule/colors', M, (ctx) => {
@@ -942,6 +1050,97 @@ export default function register(r) {
     const c = ownClass(ctx, ctx.params.id);
     return all(`SELECT u.id, u.full_name, s.avatar, ${paymentStateSql()} st FROM students s JOIN users u ON u.id=s.user_id WHERE s.class_id=? AND u.active=1 ORDER BY st DESC, u.full_name`, c.id);
   });
+  // بورد ماهانهٔ واریزی‌ها: ماه جاری از تاریخ امروز و تیک واریزی شش ماه اخیر
+  r.get('/api/manager/fees/board', M, (ctx) => {
+    const months = recentJalaliMonths(6);
+    const curLabel = months[0].label;
+    const feeByGrade = Object.fromEntries(all('SELECT grade, amount FROM fee_settings WHERE center_id=?', ctx.user.center_id).map((f) => [f.grade, Number(f.amount) || 0]));
+    const rows = all(`SELECT u.id, u.full_name, s.grade, s.avatar, c.name class_name,
+        ${paymentStateSql()} st,
+        (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.student_id=u.id AND p.status='approved' AND p.invoice_id IS NULL) paid_total,
+        (SELECT COUNT(*) FROM payments p WHERE p.student_id=u.id AND p.status='approved' AND p.invoice_id IS NULL) payments_count,
+        (SELECT MAX(p.created_at) FROM payments p WHERE p.student_id=u.id AND p.status='approved' AND p.invoice_id IS NULL) last_paid_at
+      FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id
+      WHERE u.center_id=? AND u.active=1 AND u.role='student'
+      ORDER BY CASE ${paymentStateSql()} WHEN 'unpaid' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END, u.full_name`, ctx.user.center_id);
+
+    // ماه هر پرداخت تأییدشده (دستی یا رسید تأییدشده)
+    const pays = all(`SELECT p.student_id, p.period, p.created_at, p.amount FROM payments p JOIN users u ON u.id=p.student_id
+      WHERE u.center_id=? AND p.status='approved' AND p.invoice_id IS NULL AND p.reversed_at IS NULL`, ctx.user.center_id);
+    const labels = new Set(months.map((m) => m.label));
+    const monthOf = (p) => {
+      if (p.period && labels.has(String(p.period))) return String(p.period);
+      if (p.period && String(p.period).includes('کل سال')) return null;
+      const d = String(p.created_at || '').slice(0, 10);
+      if (!d) return null;
+      const [y, m] = jMonthOf(d);
+      return `${JMONTHS[m - 1]} ${y}`;
+    };
+    const paidMap = new Map();
+    let collected = 0;
+    for (const p of pays) {
+      const label = monthOf(p);
+      if (!label) continue;
+      if (!paidMap.has(p.student_id)) paidMap.set(p.student_id, new Set());
+      paidMap.get(p.student_id).add(label);
+      if (label === curLabel) collected += Number(p.amount) || 0;
+    }
+    const students = rows.map((r) => {
+      const fee = feeByGrade[r.grade] || 0;
+      const paid = paidMap.get(r.id) || new Set();
+      return { ...r, fee_amount: fee, paid_months: months.filter((m) => paid.has(m.label)).map((m) => m.label) };
+    });
+    const summary = {
+      total: students.length,
+      paid: students.filter((s) => s.st === 'paid').length,
+      pending: students.filter((s) => s.st === 'pending').length,
+      unpaid: students.filter((s) => s.st === 'unpaid').length,
+      collected,
+    };
+    return { months, students, summary, month: { curLabel, curName: months[0].label.split(' ')[0] } };
+  });
+  // تیک زدن/برداشتن واریزی برای هر ماه (چند ماه با هم)
+  r.post('/api/manager/students/:id/fee-months', M, (ctx) => {
+    const sid = Number(ctx.params.id);
+    const student = get("SELECT s.grade, u.full_name FROM users u JOIN students s ON s.user_id=u.id WHERE u.id=? AND u.center_id=? AND u.role='student'", sid, ctx.user.center_id);
+    if (!student) fail(404, 'دانش‌آموز یافت نشد');
+    const months = recentJalaliMonths(6);
+    const allowed = new Set(months.map((m) => m.label));
+    const target = new Set((Array.isArray(ctx.body?.months) ? ctx.body.months : []).map(String).filter((l) => allowed.has(l)));
+    const fee = get('SELECT amount FROM fee_settings WHERE center_id=? AND grade=?', ctx.user.center_id, student.grade) || { amount: 0 };
+    const cen = get('SELECT system_fee, system_fee_enabled FROM centers WHERE id=?', ctx.user.center_id);
+    const total = (Number(fee.amount) || 0) + (cen?.system_fee_enabled ? (Number(cen.system_fee) || 0) : 0);
+    let added = 0, removed = 0;
+    tx(() => {
+      const pays = all("SELECT id, period, created_at, amount FROM payments WHERE student_id=? AND invoice_id IS NULL AND status='approved' AND reversed_at IS NULL AND manual=1", sid);
+      const have = new Set();
+      for (const p of pays) {
+        const label = p.period && allowed.has(String(p.period)) ? String(p.period) : null;
+        if (label && target.has(label)) { have.add(label); continue; }
+        if (label && !target.has(label)) {
+          run("UPDATE payments SET status='reversed', reversed_at=datetime('now'), reversed_by=?, reverse_reason=? WHERE id=?", ctx.user.id, 'حذف تیک واریزی توسط مدیر', p.id);
+          if (Number(p.amount) > 0) run('INSERT INTO transactions (center_id, type, amount, title, category, date, ref) VALUES (?,?,?,?,?,?,?)', ctx.user.center_id, 'expense', p.amount, `سند اصلاحی حذف تیک واریزی - ${student.full_name}`, 'اصلاحیه', ymd(), `reversal:${p.id}`);
+          removed++;
+        }
+      }
+      for (const label of target) {
+        if (have.has(label)) continue;
+        const info = run("INSERT INTO payments (student_id, amount, status, period, manual, reviewed_at) VALUES (?,?,'approved',?,1,datetime('now'))", sid, total, label);
+        const pid = Number(info.lastInsertRowid);
+        if (total > 0) run('INSERT INTO transactions (center_id, type, amount, title, category, date, ref) VALUES (?,?,?,?,?,?,?)', ctx.user.center_id, 'income', total, `حق عضویت ${label} - ${student.full_name}`, 'حق عضویت', ymd(), `pay:${pid}`);
+        added++;
+      }
+    });
+    return { ok: true, added, removed, months: [...target] };
+  });
+  // سابقهٔ کامل پرداخت‌های یک دانش‌آموز
+  r.get('/api/manager/students/:id/fee-history', M, (ctx) => {
+    const sid = Number(ctx.params.id);
+    const student = get("SELECT u.id FROM users u WHERE u.id=? AND u.center_id=? AND u.role='student'", sid, ctx.user.center_id);
+    if (!student) fail(404, 'دانش‌آموز یافت نشد');
+    const fee = feeStatus(sid);
+    return { ...fee, history: fee?.payments || [] };
+  });
   r.get('/api/manager/receipts', M, (ctx) => {
     const status = ['pending', 'approved', 'rejected', 'reversed'].includes(ctx.query.status) ? ctx.query.status : 'pending';
     return all(`SELECT p.*, u.full_name, s.grade, c.name class_name, s.avatar FROM payments p JOIN users u ON u.id=p.student_id JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id
@@ -997,6 +1196,32 @@ export default function register(r) {
   });
 
   // ---------- اطلاعیه‌رسانی ----------
+  // ارسال پیامک اطلاعیه به مخاطبان (با تأیید صریح و برآورد تعداد)
+  r.post('/api/manager/announcements/:id/sms', M, async (ctx) => {
+    const a = get('SELECT * FROM announcements WHERE id=? AND center_id=?', Number(ctx.params.id), ctx.user.center_id);
+    if (!a) fail(404, 'اطلاعیه یافت نشد');
+    const audience = announcementAudience(a).filter((x) => x.role === 'student').map((x) => x.id);
+    if (!audience.length) fail(400, 'این اطلاعیه مخاطب دانش‌آموزی ندارد');
+    const phones = all(`SELECT u.mobile, s.parent_phone FROM students s JOIN users u ON u.id=s.user_id
+      WHERE u.id IN (${audience.map(() => '?').join(',')})`, ...audience)
+      .map((r) => String(r.mobile || r.parent_phone || '').trim()).filter(Boolean);
+    const list = [...new Set(phones)];
+    const provider = smsProvider();
+    if (ctx.body?.confirm_send !== true) {
+      return { needs_confirm: true, audience: list.length, skipped: audience.length - list.length, simulated: provider === 'simulated', provider };
+    }
+    const center = get('SELECT name FROM centers WHERE id=?', ctx.user.center_id);
+    const text = `${center?.name || 'کانون'}: ${a.title}\n${String(a.body || '').slice(0, 220)}`;
+    const result = { ok: true, sent: 0, failed: 0, total: list.length, simulated: provider === 'simulated', errors: [] };
+    for (let i = 0; i < list.length; i += 5) {
+      await Promise.all(list.slice(i, i + 5).map(async (phone) => {
+        const r = await sendSms(phone, text, { center_id: ctx.user.center_id, message_type: 'announcement' });
+        if (r.ok) result.sent++; else { result.failed++; if (result.errors.length < 3) result.errors.push(r.error); }
+      }));
+    }
+    return result;
+  });
+
   r.get('/api/manager/announcements', M, (ctx) => all('SELECT * FROM announcements WHERE center_id=? ORDER BY id DESC', ctx.user.center_id).map((a) => {
     const aud = announcementAudience(a);
     return { ...a, target_value: JSON.parse(a.target_value || '[]'), audience: aud.length, seen: aud.filter((x) => x.seen_at).length };
@@ -1508,8 +1733,6 @@ export default function register(r) {
     const nameIdx = buildNameIndex(centerId);
 
     tx(() => {
-      // پاکسازی رکوردهای تطبیق‌نشده قبلی برای همین آزمون و کانون جهت جلوگیری از تکرار هنگام آپلود دوباره
-      run('DELETE FROM barpa_unmatched WHERE center_id=? AND exam_id=?', centerId, examId);
 
       for (const item of records) {
         const candidateCode = toEnDigits(String(item.candidate_code || '')).trim();
@@ -1524,6 +1747,9 @@ export default function register(r) {
         if (!stu) { stu = findByName(nameIdx, fullName, grade); if (stu) matchedBy = 'name'; }
 
         if (!stu) {
+          // فقط رکورد قبلی همان داوطلب/صفحه جایگزین می‌شود تا آپلود چندفایلی یا دوباره، سایر تطبیق‌نشده‌ها را پاک نکند
+          if (candidateCode) run('DELETE FROM barpa_unmatched WHERE center_id=? AND exam_id=? AND candidate_code=?', centerId, examId, candidateCode);
+          else run('DELETE FROM barpa_unmatched WHERE center_id=? AND exam_id=? AND (full_name IS ? OR full_name=?) AND (page IS ? OR page=?)', centerId, examId, fullName || null, fullName || null, item.page || null, item.page || null);
           const res = run(`
             INSERT INTO barpa_unmatched (exam_id, center_id, candidate_code, full_name, school_name, page, payload_json, created_at)
             VALUES (?,?,?,?,?,?,?,?)
@@ -1532,6 +1758,9 @@ export default function register(r) {
           continue;
         }
 
+        // اگر این داوطلب قبلاً تطبیق‌نشده بود و اکنون تطبیق خورد، از فهرست تطبیق‌نشده‌ها حذف شود
+        if (candidateCode) run('DELETE FROM barpa_unmatched WHERE center_id=? AND exam_id=? AND candidate_code=?', centerId, examId, candidateCode);
+        else run('DELETE FROM barpa_unmatched WHERE center_id=? AND exam_id=? AND full_name=?', centerId, examId, fullName);
         run(`
           INSERT INTO comprehensive_exam_reports (
             center_id, exam_id, exam_title, grade, student_id, candidate_code,
@@ -1558,7 +1787,7 @@ export default function register(r) {
         `,
           centerId,
           examId,
-          item.exam_title || examTitle,
+          examTitle,
           grade,
           stu.id,
           candidateCode || `STU_${stu.id}`,
@@ -1628,7 +1857,7 @@ export default function register(r) {
 
     const grade = clampStr(b.grade, 20) || item?.grade || 'نهم';
     const stage = b.stage ? String(b.stage).trim() : '';
-    const examTitle = clampStr(b.exam_title, 120) || item?.exam_title || (stage ? `مرحله ${stage} برپا | پایه ${grade}` : `آزمون برپا | پایه ${grade}`);
+    const examTitle = clampStr(b.exam_title, 120) || (stage ? `مرحله ${stage} برپا | پایه ${grade}` : item?.exam_title) || `آزمون برپا | پایه ${grade}`;
     let examId = clampStr(b.exam_id, 80);
     if (!examId) {
       const cleanTitle = examTitle.replace(/[^\w\u0600-\u06FF]+/g, '_').replace(/^_+|_+$/g, '');
@@ -1839,5 +2068,61 @@ export default function register(r) {
   r.del('/api/manager/meetings/:id', M, (ctx) => {
     if (!run('DELETE FROM meeting_resolutions WHERE id=? AND center_id=?', Number(ctx.params.id), ctx.user.center_id).changes) fail(404, 'مصوبه یافت نشد');
     return { ok: true };
+  });
+
+  // ---------- همایش‌های والدین و امتیاز حضور ----------
+  r.get('/api/manager/seminars', M, (ctx) => {
+    return all(`SELECT s.*,
+        (SELECT COUNT(*) FROM seminar_attendance a WHERE a.seminar_id=s.id AND a.status='present') present,
+        (SELECT COUNT(*) FROM seminar_attendance a WHERE a.seminar_id=s.id AND a.status='absent') absent,
+        (SELECT COUNT(*) FROM seminar_attendance a WHERE a.seminar_id=s.id AND a.status='excused') excused
+      FROM seminars s WHERE s.center_id=? ORDER BY s.held_at DESC, s.id DESC LIMIT 200`, ctx.user.center_id);
+  });
+  r.post('/api/manager/seminars', M, (ctx) => {
+    const b = ctx.body || {};
+    const title = clampStr(b.title, 150);
+    if (!title) fail(400, 'عنوان همایش را وارد کنید');
+    const heldAt = /^\d{4}-\d{2}-\d{2}$/.test(String(b.held_at || '')) ? String(b.held_at) : ymd();
+    const points = Math.max(0, Math.min(50, Number(b.points) || 10));
+    const info = run('INSERT INTO seminars (center_id, title, held_at, location, points, created_by) VALUES (?,?,?,?,?,?)',
+      ctx.user.center_id, title, heldAt, clampStr(b.location, 200) || null, points, ctx.user.id);
+    return { ok: true, id: Number(info.lastInsertRowid) };
+  });
+  r.del('/api/manager/seminars/:id', M, (ctx) => {
+    const row = get('SELECT * FROM seminars WHERE id=? AND center_id=?', Number(ctx.params.id), ctx.user.center_id);
+    if (!row) fail(404, 'همایش یافت نشد');
+    tx(() => {
+      run("DELETE FROM points WHERE ref=? AND category='همایش والدین'", `seminar:${row.id}`);
+      run('DELETE FROM seminars WHERE id=?', row.id);
+    });
+    return { ok: true };
+  });
+  r.get('/api/manager/seminars/:id/attendance', M, (ctx) => {
+    const row = get('SELECT * FROM seminars WHERE id=? AND center_id=?', Number(ctx.params.id), ctx.user.center_id);
+    if (!row) fail(404, 'همایش یافت نشد');
+    const students = all(`SELECT u.id, u.full_name, s.grade, c.name class_name,
+        a.status, a.created_at marked_at
+      FROM users u JOIN students s ON s.user_id=u.id
+      LEFT JOIN classes c ON c.id=s.class_id
+      LEFT JOIN seminar_attendance a ON a.seminar_id=? AND a.student_id=u.id
+      WHERE u.center_id=? AND u.active=1 AND u.role='student'
+      ORDER BY s.grade, c.name, u.full_name`, row.id, ctx.user.center_id);
+    return { seminar: row, students };
+  });
+  r.post('/api/manager/seminars/:id/attendance', M, (ctx) => {
+    const row = get('SELECT * FROM seminars WHERE id=? AND center_id=?', Number(ctx.params.id), ctx.user.center_id);
+    if (!row) fail(404, 'همایش یافت نشد');
+    const items = Array.isArray(ctx.body?.items) ? ctx.body.items : [{ student_id: ctx.body?.student_id, status: ctx.body?.status }];
+    let applied = 0;
+    for (const it of items) {
+      const sid = Number(it?.student_id);
+      if (!Number.isInteger(sid)) continue;
+      const st = ['present', 'absent', 'excused'].includes(it?.status) ? it.status : null;
+      const student = get("SELECT id FROM users WHERE id=? AND center_id=? AND role='student'", sid, ctx.user.center_id);
+      if (!student) continue;
+      markSeminarAttendance(row.id, sid, st, ctx.user.id);
+      applied++;
+    }
+    return { ok: true, applied };
   });
 }

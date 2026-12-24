@@ -18,7 +18,21 @@ const FEE_TYPES = { tuition: 'شهریه', membership: 'حق عضویت', camp: 
 // ---------- جدول‌های مشترک (دانش‌آموز، ولی، مدیر) ----------
 export const scoresTable = (rows, { teacher = true, student = false } = {}) => rows.length ? `<div class="table-wrap"><table class="table"><thead><tr>${student ? '<th>دانش‌آموز</th>' : ''}<th>درس</th><th>عنوان</th><th>نمره از ۲۰</th>${teacher ? '<th>معلم</th>' : ''}<th>تاریخ</th></tr></thead><tbody>${rows.map((m) => `<tr>${student ? `<td>${esc(m.student_name)}</td>` : ''}<td>${esc(m.subject)}</td><td>${esc(m.title)}</td><td><b class="${m.score < 10 ? 'red-t' : ''}">${score20(m.score)}</b></td>${teacher ? `<td>${esc(m.teacher_name || '')}</td>` : ''}<td class="tiny muted">${dt(m.created_at)}</td></tr>`).join('')}</tbody></table></div>` : empty('inbox', 'نمره‌ای ثبت نشده');
 export const invoicesTable = (rows, { student = false, pay = false } = {}) => rows.length ? `<div class="table-wrap"><table class="table"><thead><tr>${student ? '<th>دانش‌آموز</th>' : ''}<th>نوع</th><th>دوره</th><th>مبلغ</th><th>پرداخت‌شده</th><th>مانده</th><th>وضعیت</th>${pay ? '<th></th>' : ''}</tr></thead><tbody>${rows.map((i) => `<tr>${student ? `<td>${esc(i.full_name)}</td>` : ''}<td>${esc(FEE_TYPES[i.fee_type] || i.fee_type)}</td><td>${esc(i.period)}</td><td>${money(i.amount)}</td><td>${money(i.paid)}</td><td><b>${money(i.remaining)}</b></td><td>${invBadge(i.status)}</td>${pay ? `<td>${i.remaining > 0 ? `<button class="btn sm" data-payinv="${i.id}" data-rem="${i.remaining}">پرداخت</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : empty('receipt', 'فاکتوری صادر نشده');
-export const barpaList = (rows, { student = false } = {}) => rows.length ? `<div class="list">${rows.map((r) => `<a class="list-item" href="#/barpa/${r.id}"><span class="ib sun">${icon('trophy', { size: 18 })}</span><div class="grow"><b>${esc(r.exam_title)}</b><div class="tiny muted">${student ? `${esc(r.student_name || '')} · ` : ''}تراز ${nv(r.overall_traz)} · رتبه کانون ${nv(r.overall_rank_center)} · رتبه کشوری ${nv(r.overall_rank_all)}</div></div><span class="badge green">${pv(r.overall_percentage)}</span></a>`).join('')}</div>` : empty('trophy', 'کارنامه‌ای صادر نشده');
+export function barpaList(rows, { student = false, nameAsTitle = false } = {}) {
+  if (!rows.length) return empty('trophy', 'کارنامه‌ای صادر نشده');
+  return `<div class="list">${rows.map((r) => {
+    const name = r.student_name?.trim();
+    const title = nameAsTitle ? (name || (r.candidate_code ? `داوطلب ${fa(r.candidate_code)}` : 'نام دانش‌آموز ثبت نشده')) : r.exam_title;
+    return `<a class="list-item" href="#/barpa/${r.id}">
+      <span class="ib sun">${icon('trophy', { size: 18 })}</span>
+      <div class="grow"><b>${esc(title)}</b>
+        ${nameAsTitle ? `<div class="small">${esc(r.exam_title)}</div>` : ''}
+        <div class="tiny muted">${student ? `${esc(r.student_name || '')} · ` : ''}تراز ${nv(r.overall_traz)} · رتبه کانون ${nv(r.overall_rank_center)} · رتبه کشوری ${nv(r.overall_rank_all)}</div>
+      </div>
+      <span class="badge green">${pv(r.overall_percentage)}</span>
+    </a>`;
+  }).join('')}</div>`;
+}
 
 const shortExamTitle = (t, idx) => {
   const s = String(t || `آزمون ${fa(idx + 1)}`).replace(/^آزمون\s*(جامع)?\s*/i, '').trim();
@@ -27,91 +41,198 @@ const shortExamTitle = (t, idx) => {
 
 export function singleBarpaAnalysisHtml(r) {
   if (!r) return '';
-  const pctVal = Number(r.overall_percentage ?? 0);
-  const trazVal = Number(r.overall_traz ?? 0);
+  const pctVal = Math.round(Number(r.overall_percentage ?? 0) * 10) / 10;
+  const trazVal = Math.round(Number(r.overall_traz ?? 0));
   const correct = Number(r.overall_correct ?? 0);
   const wrong = Number(r.overall_wrong ?? 0);
   const blank = Number(r.overall_unanswered ?? 0);
   const totalQ = Number(r.total_questions || (correct + wrong + blank));
   const answered = correct + wrong;
   const accuracy = answered ? Math.round((correct / answered) * 100) : 0;
-  const subjects = (r.subjects || []).map((s) => ({
-    name: s.name || s.subject || 'درس',
-    pct: Number(s.percentage ?? s.percent ?? 0),
-    traz: Number(s.traz ?? 0),
-    wrong: Number(s.wrong ?? 0),
-  }));
+  const coverage = totalQ ? Math.round((answered / totalQ) * 100) : 0;
+  const rawPct = totalQ ? Math.round((correct / totalQ) * 1000) / 10 : pctVal;
+  const negLossPct = totalQ ? Math.round(((wrong / 3) / totalQ) * 1000) / 10 : 0;
+
+  const subjects = (r.subjects || []).map((s) => {
+    const c = Number(s.correct ?? 0), w = Number(s.wrong ?? 0), b = Number(s.unanswered ?? s.blank ?? 0);
+    const tot = Number(s.total || (c + w + b));
+    const ans = c + w;
+    return {
+      name: (s.name || s.subject || 'درس').trim(),
+      pct: Math.round(Number(s.percentage ?? s.percent ?? 0) * 10) / 10,
+      traz: Math.round(Number(s.traz ?? 0)),
+      correct: c, wrong: w, blank: b, total: tot,
+      acc: ans ? Math.round((c / ans) * 100) : 0,
+    };
+  });
   const sorted = [...subjects].sort((a, b) => b.pct - a.pct || b.traz - a.traz);
   const bestSub = sorted[0];
   const weakSub = sorted.length > 1 ? sorted[sorted.length - 1] : null;
-  const maxWrongSub = [...subjects].sort((a, b) => b.wrong - a.wrong)[0];
 
-  const levelText = trazVal >= 6500 || pctVal >= 75
-    ? 'عملکرد شما در این آزمون در سطح بسیار خوب و رقابتی قرار دارد.'
-    : trazVal >= 5500 || pctVal >= 50
-      ? 'عملکرد شما در این آزمون متعادل و رو به رشد است و با رفع چند خطای کلیدی به تراز بالاتر می‌رسید.'
-      : 'این آزمون نشان می‌دهد در مباحث پایه نیاز به تمرین و مرور هدفمند بیشتری دارید.';
+  const strongSubs = sorted.filter((s) => s.pct >= 65 || s.traz >= 6300);
+  const midSubs = sorted.filter((s) => !strongSubs.includes(s) && s.pct >= 40);
+  const lowSubs = sorted.filter((s) => s.pct < 40);
 
-  const bullets = [
-    `<li><b>ارزیابی کلی:</b> با تراز <b>${nv(trazVal)}</b> و میانگین <b>${pv(pctVal)}</b>${r.overall_rank_center ? ` (رتبه ${nv(r.overall_rank_center)} در کانون)` : ''}، ${levelText}</li>`,
-    bestSub ? `<li><b>نقطه قوت اصلی:</b> درس <b>«${esc(bestSub.name)}»</b> با <b>${pv(bestSub.pct)}</b>${bestSub.traz ? ` (تراز ${nv(bestSub.traz)})` : ''} بهترین عملکرد شما در این آزمون بوده است.</li>` : '',
-    weakSub ? `<li><b>نیازمند تمرکز بیشتر:</b> درس <b>«${esc(weakSub.name)}»</b> با <b>${pv(weakSub.pct)}</b> پایین‌ترین درصد را داشته و بهترین گزینه برای جبران تراز در آزمون بعدی است.</li>` : '',
-    `<li><b>دقت و مدیریت آزمون:</b> از ${nv(totalQ)} سؤال، به ${nv(answered)} سؤال پاسخ داده‌اید و دقت پاسخ‌گویی شما <b>${fa(accuracy)}٪</b> است.${wrong > correct * 0.4 && wrong >= 5 ? ` تعداد <b>${nv(wrong)}</b> پاسخ نادرست${maxWrongSub?.wrong ? ` (بیشترین غلط در «${esc(maxWrongSub.name)}»)` : ''} نمره منفی قابل توجهی ایجاد کرده؛ زدن گزینه‌های شک‌دار را محدود کنید.` : blank > totalQ * 0.35 ? ` تعداد <b>${nv(blank)}</b> سؤال نزده باقی مانده؛ تمرین مدیریت زمان و تست‌زنی زمان‌دار توصیه می‌شود.` : ' تعادل میان سرعت و دقت شما مناسب بوده است.'}</li>`,
-  ].filter(Boolean).join('');
+  const cats = (r.categories || []).map((c) => ({
+    name: (c.name || c.title || c.category || '').trim(),
+    pct: Math.round(Number(c.percentage ?? c.percent ?? 0) * 10) / 10,
+    traz: Math.round(Number(c.traz ?? 0)),
+  })).filter((c) => c.name).sort((a, b) => b.pct - a.pct);
 
-  const subjChart = subjects.length >= 2
-    ? `<div style="margin-top:14px"><div class="small bold" style="margin-bottom:6px">نمودار ستونی درصد دروس این آزمون</div>${barChart(subjects.map((s) => ({ label: s.name.length > 10 ? s.name.slice(0, 10) + '…' : s.name, values: [Math.max(0, Math.round(s.pct))] })), [{ name: 'درصد پاسخ‌گویی', color: '#0b6b70' }], { height: 185, fmt: (v) => `${fa(Math.round(v))}٪` })}</div>`
-    : '';
+  const levelBadge = trazVal >= 6800 || pctVal >= 80
+    ? ['عملکرد ممتاز و برتر', 'green']
+    : trazVal >= 6000 || pctVal >= 62
+      ? ['عملکرد خوب و رقابتی', 'blue']
+      : trazVal >= 5200 || pctVal >= 45
+        ? ['در حال رشد و متعادل', 'orange']
+        : ['نیازمند تثبیت مباحث پایه', 'red'];
+
+  const subDiagnose = (s) => {
+    if (s.wrong > s.correct && s.wrong >= 3) return 'غلط بالا (تله شک‌دار)';
+    if (s.total && s.blank > s.total * 0.45) return 'نزده بالا (نیاز به سرعت)';
+    if (s.pct >= 70) return 'تسلط بالا';
+    if (s.pct >= 45) return 'نزدیک به جهش';
+    return 'مرور مفاهیم پایه';
+  };
+
+  const hasSubTraz = subjects.some((s) => s.traz > 0);
+  const nextTargetTraz = trazVal ? Math.min(8500, trazVal + (trazVal < 6000 ? 450 : 300)) : 0;
 
   return `
-    <div class="card" style="margin-bottom:16px;border-right:4px solid #0b6b70;background:linear-gradient(135deg,#f4fbf9,#ffffff)">
-      <div class="card-title" style="color:#0b6b70">${icon('sparkles', { size: 18 })} تحلیل کوتاه و مفید کارنامه شما</div>
-      <ul style="margin:6px 0 0;padding-inline-start:20px;line-height:2;font-size:13.5px;color:#1e293b">${bullets}</ul>
-      ${subjChart}
-    </div>`;
+    <section class="card" style="margin-bottom:16px;border:1px solid #bfe3dc;background:linear-gradient(180deg,#f2fbf8 0%,#ffffff 100%)">
+      <div class="row between wrap" style="gap:10px;margin-bottom:14px">
+        <div>
+          <div class="card-title" style="margin:0;color:#0b6b70">${icon('sparkles', { size: 19 })} تحلیل جامع و تخصصی این کارنامه</div>
+          <div class="tiny muted">بررسی دقیق تراز، دقت تست‌زنی، تأثیر نمره منفی، وضعیت درس‌ها و برنامه اقدام بعدی</div>
+        </div>
+        <span class="badge ${levelBadge[1]}">${levelBadge[0]}</span>
+      </div>
+
+      <div class="grid c4" style="margin-bottom:14px">
+        <div class="card flat" style="padding:12px;text-align:center"><div class="tiny muted">تراز کل آزمون</div><b style="font-size:20px;color:#0b6b70">${nv(trazVal)}</b><div class="tiny muted">${r.overall_rank_center ? `رتبه ${nv(r.overall_rank_center)} کانون` : pv(pctVal)}</div></div>
+        <div class="card flat" style="padding:12px;text-align:center"><div class="tiny muted">دقت پاسخ‌گویی</div><b style="font-size:20px;color:${accuracy >= 75 ? '#059669' : accuracy >= 55 ? '#d97706' : '#dc2626'}">${fa(accuracy)}٪</b><div class="tiny muted">${nv(correct)} درست از ${nv(answered)} پاسخ</div></div>
+        <div class="card flat" style="padding:12px;text-align:center"><div class="tiny muted">پوشش سؤالات</div><b style="font-size:20px;color:#2563eb">${fa(coverage)}٪</b><div class="tiny muted">${nv(blank)} سؤال نزده از ${nv(totalQ)}</div></div>
+        <div class="card flat" style="padding:12px;text-align:center"><div class="tiny muted">اثر نمره منفی</div><b style="font-size:20px;color:${negLossPct > 5 ? '#dc2626' : '#475569'}">-${fa(negLossPct)}٪</b><div class="tiny muted">بدون منفی: ${pv(rawPct)}</div></div>
+      </div>
+
+      ${subjects.length ? `
+        <div class="grid c3" style="margin-bottom:14px">
+          <div class="card flat" style="padding:12px;border-top:3px solid #059669">
+            <div class="small bold" style="color:#065f46;margin-bottom:6px">نقاط قوت پایدار (${fa(strongSubs.length)})</div>
+            ${strongSubs.length ? strongSubs.map((s) => `<div class="row between tiny" style="padding:3px 0"><b>${esc(s.name)}</b><span>${pv(s.pct)}${s.traz ? ` · تراز ${nv(s.traz)}` : ''}</span></div>`).join('') : '<div class="tiny muted">هنوز درسی به سطح ۶۵٪ نرسیده است</div>'}
+          </div>
+          <div class="card flat" style="padding:12px;border-top:3px solid #2563eb">
+            <div class="small bold" style="color:#1e40af;margin-bottom:6px">قابل جهش سریع (${fa(midSubs.length)})</div>
+            ${midSubs.length ? midSubs.map((s) => `<div class="row between tiny" style="padding:3px 0"><b>${esc(s.name)}</b><span>${pv(s.pct)} · ${subDiagnose(s)}</span></div>`).join('') : '<div class="tiny muted">موردی در بازه ۴۰ تا ۶۵٪ نیست</div>'}
+          </div>
+          <div class="card flat" style="padding:12px;border-top:3px solid #d97706">
+            <div class="small bold" style="color:#92400e;margin-bottom:6px">نیازمند تثبیت پایه (${fa(lowSubs.length)})</div>
+            ${lowSubs.length ? lowSubs.map((s) => `<div class="row between tiny" style="padding:3px 0"><b>${esc(s.name)}</b><span>${pv(s.pct)} · ${subDiagnose(s)}</span></div>`).join('') : '<div class="tiny muted">عالی! هیچ درسی زیر ۴۰٪ نیست</div>'}
+          </div>
+        </div>
+      ` : ''}
+
+      ${subjects.length >= 2 ? `
+        <div class="grid ${hasSubTraz ? 'c2' : ''}" style="margin-bottom:14px">
+          <div class="card flat" style="padding:12px">
+            <div class="small bold" style="margin-bottom:6px">نمودار درصد دروس این آزمون</div>
+            ${barChart(subjects.map((s) => ({ label: s.name.length > 10 ? s.name.slice(0, 10) + '…' : s.name, values: [Math.max(0, Math.round(s.pct))] })), [{ name: 'درصد پاسخ‌گویی', color: '#0b6b70' }], { height: 185, fmt: (v) => `${fa(Math.round(v))}٪` })}
+          </div>
+          ${hasSubTraz ? `<div class="card flat" style="padding:12px">
+            <div class="small bold" style="margin-bottom:6px">نمودار تراز دروس این آزمون</div>
+            ${barChart(subjects.map((s) => ({ label: s.name.length > 10 ? s.name.slice(0, 10) + '…' : s.name, values: [Math.max(0, Math.round(s.traz))] })), [{ name: 'تراز درس', color: '#2563eb' }], { height: 185, fmt: (v) => fa(Math.round(v)) })}
+          </div>` : ''}
+        </div>
+      ` : ''}
+
+      <div class="card flat" style="padding:14px;background:#ffffff">
+        <div class="small bold" style="margin-bottom:6px;color:#0b6b70">تحلیل راهبردی و نقشه اقدام آزمون بعدی</div>
+        <ul style="margin:0;padding-inline-start:20px;line-height:2;font-size:13.5px;color:#1e293b">
+          ${bestSub ? `<li><b>موتور تراز شما:</b> درس <b>«${esc(bestSub.name)}»</b> با ${pv(bestSub.pct)}${bestSub.traz ? ` (تراز ${nv(bestSub.traz)})` : ''} قوی‌ترین درس این آزمون بوده؛ حفظ این سطح با مرور هفتگی ضروری است.</li>` : ''}
+          ${weakSub ? `<li><b>اولویت اول جبران:</b> درس <b>«${esc(weakSub.name)}»</b> با ${pv(weakSub.pct)} (${subDiagnose(weakSub)}) بیشترین ظرفیت افزایش تراز را دارد.</li>` : ''}
+          <li><b>مدیریت نمره منفی و زمان:</b> با حذف گزینه‌های شک‌دار، درصد خالص شما می‌تواند تا <b>${pv(rawPct)}</b> افزایش یابد.${blank > totalQ * 0.35 ? ` همچنین ${nv(blank)} سؤال نزده نشان‌دهنده نیاز به تست‌زنی زمان‌دار است.` : ''}</li>
+          ${cats.length >= 2 ? `<li><b>تحلیل حیطه‌ها:</b> بهترین عملکرد در حیطه <b>«${esc(cats[0].name)}»</b> (${pv(cats[0].pct)}) و کمترین امتیاز در <b>«${esc(cats[cats.length - 1].name)}»</b> (${pv(cats[cats.length - 1].pct)}) ثبت شده است.</li>` : ''}
+          ${nextTargetTraz ? `<li><b>هدف‌گذاری پیشنهادی آزمون بعد:</b> رسیدن به تراز <b>${fa(nextTargetTraz)}</b> از طریق تحلیل غلط‌های همین کارنامه و تمرین مبحثی در <a href="#/exam-center" style="color:#0b6b70;font-weight:700">مرکز آزمون</a> و <a href="#/hoosh-studio" style="color:#0b6b70;font-weight:700">استودیوی هوش</a>.</li>` : ''}
+        </ul>
+      </div>
+    </section>`;
+}
+
+function buildPairwiseCompareTable(a, b) {
+  if (!a || !b) return '';
+  const mapA = new Map((a.subjects || []).map((s) => [(s.name || s.subject || '').trim(), s]));
+  const mapB = new Map((b.subjects || []).map((s) => [(s.name || s.subject || '').trim(), s]));
+  const names = [...new Set([...mapA.keys(), ...mapB.keys()])].filter(Boolean);
+  const dTraz = Math.round(Number(b.overall_traz || 0) - Number(a.overall_traz || 0));
+  const dPct = Math.round((Number(b.overall_percentage || 0) - Number(a.overall_percentage || 0)) * 10) / 10;
+  const sgnF = (v, u = '') => `<b style="color:${v > 0 ? '#059669' : v < 0 ? '#dc2626' : '#64748b'}">${v > 0 ? '+' : ''}${fa(v)}${u}</b>`;
+
+  return `
+    <div class="row between wrap" style="gap:8px;margin:10px 0">
+      <div class="tiny muted">مقایسه کلی: تراز ${sgnF(dTraz)} · درصد کل ${sgnF(dPct, '٪')}</div>
+    </div>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>درس</th><th>${esc(shortExamTitle(a.exam_title, 0))}</th><th>${esc(shortExamTitle(b.exam_title, 1))}</th><th>تغییر درصد</th><th>تغییر تراز</th></tr></thead>
+      <tbody>${names.map((nm) => {
+        const sa = mapA.get(nm), sb = mapB.get(nm);
+        const pa = sa ? Math.round(Number(sa.percentage ?? sa.percent ?? 0) * 10) / 10 : null;
+        const pb = sb ? Math.round(Number(sb.percentage ?? sb.percent ?? 0) * 10) / 10 : null;
+        const dp = pa != null && pb != null ? Math.round((pb - pa) * 10) / 10 : null;
+        const dtz = sa?.traz != null && sb?.traz != null ? Math.round(Number(sb.traz) - Number(sa.traz)) : null;
+        return `<tr><td><b>${esc(nm)}</b></td><td>${pa != null ? pv(pa) : '—'}</td><td>${pb != null ? pv(pb) : '—'}</td><td>${dp != null ? sgnF(dp, '٪') : '—'}</td><td>${dtz != null ? sgnF(dtz) : '—'}</td></tr>`;
+      }).join('')}</tbody>
+    </table></div>`;
+}
+
+const barpaReportStore = new Map();
+if (typeof document !== 'undefined' && !window.__barpaCmpBound) {
+  window.__barpaCmpBound = true;
+  document.addEventListener('change', (e) => {
+    const sel = e.target?.closest?.('[data-barpa-cmp]');
+    if (!sel) return;
+    const wrap = sel.closest('[data-barpa-cmp-box]');
+    if (!wrap) return;
+    const idA = wrap.querySelector('[data-barpa-cmp="a"]')?.value;
+    const idB = wrap.querySelector('[data-barpa-cmp="b"]')?.value;
+    const out = wrap.querySelector('[data-barpa-cmp-out]');
+    if (out && idA && idB) out.innerHTML = buildPairwiseCompareTable(barpaReportStore.get(String(idA)), barpaReportStore.get(String(idB)));
+  });
 }
 
 export function barpaComparisonHtml(reports) {
   if (!Array.isArray(reports) || !reports.length) return '';
   if (reports.length === 1) {
-    const r = reports[0];
-    const subs = (r.subjects || []).map((s) => ({ name: s.name || s.subject || 'درس', pct: Number(s.percentage ?? s.percent ?? 0) })).sort((a, b) => b.pct - a.pct);
-    return `
-      <div class="card" style="margin-bottom:14px;border-right:4px solid #0b6b70;background:#f8fcfb">
-        <div class="card-title" style="margin-bottom:6px">${icon('sparkles', { size: 17 })} خلاصه تحلیل کارنامه برپا</div>
-        <p class="small" style="margin:0;line-height:1.9">در کارنامه <b>«${esc(r.exam_title)}»</b> تراز شما <b>${nv(r.overall_traz)}</b> و درصد کل <b>${pv(r.overall_percentage)}</b> بوده است.${subs[0] ? ` قوی‌ترین درس شما <b>${esc(subs[0].name)}</b> (${pv(subs[0].pct)}) است.` : ''} <span class="muted">با ثبت کارنامهٔ دوم، تحلیل مقایسه‌ای روند پیشرفت بین کارنامه‌ها و نمودارهای ستونی جامع این بخش فعال می‌شود.</span></p>
-      </div>`;
+    return singleBarpaAnalysisHtml(reports[0]);
   }
+  const chrono = [...reports].sort((a, b) => Number(a.id || 0) - Number(b.id || 0));
+  for (const r of chrono) barpaReportStore.set(String(r.id), r);
 
-  const chrono = [...reports].sort((a, b) => (a.id || 0) - (b.id || 0));
   const n = chrono.length;
   const first = chrono[0];
   const prev = chrono[n - 2];
   const last = chrono[n - 1];
-
+  const avgTraz = Math.round(chrono.reduce((s, r) => s + Number(r.overall_traz || 0), 0) / n);
+  const avgPct = Math.round((chrono.reduce((s, r) => s + Number(r.overall_percentage || 0), 0) / n) * 10) / 10;
   const trazList = chrono.map((r) => Number(r.overall_traz || 0));
-  const pctList = chrono.map((r) => Number(r.overall_percentage || 0));
-  const avgTraz = Math.round(trazList.reduce((a, b) => a + b, 0) / n);
-  const avgPct = Math.round((pctList.reduce((a, b) => a + b, 0) / n) * 10) / 10;
   const maxTraz = Math.max(...trazList);
   const minTraz = Math.min(...trazList);
-  const bestExam = chrono[trazList.indexOf(maxTraz)];
+  const bestExam = chrono.find((r) => Number(r.overall_traz || 0) === maxTraz) || last;
   const deltaTrazFirst = Number(last.overall_traz || 0) - Number(first.overall_traz || 0);
   const deltaPctFirst = Math.round((Number(last.overall_percentage || 0) - Number(first.overall_percentage || 0)) * 10) / 10;
   const deltaTrazPrev = Number(last.overall_traz || 0) - Number(prev.overall_traz || 0);
   const deltaPctPrev = Math.round((Number(last.overall_percentage || 0) - Number(prev.overall_percentage || 0)) * 10) / 10;
 
-  // تجمیع درس به درس بین کارنامه‌ها
   const subjMap = new Map();
   for (const rep of chrono) {
     for (const s of (rep.subjects || [])) {
       const name = (s.name || s.subject || '').trim();
       if (!name) continue;
-      const cur = subjMap.get(name) || { name, values: [], trazs: [], lastPct: 0 };
-      const val = Number(s.percentage ?? s.percent ?? 0);
+      const cur = subjMap.get(name) || { name, values: [], trazs: [], lastPct: 0, maxPct: -Infinity };
+      const val = Math.round(Number(s.percentage ?? s.percent ?? 0) * 10) / 10;
       cur.values.push(val);
       cur.trazs.push(Number(s.traz || 0));
       cur.lastPct = val;
+      if (val > cur.maxPct) cur.maxPct = val;
       subjMap.set(name, cur);
     }
   }
@@ -145,7 +266,7 @@ export function barpaComparisonHtml(reports) {
       <div class="row between wrap" style="gap:8px;margin-bottom:14px">
         <div>
           <div class="card-title" style="margin:0;color:#0b6b70">${icon('trend', { size: 19 })} تحلیل جامع و مقایسه‌ای کارنامه‌های برپا (${fa(n)} آزمون)</div>
-          <div class="tiny muted">مقایسه روند تراز، درصد، ثبات عملکرد و وضعیت درس‌به‌درس از اولین تا آخرین آزمون</div>
+          <div class="tiny muted">مقایسه روند تراز، درصد، ثبات عملکرد، جدول روند دروس و مقایسه دو به دو بین کارنامه‌ها</div>
         </div>
         <span class="badge ${deltaTrazFirst >= 0 ? 'green' : 'orange'}">${deltaTrazFirst >= 0 ? 'روند رو به رشد' : 'نیازمند جبران'}: ${signFmt(deltaTrazFirst, ' تراز')}</span>
       </div>
@@ -154,7 +275,7 @@ export function barpaComparisonHtml(reports) {
         <div class="card flat" style="padding:12px;text-align:center"><div class="tiny muted">میانگین تراز</div><b style="font-size:20px;color:#0b6b70">${fa(avgTraz)}</b><div class="tiny muted">در ${fa(n)} آزمون</div></div>
         <div class="card flat" style="padding:12px;text-align:center"><div class="tiny muted">بهترین تراز ثبت‌شده</div><b style="font-size:20px;color:#2563eb">${fa(maxTraz)}</b><div class="tiny muted">${esc(shortExamTitle(bestExam?.exam_title, 0))}</div></div>
         <div class="card flat" style="padding:12px;text-align:center"><div class="tiny muted">میانگین درصد کل</div><b style="font-size:20px;color:#7c3aed">${pv(avgPct)}</b><div class="tiny muted">آخرین: ${pv(last.overall_percentage)}</div></div>
-        <div class="card flat" style="padding:12px;text-align:center"><div class="tiny muted">تغییر نسبت به اولین آزمون</div><b style="font-size:20px;color:${deltaTrazFirst >= 0 ? '#059669' : '#dc2626'}">${signFmt(deltaTrazFirst)}</b><div class="tiny muted">درصد: ${signFmt(deltaPctFirst, '٪')}</div></div>
+        <div class="card flat" style="padding:12px;text-align:center"><div class="tiny muted">تغییر نسبت به آزمون اول</div><b style="font-size:20px;color:${deltaTrazFirst >= 0 ? '#059669' : '#dc2626'}">${signFmt(deltaTrazFirst)}</b><div class="tiny muted">نسبت به قبلی: ${signFmt(deltaTrazPrev)}</div></div>
       </div>
 
       <div class="grid c2" style="margin-bottom:16px">
@@ -170,17 +291,48 @@ export function barpaComparisonHtml(reports) {
 
       ${subjStats.length >= 2 ? `
         <div class="card flat" style="padding:14px;margin-bottom:16px">
-          <div class="small bold" style="margin-bottom:8px">نمودار ستونی مقایسه درس‌به‌درس (میانگین کل آزمون‌ها در برابر آخرین آزمون)</div>
+          <div class="small bold" style="margin-bottom:8px">مقایسه درس‌به‌درس (میانگین کل آزمون‌ها در برابر آخرین آزمون)</div>
           ${barChart(byMean.map((s) => ({ label: s.name.length > 10 ? s.name.slice(0, 10) + '…' : s.name, values: [Math.max(0, Math.round(s.meanPct)), Math.max(0, Math.round(s.lastPct))] })), [{ name: 'میانگین کل', color: '#94a3b8' }, { name: 'آخرین آزمون', color: '#0E9157' }], { height: 205, fmt: (v) => `${fa(Math.round(v))}٪` })}
-        </div>` : ''}
+        </div>
+        <div class="card flat" style="padding:14px;margin-bottom:16px">
+          <div class="small bold" style="margin-bottom:8px">جدول جامع روند درس‌ها در کل کارنامه‌ها</div>
+          <div class="table-wrap"><table class="table">
+            <thead><tr><th>درس</th><th>میانگین کل</th><th>بهترین درصد</th><th>آخرین آزمون</th><th>نسبت به میانگین</th><th>وضعیت</th></tr></thead>
+            <tbody>${byMean.map((s) => `<tr>
+              <td><b>${esc(s.name)}</b></td>
+              <td>${pv(s.meanPct)}</td>
+              <td>${pv(s.maxPct)}</td>
+              <td>${pv(s.lastPct)}</td>
+              <td><b style="color:${s.diff > 0 ? '#059669' : s.diff < 0 ? '#dc2626' : '#64748b'}">${signFmt(s.diff, '٪')}</b></td>
+              <td><span class="badge ${s.diff >= 4 ? 'green' : s.diff <= -4 ? 'orange' : 'blue'}">${s.diff >= 4 ? 'جهش مثبت' : s.diff <= -4 ? 'افت اخیر' : 'پایدار'}</span></td>
+            </tr>`).join('')}</tbody>
+          </table></div>
+        </div>
+      ` : ''}
+
+      <div class="card flat" style="padding:14px;margin-bottom:16px" data-barpa-cmp-box>
+        <div class="row between wrap" style="gap:10px;margin-bottom:8px">
+          <div class="small bold" style="color:#1e3a8a">مقایسه مستقیم دو کارنامه دلخواه</div>
+          <div class="row wrap" style="gap:8px;align-items:center">
+            <select data-barpa-cmp="a" style="padding:6px 10px;border-radius:8px;border:1px solid var(--border);font:inherit;font-size:12px">
+              ${chrono.map((r) => `<option value="${r.id}" ${String(r.id) === String(prev.id) ? 'selected' : ''}>${esc(r.exam_title)}</option>`).join('')}
+            </select>
+            <span class="tiny muted">در برابر</span>
+            <select data-barpa-cmp="b" style="padding:6px 10px;border-radius:8px;border:1px solid var(--border);font:inherit;font-size:12px">
+              ${chrono.map((r) => `<option value="${r.id}" ${String(r.id) === String(last.id) ? 'selected' : ''}>${esc(r.exam_title)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div data-barpa-cmp-out>${buildPairwiseCompareTable(prev, last)}</div>
+      </div>
 
       <div class="card flat" style="padding:14px;background:#ffffff">
         <div class="small bold" style="margin-bottom:8px;color:#0b6b70">جمع‌بندی و تفسیر تحلیلی کارنامه‌ها</div>
         <ul style="margin:0;padding-inline-start:20px;line-height:2;font-size:13.5px;color:#1e293b">
-          <li><b>روند پیشرفت بین آزمون‌ها:</b> از اولین آزمون («${esc(first.exam_title)}») تا آخرین آزمون («${esc(last.exam_title)}»)، تراز شما <b>${signFmt(deltaTrazFirst)}</b> واحد و درصد کل <b>${signFmt(deltaPctFirst, '٪')}</b> تغییر داشته است. همچنین نسبت به آزمون بلافاصله قبلی («${esc(prev.exam_title)}»)، تغییر تراز <b>${signFmt(deltaTrazPrev)}</b> (${signFmt(deltaPctPrev, '٪')}) ثبت شده است.</li>
+          <li><b>روند پیشرفت بین آزمون‌ها:</b> از اولین آزمون («${esc(first.exam_title)}») تا آخرین آزمون («${esc(last.exam_title)}»)، تراز شما <b>${signFmt(deltaTrazFirst)}</b> واحد و درصد کل <b>${signFmt(deltaPctFirst, '٪')}</b> تغییر داشته است. همچنین نسبت به آزمون قبلی («${esc(prev.exam_title)}»)، تغییر تراز <b>${signFmt(deltaTrazPrev)}</b> (${signFmt(deltaPctPrev, '٪')}) ثبت شده است.</li>
           <li><b>ثبات و پایداری عملکرد:</b> ${stabilityText} بهترین نتیجه شما با تراز <b>${fa(maxTraz)}</b> در آزمون «${esc(bestExam?.exam_title)}» به دست آمده است.</li>
           ${strongestSub ? `<li><b>پایدارترین نقاط قوت و ضعف درسی:</b> در مجموع همه آزمون‌ها، درس <b>«${esc(strongestSub.name)}»</b> با میانگین <b>${pv(strongestSub.meanPct)}</b> قوی‌ترین نقطه اتکای شماست${weakestSub ? ` و درس <b>«${esc(weakestSub.name)}»</b> با میانگین <b>${pv(weakestSub.meanPct)}</b> بیشترین ظرفیت رشد را دارد` : ''}.${mostImprovedSub && mostImprovedSub.diff > 0 ? ` در آخرین آزمون، بیشترین جهش مثبت در درس <b>«${esc(mostImprovedSub.name)}»</b> (${signFmt(mostImprovedSub.diff, '٪')} بالاتر از میانگین خودتان)` : ''}${mostDroppedSub && mostDroppedSub.diff < -3 ? ` و بیشترین افت در درس <b>«${esc(mostDroppedSub.name)}»</b> (${signFmt(mostDroppedSub.diff, '٪')})` : ''} دیده می‌شود.</li>` : ''}
-          <li><b>توصیه راهبردی برای آزمون بعدی:</b> دقت پاسخ‌گویی شما از <b>${fa(firstAcc)}٪</b> در آزمون اول به <b>${fa(lastAcc)}٪</b> در آزمون آخر رسیده است. برای جهش تراز در آزمون پیش‌رو، مرور سؤالات غلط و تست‌زنی فصلی هدفمند${weakestSub ? ` به‌ویژه در درس «${esc(weakestSub.name)}»` : ''} از بخش «مرکز آزمون رشد» پیشنهاد می‌شود.</li>
+          <li><b>توصیه راهبردی برای آزمون بعدی:</b> دقت پاسخ‌گویی شما از <b>${fa(firstAcc)}٪</b> در آزمون اول به <b>${fa(lastAcc)}٪</b> در آزمون آخر رسیده است. برای جهش تراز در آزمون پیش‌رو، مرور سؤالات غلط و تست‌زنی فصلی هدفمند${weakestSub ? ` به‌ویژه در درس «${esc(weakestSub.name)}»` : ''} از بخش «مرکز آزمون» پیشنهاد می‌شود.</li>
         </ul>
       </div>
     </section>`;
@@ -401,7 +553,7 @@ export async function barpaDetail(el, p) {
 
 // ================= دانش‌آموز: خودسنجی =================
 export async function selfExams(el) {
-  setHead('آزمون خودسنجی', 'آزمون شخصی بساز، بدون استرس تمرین کن و امتیاز بگیر');
+  setHead('آزمون خودسنجی', 'آزمون شخصی بساز و بدون استرس تمرین کن');
   const list = await api('/api/student/self-exams');
   el.innerHTML = `<div class="grid c3"><section class="card" aria-labelledby="seN"><div class="card-title"><span class="ib green">${icon('sparkles', { size: 18 })}</span><span id="seN">آزمون تازه</span></div>
     <form id="seForm" class="stack"><div class="field"><label for="seSub">درس</label><select class="input" id="seSub" name="subject">${['ریاضی', 'علوم', 'فارسی', 'هوش و استعداد', 'عمومی'].map((s) => `<option>${s}</option>`).join('')}</select></div>
@@ -426,7 +578,7 @@ export async function selfExam(el, p) {
   <button class="btn" type="submit">${icon('check-circle', { size: 16 })} ثبت پاسخ‌ها</button></form>`;
   const submit = (btn) => busy(btn, async () => {
     const r = await post(`/api/student/self-exams/${e.id}/submit`, { answers: ans });
-    clearInterval(timer); toast(`ثبت شد؛ ${fa(r.pointsAwarded)} امتیاز گرفتی`, 'ok'); selfExamResult(el, r, e);
+    clearInterval(timer); toast('پاسخ‌ها ثبت شد', 'ok'); selfExamResult(el, r, e);
   });
   on(el, 'change', 'input[type=radio]', (ev, r) => { ans[r.name.slice(1)] = Number(r.value); const n = Object.keys(ans).length; $('#seDone', el).textContent = `${fa(n)} از ${fa(e.questions.length)} پاسخ داده شد`; $('.progress i', el).style.width = `${(n / e.questions.length) * 100}%`; });
   $('#seQ', el).onsubmit = (ev) => { ev.preventDefault(); submit(ev.submitter); };
@@ -879,7 +1031,7 @@ export async function mgrBarpa(el) {
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <input type="file" id="barpaPdfInput" accept=".pdf" style="display:none">
+          <input type="file" id="barpaPdfInput" accept=".pdf" multiple style="display:none">
           <button class="btn soft" id="barpaPickBtn" type="button" style="background:#fff">
             ${icon('file-text', { size: 16 })} انتخاب فایل PDF نتایج
           </button>
@@ -893,7 +1045,7 @@ export async function mgrBarpa(el) {
         <div class="field" style="flex:1 1 120px"><label for="bpUpGrade">پایه</label><select class="input" id="bpUpGrade">${['چهارم', 'پنجم', 'ششم', 'هفتم', 'هشتم', 'نهم'].map((g) => `<option${g === 'نهم' ? ' selected' : ''}>${g}</option>`).join('')}</select></div>
         <div class="field" style="flex:1 1 100px"><label for="bpUpStage">مرحله</label><input class="input" id="bpUpStage" type="number" min="1" max="20" inputmode="numeric"></div>
       </div>
-      <div class="tiny muted" style="margin-top:6px">کارنامه‌ها اول با کد ملی یا نام کاربری و در صورت نبودن با نام و نام خانوادگی دانش‌آموز تطبیق داده می‌شوند و حساب جدیدی ساخته نمی‌شود.</div>
+      <div class="tiny muted" style="margin-top:6px">کارنامه‌ها اول با کد ملی یا نام کاربری و در صورت نبودن با نام و نام خانوادگی دانش‌آموز تطبیق داده می‌شوند و حساب جدیدی ساخته نمی‌شود. <b>می‌توانید چند فایل PDF را هم‌زمان انتخاب کنید؛ پایه و مرحلهٔ هر فایل از نام آن تشخیص داده می‌شود.</b></div>
       <div id="barpaUploadStatus" class="small bold" style="margin-top:10px;display:none;color:#1e40af"></div>
     </section>
 
@@ -978,41 +1130,62 @@ export async function mgrBarpa(el) {
   const pickBtn = $('#barpaPickBtn', el);
   const uploadBtn = $('#barpaStartUploadBtn', el);
   const statusDiv = $('#barpaUploadStatus', el);
-  let selectedFile = null;
+  let selectedFiles = [];
+  const STAGE_WORDS = { 'اول': 1, 'دوم': 2, 'سوم': 3, 'چهارم': 4, 'پنجم': 5, 'ششم': 6, 'هفتم': 7, 'هشتم': 8, 'نهم': 9, 'دهم': 10 };
+  const GRADE_WORDS = ['چهارم', 'پنجم', 'ششم', 'هفتم', 'هشتم', 'نهم'];
+  const fileMeta = (file) => {
+    const name = String(file.name || '').replace(/\.pdf$/i, '').replace(/[_\-]+/g, ' ');
+    const grade = GRADE_WORDS.find((g) => name.includes(g)) || $('#bpUpGrade', el).value || 'نهم';
+    let stage = '';
+    const m = name.match(/(?:مرحله|stage)\s*([0-9۰-۹]+|اول|دوم|سوم|چهارم|پنجم|ششم|هفتم|هشتم|نهم|دهم)/i);
+    if (m) {
+      const raw = m[1];
+      stage = STAGE_WORDS[raw] || raw.replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+    }
+    const globalStage = $('#bpUpStage', el).value.trim();
+    return { grade, stage: String(stage || globalStage || ''), title: $('#bpUpTitle', el).value.trim() || undefined };
+  };
 
   pickBtn.onclick = () => fileInput.click();
 
   fileInput.onchange = () => {
-    if (fileInput.files && fileInput.files[0]) {
-      selectedFile = fileInput.files[0];
-      statusDiv.style.display = 'block';
-      statusDiv.textContent = `فایل انتخاب‌شده: ${selectedFile.name} (${Math.round(selectedFile.size / 1024)} کیلوبایت)`;
-      uploadBtn.disabled = false;
-    }
+    selectedFiles = Array.from(fileInput.files || []).slice(0, 30);
+    if (!selectedFiles.length) { uploadBtn.disabled = true; statusDiv.style.display = 'none'; return; }
+    statusDiv.style.display = 'block';
+    statusDiv.innerHTML = `<div>${fa(selectedFiles.length)} فایل انتخاب شد:</div><div style="font-weight:500;margin-top:4px">${selectedFiles.map((f) => {
+      const m = fileMeta(f);
+      return `${esc(f.name)} <span class="muted">(${Math.round(f.size / 1024)} کیلوبایت · پایه ${esc(m.grade)}${m.stage ? ` · مرحله ${fa(m.stage)}` : ''})</span>`;
+    }).join('<br>')}</div>`;
+    uploadBtn.disabled = false;
   };
 
   uploadBtn.onclick = () => busy(uploadBtn, async () => {
-    if (!selectedFile) return;
-    statusDiv.textContent = 'در حال ارسال و تفکیک خودکار صفحات کارنامه با موتور پایتون... لطفاً شکیبا باشید.';
-    const reader = new FileReader();
-    reader.onload = async () => {
+    if (!selectedFiles.length) return;
+    const files = selectedFiles.slice();
+    let total = 0, byName = 0, unmatched = 0, failed = 0;
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const meta = fileMeta(file);
+      statusDiv.textContent = `در حال ارسال فایل ${fa(i + 1)} از ${fa(files.length)}: ${file.name} — لطفاً شکیبا باشید...`;
       try {
-        const dataUrl = reader.result;
+        const filePayload = await fileToData(file, 50);
         const res = await post('/api/manager/barpa-exams/upload', {
-          file: { data: dataUrl, name: selectedFile.name },
-          exam_title: $('#bpUpTitle', el).value.trim() || undefined,
-          grade: $('#bpUpGrade', el).value,
-          stage: $('#bpUpStage', el).value || undefined,
+          file: filePayload,
+          exam_title: meta.title,
+          grade: meta.grade,
+          stage: meta.stage || undefined,
         });
-        toast(`${fa(res.count || 0)} کارنامه ثبت شد${res.matched_by_name ? ` (${fa(res.matched_by_name)} مورد با نام و نام خانوادگی تطبیق خورد)` : ''}${res.unmatched_count ? ` · ${fa(res.unmatched_count)} مورد تطبیق داده نشد` : ''}`, res.unmatched_count ? 'error' : 'ok');
-        await mgrBarpa(el);
-        $('#bpUnmatched', el)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        total += Number(res.count || 0);
+        byName += Number(res.matched_by_name || 0);
+        unmatched += Number(res.unmatched_count || 0);
       } catch (err) {
-        statusDiv.textContent = `خطا در پردازش: ${err.message}`;
-        toast(`خطا در پردازش فایل: ${err.message}`, 'error');
+        failed++;
+        console.error('barpa upload failed', file.name, err);
       }
-    };
-    reader.readAsDataURL(selectedFile);
+    }
+    toast(`${fa(total)} کارنامه از ${fa(files.length - failed)} فایل ثبت شد${byName ? ` (${fa(byName)} مورد با نام تطبیق خورد)` : ''}${unmatched ? ` · ${fa(unmatched)} مورد تطبیق داده نشد` : ''}${failed ? ` · ${fa(failed)} فایل خطا داشت` : ''}`, unmatched || failed ? 'error' : 'ok');
+    await mgrBarpa(el);
+    if (unmatched) $('#bpUnmatched', el)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
   on(el, 'click', '[data-delexam]', async (e, b) => {
@@ -1108,7 +1281,19 @@ export async function mgrBarpa(el) {
 }
 
 // ================= استودیوی جامع طرح آزمون هوش و استعداد تحلیلی =================
-if (!window._examBasket) window._examBasket = [];
+// سبد آزمون باید بعد از بارگذاری مجدد صفحه هم باقی بماند (قبلاً با رفرش صفر می‌شد)
+const HOOSH_BASKET_KEY = 'roshd.hoosh.basket.v1';
+function readHooshBasket() {
+  try {
+    const raw = localStorage.getItem(HOOSH_BASKET_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter((x) => x && x.bookId && Number(x.pageNum) > 0) : [];
+  } catch { return []; }
+}
+function saveHooshBasket() {
+  try { localStorage.setItem(HOOSH_BASKET_KEY, JSON.stringify(window._examBasket || [])); } catch { /* حافظه مرورگر در دسترس نیست */ }
+}
+if (!window._examBasket) window._examBasket = readHooshBasket();
 
 export async function hooshStudio(el) {
   setHead('استودیوی طرح آزمون هوش و استعداد تحلیلی', 'طراحی دفترچه آزمون چاپی A4 و صدور پاسخ‌برگ ۴ گزینه‌ای');
@@ -1128,6 +1313,7 @@ export async function hooshStudio(el) {
     grade: activeBook?.grade || 'ششم',
     duration: 45,
     hasNegativeScore: true,
+    answerSheetCount: 60,
     teacher: 'استاد کانون نخبه‌پروری',
     date: jdate(new Date())
   };
@@ -1308,6 +1494,10 @@ export async function hooshStudio(el) {
                   <label class="tiny muted">مدت پاسخگویی (دقیقه)</label>
                   <input class="input" id="cfgDuration" type="number" value="${examConfig.duration}" style="font-size:12px">
                 </div>
+                <div class="field">
+                  <label class="tiny muted">تعداد سؤال پاسخ‌برگ</label>
+                  <input class="input" id="cfgAnswerCount" type="number" min="10" max="200" step="5" value="${Number(examConfig.answerSheetCount) || 60}" style="font-size:12px">
+                </div>
               </div>
 
               <div class="row between" style="flex-wrap:wrap;gap:8px;padding-top:12px;border-top:1px solid var(--border)">
@@ -1373,7 +1563,18 @@ export async function hooshStudio(el) {
     if (searchInput) {
       searchInput.oninput = () => {
         searchWord = searchInput.value.trim();
+        // بازسازی کامل نما نباید تمرکز، مکان‌نما و موقعیت اسکرول فهرست را از بین ببرد
+        const caret = searchInput.selectionStart ?? searchInput.value.length;
+        const listScroll = $('#topicsContainer', el)?.scrollTop || 0;
         renderStudio();
+        const nextInput = $('#topicSearchInput', el);
+        if (nextInput) {
+          nextInput.focus({ preventScroll: true });
+          const pos = Math.min(caret, nextInput.value.length);
+          try { nextInput.setSelectionRange(pos, pos); } catch { /* برخی مرورگرها اجازه نمی‌دهند */ }
+        }
+        const nextList = $('#topicsContainer', el);
+        if (nextList) nextList.scrollTop = listScroll;
       };
     }
 
@@ -1421,6 +1622,7 @@ export async function hooshStudio(el) {
             imageUrl: imgUrl
           });
         }
+        saveHooshBasket();
         renderStudio();
       };
     });
@@ -1445,6 +1647,7 @@ export async function hooshStudio(el) {
           }
         }
         toast(`همه برگه‌های مبحث «${activeTopic.title}» به سبد اضافه شد`, 'ok');
+        saveHooshBasket();
         renderStudio();
       };
     }
@@ -1454,6 +1657,7 @@ export async function hooshStudio(el) {
       btn.onclick = () => {
         const idx = Number(btn.dataset.removeBasket);
         window._examBasket.splice(idx, 1);
+        saveHooshBasket();
         renderStudio();
       };
     });
@@ -1463,6 +1667,7 @@ export async function hooshStudio(el) {
     if (clearBtn) {
       clearBtn.onclick = () => {
         window._examBasket = [];
+        saveHooshBasket();
         renderStudio();
       };
     }
@@ -1488,6 +1693,12 @@ export async function hooshStudio(el) {
     if (gInput) gInput.onchange = () => { examConfig.grade = gInput.value.trim(); };
     const dInput = $('#cfgDuration', el);
     if (dInput) dInput.onchange = () => { examConfig.duration = Number(dInput.value) || 45; };
+    const acInput = $('#cfgAnswerCount', el);
+    if (acInput) acInput.onchange = () => {
+      const v = Math.floor(Number(acInput.value));
+      examConfig.answerSheetCount = v >= 10 && v <= 200 ? v : 60;
+      acInput.value = examConfig.answerSheetCount;
+    };
     const nInput = $('#cfgNegative', el);
     if (nInput) nInput.onchange = () => { examConfig.hasNegativeScore = nInput.checked; };
 
@@ -1682,6 +1893,9 @@ export async function hooshStudio(el) {
     if (mode === 'exam' && !basket.length) {
       return toast('لطفاً حداقل یک برگه به سبد آزمون اضافه کنید', 'error');
     }
+    // تعداد شماره‌های پاسخ‌برگ از تنظیم آزمون می‌آید (پیش‌فرض ۶۰) نه عدد ثابت
+    const sheetTotal = Math.max(10, Math.min(200, Math.floor(Number(examConfig.answerSheetCount)) || 60));
+    const sheetPerCol = Math.ceil(sheetTotal / 4);
 
     const printHtml = mode === 'exam' ? `
       <div class="hoosh-print-wrap" style="background:#fff;color:#0f172a;direction:rtl">
@@ -1739,7 +1953,7 @@ export async function hooshStudio(el) {
         <div style="text-align:center;font-size:13px;margin-bottom:4px">بسم الله الرحمن الرحیم</div>
         <div style="border-bottom:2px solid #1e40af;padding-bottom:10px;margin-bottom:16px;display:flex;justify-content:space-between;align-items:center">
           <div>
-            <div style="font-size:18px;font-weight:900;color:#0f172a">پاسخ‌برگ اختصاصی ۴ گزینه‌ای آزمون</div>
+            <div style="font-size:18px;font-weight:900;color:#0f172a">پاسخ‌برگ اختصاصی ۴ گزینه‌ای آزمون (${num(sheetTotal)} سؤال)</div>
             <div style="font-size:11px;color:#475569;margin-top:2px">کانون نخبه‌پروری دانشمند شهید دکتر سعید کاظمی آشتیانی تربت حیدریه</div>
             <div style="font-size:12px;color:#1e40af;font-weight:700;margin-top:4px">${esc(examConfig.title)} - ${esc(examConfig.grade)}</div>
           </div>
@@ -1761,8 +1975,9 @@ export async function hooshStudio(el) {
                 <span>سؤال</span>
                 <span style="display:flex;gap:6px"><span>۱</span><span>۲</span><span>۳</span><span>۴</span></span>
               </div>
-              ${Array.from({ length: 15 }).map((_, row) => {
-                const qNum = col * 15 + row + 1;
+              ${Array.from({ length: sheetPerCol }).map((_, row) => {
+                const qNum = col * sheetPerCol + row + 1;
+                if (qNum > sheetTotal) return '';
                 return `
                   <div style="display:flex;justify-content:space-between;align-items:center;padding:1px 0">
                     <span style="font-weight:700;color:#64748b;width:20px">${num(qNum)}</span>
@@ -1844,4 +2059,136 @@ export async function hooshStudio(el) {
 export async function mgrScores(el) {
   setHead('نمرات مستمر کلاسی', 'همه‌ی نمرات ثبت‌شده‌ی معلمان کانون');
   el.innerHTML = `<section class="card">${scoresTable(await api('/api/manager/manual-scores'), { student: true })}</section>`;
+}
+
+// ================= همایش‌های والدین و امتیاز حضور =================
+export async function mgrSeminars(el) {
+  setHead('همایش‌های والدین', 'ثبت همایش و امتیاز حضور والدین (هر حضور برای دانش‌آموز امتیاز مثبت دارد)');
+  let seminars = [];
+  let activeId = null;
+  let activeData = null;
+
+  const statusBtn = (sid, cur, val, label) => `<button class="btn sm ${cur === val ? '' : 'ghost'}" type="button" data-mark="${val}" data-sid="${sid}">${label}</button>`;
+
+  const studentRow = (s) => `
+    <tr data-student-row data-name="${esc(s.full_name)} ${esc(s.class_name || '')}">
+      <td>${esc(s.full_name)}</td>
+      <td class="small muted">${esc(s.class_name || '—')}${s.grade ? ` · پایه ${gradeName(s.grade)}` : ''}</td>
+      <td><div class="row" style="gap:6px;flex-wrap:wrap">
+        ${statusBtn(s.id, s.status, 'present', 'حاضر')}
+        ${statusBtn(s.id, s.status, 'absent', 'غایب')}
+        ${statusBtn(s.id, s.status, 'excused', 'موجه')}
+      </div></td>
+    </tr>`;
+
+  function paint() {
+    const list = seminars || [];
+    const cur = list.find((s) => s.id === activeId) || null;
+    const students = activeData?.students || [];
+    const visible = students.filter((s) => s.status);
+    const presentN = students.filter((s) => s.status === 'present').length;
+    const absentN = students.filter((s) => s.status === 'absent').length;
+    const excusedN = students.filter((s) => s.status === 'excused').length;
+
+    el.innerHTML = `
+      <section class="card">
+        <div class="card-title"><span class="ib">${icon('megaphone', { size: 18 })}</span>ثبت همایش جدید</div>
+        <div class="grid c3" style="gap:10px">
+          <div class="field"><label class="tiny muted">عنوان همایش</label><input class="input" id="semTitle" placeholder="مثلاً همایش نقش خانواده در موفقیت تحصیلی"></div>
+          <div class="field"><label class="tiny muted">تاریخ برگزاری</label><input class="input" id="semDate" type="date"></div>
+          <div class="field"><label class="tiny muted">مکان</label><input class="input" id="semPlace" placeholder="سالن کانون"></div>
+          <div class="field"><label class="tiny muted">امتیاز هر حضور</label><input class="input" id="semPoints" type="number" min="1" max="50" value="10"></div>
+        </div>
+        <div class="row" style="margin-top:10px"><button class="btn" id="addSeminar" type="button">${icon('plus', { size: 16 })} ثبت همایش</button></div>
+      </section>
+
+      <section class="card" style="margin-top:16px">
+        <div class="card-title"><span class="ib">${icon('clipboard', { size: 18 })}</span>همایش‌های ثبت‌شده (${num(list.length)})</div>
+        <div class="table-wrap"><table class="table"><thead><tr><th>عنوان</th><th>تاریخ</th><th>مکان</th><th>امتیاز</th><th>حاضر / غایب / موجه</th><th></th></tr></thead><tbody>
+          ${list.map((s) => `<tr>
+            <td><b>${esc(s.title)}</b></td>
+            <td class="small">${esc(s.held_at || '—')}</td>
+            <td class="small muted">${esc(s.location || '—')}</td>
+            <td><span class="badge yellow">${num(s.points)}</span></td>
+            <td class="small"><span class="pos">${num(s.present || 0)}</span> / <span class="neg">${num(s.absent || 0)}</span> / ${num(s.excused || 0)}</td>
+            <td><div class="row" style="gap:6px">
+              <button class="btn sm ${s.id === activeId ? '' : 'ghost'}" type="button" data-open="${s.id}">ثبت حضور</button>
+              <button class="btn ghost sm" type="button" data-del-sem="${s.id}" aria-label="حذف همایش">${icon('trash', { size: 14 })}</button>
+            </div></td>
+          </tr>`).join('') || `<tr><td colspan="6">${empty('megaphone', 'هنوز همایشی ثبت نشده است')}</td></tr>`}
+        </tbody></table></div>
+      </section>
+
+      ${cur ? `<section class="card" style="margin-top:16px">
+        <div class="card-title"><span class="ib green">${icon('user-check', { size: 18 })}</span>حضور والدین در «${esc(cur.title)}»</div>
+        <div class="row between wrap" style="gap:8px;margin-bottom:10px">
+          <div class="small muted">حاضر: <b class="pos">${num(presentN)}</b> · غایب: <b class="neg">${num(absentN)}</b> · موجه: <b>${num(excusedN)}</b> · ثبت‌شده: ${num(visible.length)} از ${num(students.length)}</div>
+          <input class="input" id="semSearch" placeholder="جستجوی نام یا کلاس..." style="max-width:260px">
+        </div>
+        <div class="table-wrap" style="max-height:520px;overflow:auto"><table class="table"><thead><tr><th>دانش‌آموز</th><th>کلاس</th><th>وضعیت حضور والدین</th></tr></thead><tbody>
+          ${students.map(studentRow).join('') || `<tr><td colspan="3">${empty('users', 'دانش‌آموزی ثبت نشده')}</td></tr>`}
+        </tbody></table></div>
+        <p class="tiny muted" style="margin-top:8px">هر تغییر بلافاصله ذخیره می‌شود؛ با انتخاب «حاضر» امتیاز این همایش برای دانش‌آموز ثبت می‌شود و با تغییر وضعیت، امتیاز قبلی برداشته می‌شود.</p>
+      </section>` : ''}
+    `;
+    bind();
+  }
+
+  function bind() {
+    $('#addSeminar', el).onclick = async () => {
+      const title = $('#semTitle', el).value.trim();
+      if (!title) return toast('عنوان همایش را وارد کنید', 'err');
+      const body = {
+        title,
+        held_at: $('#semDate', el).value || undefined,
+        location: $('#semPlace', el).value.trim(),
+        points: Number($('#semPoints', el).value) || 10,
+      };
+      const btn = $('#addSeminar', el);
+      await busy(btn, async () => {
+        const r = await post('/api/manager/seminars', body);
+        toast('همایش ثبت شد', 'ok');
+        await load(r.id);
+      });
+    };
+    $$('[data-open]', el).forEach((b) => { b.onclick = () => load(Number(b.dataset.open)); });
+    $$('[data-del-sem]', el).forEach((b) => {
+      b.onclick = async () => {
+        if (!(await confirmBox('همایش و امتیازهای ثبت‌شده برای آن حذف شود؟', 'حذف'))) return;
+        await del(`/api/manager/seminars/${b.dataset.delSem}`);
+        toast('همایش حذف شد', 'ok');
+        activeId = null;
+        await load(null);
+      };
+    });
+    const search = $('#semSearch', el);
+    if (search) search.oninput = () => {
+      const q = search.value.trim();
+      $$('[data-student-row]', el).forEach((r) => { r.style.display = !q || r.dataset.name.includes(q) ? '' : 'none'; });
+    };
+    on(el, 'click', '[data-mark]', async (ev, btn) => {
+      const sid = Number(btn.dataset.sid);
+      const status = btn.dataset.mark;
+      btn.disabled = true;
+      try {
+        await post(`/api/manager/seminars/${activeId}/attendance`, { student_id: sid, status });
+        const row = btn.closest('[data-student-row]');
+        row.querySelectorAll('[data-mark]').forEach((b2) => b2.classList.toggle('ghost', b2.dataset.mark !== status));
+        toast(status === 'present' ? 'حضور والدین ثبت شد و امتیاز اعمال شد' : 'وضعیت ثبت شد', 'ok');
+        activeData = await api(`/api/manager/seminars/${activeId}/attendance`);
+      } catch (e) {
+        toast(e.message || 'ثبت نشد', 'err');
+      }
+      btn.disabled = false;
+    });
+  }
+
+  async function load(selectId) {
+    seminars = await api('/api/manager/seminars');
+    activeId = selectId ?? activeId ?? seminars[0]?.id ?? null;
+    activeData = activeId ? await api(`/api/manager/seminars/${activeId}/attendance`) : null;
+    paint();
+  }
+
+  await load(null);
 }

@@ -57,6 +57,8 @@ export async function verifyPasswordAsync(pw, stored) {
 const SECRET_FILE = path.join(DATA_DIR, 'secret.key');
 if (!fs.existsSync(SECRET_FILE)) fs.writeFileSync(SECRET_FILE, crypto.randomBytes(48).toString('hex'));
 const SECRET = process.env.ROSHD_SECRET || fs.readFileSync(SECRET_FILE, 'utf8').trim();
+
+// رمزنگاری برگشت‌پذیر برای مواردی که مدیر باید مقدار بازیابی‌شده را ببیند (مثل آخرین رمز دانش‌آموز)
 export function encryptSecret(plain) {
   const key = crypto.createHash('sha256').update(SECRET + ':student-credentials').digest();
   const iv = crypto.randomBytes(12);
@@ -74,6 +76,7 @@ export function decryptSecret(token) {
     return Buffer.concat([decipher.update(Buffer.from(parts[2], 'base64url')), decipher.final()]).toString('utf8');
   } catch { return null; }
 }
+
 const TOKEN_DAYS = 14;
 
 export function signToken(payload) {
@@ -146,15 +149,18 @@ export const JMONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'ت�
 const ALLOWED = { 'video/mp4': 'mp4', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf',
   'application/zip': 'zip', 'text/plain': 'txt', 'application/msword': 'doc',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx' };
-export function saveUpload(file, maxMb = 8) {
+export function allocateUploadName(type) {
+  if (!Object.hasOwn(ALLOWED, type)) fail(400, 'نوع فایل مجاز نیست (فقط تصویر، PDF، Word، ZIP یا متن)');
+  return `${crypto.randomUUID()}.${ALLOWED[type]}`;
+}
+
+export function saveUpload(file, maxMb = 500) {
   if (!file || !file.data) return null;
   const m = /^data:([\w/.+-]+);base64,(.+)$/s.exec(file.data);
   if (!m) fail(400, 'فرمت فایل نامعتبر است');
-  const ext = ALLOWED[m[1]];
-  if (!ext) fail(400, 'نوع فایل مجاز نیست (فقط تصویر، PDF، Word، ZIP یا متن)');
+  const name = allocateUploadName(m[1]);
   const buf = Buffer.from(m[2], 'base64');
   if (buf.length > maxMb * 1024 * 1024) fail(400, `حجم فایل حداکثر ${maxMb} مگابایت است`);
-  const name = `${crypto.randomUUID()}.${ext}`;
   fs.writeFileSync(path.join(UPLOAD_DIR, name), buf);
   return name;
 }

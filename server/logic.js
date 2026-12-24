@@ -1,3 +1,4 @@
+import {scoreExam} from './exam-scoring.js';
 // منطق دامنه: امتیاز، سطح، رتبه، قفل پنل، اطلاعیه‌ها، مسیر یادگیری، جریمه‌های خودکار
 import { all, get, run, tx } from './db.js';
 import { ymd, addDays, weekStart, faWeekday, nowIso, jMonthOf, JMONTHS, j2g } from './util.js';
@@ -11,15 +12,30 @@ export const LEVELS = [
   { min: 700, name: 'ستاره', icon: '⭐' },
   { min: 1000, name: 'شهاب', icon: '☄️' },
   { min: 1400, name: 'کهکشان', icon: '🌌' },
-  { min: 1900, name: 'نخبه', icon: '🏆' },
+  { min: 6000, min_active_days: 90, name: 'نخبه', icon: '🏆' },
 ];
 
-export function levelOf(total) {
+export function levelOf(total, activeDays = 0) {
+  total = Math.max(0, Number(total) || 0);
+  activeDays = Math.max(0, Math.floor(Number(activeDays) || 0));
   let i = 0;
-  while (i + 1 < LEVELS.length && total >= LEVELS[i + 1].min) i++;
+  while (i + 1 < LEVELS.length && total >= LEVELS[i + 1].min && activeDays >= (LEVELS[i + 1].min_active_days || 0)) i++;
   const cur = LEVELS[i], next = LEVELS[i + 1];
-  const progress = next ? Math.round(((total - cur.min) / (next.min - cur.min)) * 100) : 100;
-  return { index: i + 1, ...cur, next: next ? { ...next, need: next.min - total } : null, progress: Math.max(0, progress) };
+  const pointsProgress = next ? Math.min(100, Math.round(((total - cur.min) / (next.min - cur.min)) * 100)) : 100;
+  const daysProgress = next?.min_active_days ? Math.min(100, Math.floor(activeDays / next.min_active_days * 100)) : 100;
+  const elite = LEVELS[LEVELS.length - 1];
+  return { index: i + 1, ...cur, active_days: activeDays,
+    elite: { min_points: elite.min, required_days: elite.min_active_days, days_remaining: Math.max(0, elite.min_active_days - activeDays), points_remaining: Math.max(0, elite.min - total) },
+    next: next ? { ...next, need: Math.max(0, next.min - total), days_remaining: Math.max(0, (next.min_active_days || 0) - activeDays) } : null,
+    progress: Math.max(0, Math.min(pointsProgress, daysProgress)) };
+}
+
+// Count actual award dates, not editable study-report dates. Several awards on
+// one day count once; penalties, redemptions and future-dated rows add no days.
+export function studentLevel(studentId, total = totalPoints(studentId)) {
+  const days = get(`SELECT COUNT(DISTINCT date(created_at)) n FROM points
+    WHERE student_id=? AND amount>0 AND date(created_at)<=?`, studentId, ymd()).n;
+  return levelOf(total, days);
 }
 
 export function addPoints(studentId, amount, category, reason, ref = null) {
@@ -32,6 +48,50 @@ export function addPoints(studentId, amount, category, reason, ref = null) {
 }
 
 export const totalPoints = (sid) => Math.max(0, get('SELECT COALESCE(SUM(amount),0) t FROM points WHERE student_id=?', sid).t);
+
+// ---------- مبناهای امتیاز: حضور والدین در همایش (+) و غیبت در آزمون (−) ----------
+export const SEMINAR_ATTENDANCE_POINTS = 10;
+export const EXAM_ABSENCE_POINTS = -10;
+
+export function markSeminarAttendance(seminarId, studentId, status, markedBy = null) {
+  const seminar = get('SELECT * FROM seminars WHERE id=?', seminarId);
+  if (!seminar) return { ok: false, error: 'seminar_not_found' };
+  const next = ['present', 'absent', 'excused'].includes(status) ? status : null;
+  const ref = `seminar:${seminarId}`;
+  tx(() => {
+    if (next) {
+      run(`INSERT INTO seminar_attendance (seminar_id, student_id, status, marked_by) VALUES (?,?,?,?)
+        ON CONFLICT(seminar_id, student_id) DO UPDATE SET status=excluded.status, marked_by=excluded.marked_by`,
+      seminarId, studentId, next, markedBy);
+    } else {
+      run('DELETE FROM seminar_attendance WHERE seminar_id=? AND student_id=?', seminarId, studentId);
+    }
+    // امتیاز همیشه از نو نوشته می‌شود تا تغییر وضعیت، امتیاز قبلی را پاک کند
+    run('DELETE FROM points WHERE student_id=? AND ref=?', studentId, ref);
+    if (next === 'present') {
+      const pts = Number(seminar.points) > 0 ? Number(seminar.points) : SEMINAR_ATTENDANCE_POINTS;
+      addPoints(studentId, pts, 'همایش والدین', `حضور والدین در همایش «${seminar.title}»`, ref);
+    }
+  });
+  return { ok: true, status: next };
+}
+
+export function markExamAbsence(examId, studentId, absent, markedBy = null) {
+  const exam = get('SELECT id, title FROM exams WHERE id=?', examId);
+  if (!exam) return { ok: false, error: 'exam_not_found' };
+  const ref = `exam_absent:${examId}`;
+  tx(() => {
+    if (absent) {
+      run('INSERT OR IGNORE INTO exam_absences (exam_id, student_id, marked_by) VALUES (?,?,?)', examId, studentId, markedBy);
+      run('DELETE FROM points WHERE student_id=? AND ref=?', studentId, ref);
+      addPoints(studentId, EXAM_ABSENCE_POINTS, 'غیبت در آزمون', `غیبت در آزمون «${exam.title}»`, ref);
+    } else {
+      run('DELETE FROM exam_absences WHERE exam_id=? AND student_id=?', examId, studentId);
+      run('DELETE FROM points WHERE student_id=? AND ref=?', studentId, ref);
+    }
+  });
+  return { ok: true, absent: Boolean(absent) };
+}
 
 export function gradeRanking(centerId, grade) {
   return all(`SELECT u.id, u.full_name, s.avatar, s.class_id, COALESCE(SUM(p.amount),0) total
@@ -71,10 +131,26 @@ export function jalaliMonthContext(todayStr = ymd()) {
   const pm = m === 1 ? 12 : m - 1;
   const curName = JMONTHS[m - 1];
   const prevName = JMONTHS[pm - 1];
+  // j2g آرایه [سال، ماه، روز] میلادی برمی‌گرداند؛ برای مقایسه و SQL باید رشته ISO باشد
+  const iso = (a) => `${a[0]}-${String(a[1]).padStart(2, '0')}-${String(a[2]).padStart(2, '0')}`;
   return {
-    y, m, curName, curLabel: `${curName} ${y}`, curStart: j2g(y, m, 1),
-    py, pm, prevName, prevLabel: `${prevName} ${py}`, prevStart: j2g(py, pm, 1),
+    y, m, curName, curLabel: `${curName} ${y}`, curStart: iso(j2g(y, m, 1)),
+    py, pm, prevName, prevLabel: `${prevName} ${py}`, prevStart: iso(j2g(py, pm, 1)),
   };
+}
+
+// فهرست N ماه شمسی اخیر با بازهٔ میلادی — برای تیک زدن واریزی چند ماه
+export function recentJalaliMonths(count = 6, todayStr = ymd()) {
+  const iso = (a) => `${a[0]}-${String(a[1]).padStart(2, '0')}-${String(a[2]).padStart(2, '0')}`;
+  const [cy, cm] = jMonthOf(todayStr);
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    let y = cy, m = cm - i;
+    while (m < 1) { m += 12; y -= 1; }
+    const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
+    out.push({ y, m, label: `${JMONTHS[m - 1]} ${y}`, start: iso(j2g(y, m, 1)), end: iso(j2g(ny, nm, 1)) });
+  }
+  return out;
 }
 
 export function isPaymentForPeriod(p, monthName, monthStart, nextMonthStart = null) {
@@ -176,37 +252,29 @@ export function announcementAudience(a) {
 }
 
 // ---------- آزمون ----------
-export function gradeExam(questions, answers) {
-  let correct = 0, wrong = 0, blank = 0;
-  const bySubject = {};
-  questions.forEach((q, i) => {
-    const a = answers[i];
-    const subj = q.subject || 'عمومی';
-    bySubject[subj] ??= { total: 0, correct: 0 };
-    bySubject[subj].total++;
-    if (a === null || a === undefined || a < 0) blank++;
-    else if (a === q.answer) { correct++; bySubject[subj].correct++; }
-    else wrong++;
-  });
-  const percent = questions.length ? Math.round((correct / questions.length) * 1000) / 10 : 0;
-  return { correct, wrong, blank, percent, bySubject };
+export function gradeExam(questions, answers, options) {
+  return scoreExam(questions, answers, options);
 }
 export const examPoints = (percent) => Math.round(percent / 10) + (percent >= 100 ? 5 : 0);
 
 export function saveExamResult(exam, studentId, answers, source) {
   const questions = JSON.parse(exam.questions);
-  const g = gradeExam(questions, answers);
-  const pts = examPoints(g.percent);
+  const g = gradeExam(questions, answers, {negativeMarking:!!exam.negative_marking});
+  const percent = g.percent;
+  const pts = examPoints(percent);
   tx(() => {
     run(`INSERT INTO exam_results (exam_id, student_id, answers, correct, wrong, blank, percent, points, source) VALUES (?,?,?,?,?,?,?,?,?)
       ON CONFLICT(exam_id, student_id) DO UPDATE SET answers=excluded.answers, correct=excluded.correct, wrong=excluded.wrong, blank=excluded.blank, percent=excluded.percent, points=excluded.points, source=excluded.source, created_at=datetime('now')`,
-    exam.id, studentId, JSON.stringify(answers), g.correct, g.wrong, g.blank, g.percent, pts, source);
+    exam.id, studentId, JSON.stringify(answers), g.correct, g.wrong, g.blank, percent, pts, source);
     run('DELETE FROM points WHERE student_id=? AND ref=?', studentId, `exam:${exam.id}`);
-    if (pts > 0) addPoints(studentId, pts, 'آزمون', `نتیجه آزمون «${exam.title}» (${g.percent}٪)`, `exam:${exam.id}`);
+    // اگر قبلاً غیبت ثبت شده بود، با شرکت در آزمون پاک می‌شود
+    run('DELETE FROM exam_absences WHERE exam_id=? AND student_id=?', exam.id, studentId);
+    run('DELETE FROM points WHERE student_id=? AND ref=?', studentId, `exam_absent:${exam.id}`);
+    if (pts > 0) addPoints(studentId, pts, 'آزمون', `نتیجه آزمون «${exam.title}» (${percent}٪)`, `exam:${exam.id}`);
   });
-  const rank = get('SELECT COUNT(*)+1 r FROM exam_results WHERE exam_id=? AND percent>?', exam.id, g.percent).r;
+  const rank = get('SELECT COUNT(*)+1 r FROM exam_results WHERE exam_id=? AND percent>?', exam.id, percent).r;
   const of = get('SELECT COUNT(*) n FROM exam_results WHERE exam_id=?', exam.id).n;
-  return { ...g, points: pts, rank, of };
+  return { ...g, percent, points: pts, rank, of };
 }
 
 // نمره هر درس (از ۲۰) به تفکیک ماه برای کارنامه و نمودار پیشرفت

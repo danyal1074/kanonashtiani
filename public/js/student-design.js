@@ -1,3 +1,4 @@
+import { nextLevelText, eliteRuleText } from './level-progress.js';
 import { studentAvatarAsset } from './student-avatars.js';
 import { studentArt, studentIcon, studentLogo, studentCenterTitle } from './student-icons.js';
 import { api, esc, fa, num, pct, $, $$, on, setHead, icon, isProfilePhoto, gradeName, WEEKDAYS, faWeekday, jdate, empty } from './core.js';
@@ -171,7 +172,7 @@ export async function library(el) {
   const draw=()=>{$('#studentMaterials',el).innerHTML=materialsHtml(d.materials.filter(m=>filter==='همه'||m.subject===filter));};draw();
   on(el,'click','[data-subject]',(_e,b)=>{filter=b.dataset.subject; $$('[data-subject]',el).forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-selected',String(x===b));});draw();});
 }
-const groups=[['آموزش و یادگیری',shortcuts.slice(0,4).concat([['/study','timer','مطالعه هفتگی','blue'],['/library','book','کتابخانه','purple'],['/textbooks','book','کتاب‌های درسی من','blue'],['/hoosh-studio','sparkles','استودیوی هوش','purple']])],['برنامه‌ریزی و مدیریت', [['/schedule','calendar','برنامه هفتگی','blue'],['/study','timer','برنامه مطالعه','blue'],['/announcements','bell','اعلان‌ها','gold'],['/counselor','user','گفت‌وگو با مشاور','blue']]],['گزارش و پیشرفت', [['/results','exam','گزارش‌ها','blue'],['/roadmap','trophy','رتبه و جایگاه','gold'],['/weekly-top','trophy','نفرات برتر هفتگی','gold'],['/path','compass','مسیر یادگیری من','purple'],['/records','receipt','نمرات و فاکتورها','blue']]],['امکانات تکمیلی', [['/games','gamepad','بازی آموزشی','purple'],['/shop','bag','فروشگاه کانون','gold'],['/profile','user','پروفایل من','blue'],['/payment','card','حق عضویت','gold'],['/messages','message','پیام‌ها','blue']]]];
+const groups=[['آموزش و یادگیری',shortcuts.slice(0,4).concat([shortcuts.find(([path]) => path === '/exam-center'),['/study','timer','مطالعه هفتگی','blue'],['/library','book','کتابخانه','purple'],['/textbooks','book','کتاب‌های درسی من','blue'],['/hoosh-studio','sparkles','استودیوی هوش','purple']])],['برنامه‌ریزی و مدیریت', [['/schedule','calendar','برنامه هفتگی','blue'],['/study','timer','برنامه مطالعه','blue'],['/announcements','bell','اعلان‌ها','gold'],['/counselor','user','گفت‌وگو با مشاور','blue']]],['گزارش و پیشرفت', [['/barpa','trophy','کارنامه برپا','gold'],['/results','exam','گزارش‌ها','blue'],['/roadmap','trophy','رتبه و جایگاه','gold'],['/weekly-top','trophy','نفرات برتر هفتگی','gold'],['/path','compass','مسیر یادگیری من','purple'],['/records','receipt','نمرات و فاکتورها','blue']]],['امکانات تکمیلی', [['/games','gamepad','بازی آموزشی','purple'],['/shop','bag','فروشگاه کانون','gold'],['/profile','user','پروفایل من','blue'],['/payment','card','حق عضویت','gold'],['/messages','message','پیام‌ها','blue']]]];
 export async function more(el) {
   setHead('موارد بیشتر','همه امکانات کانون، در دسترس تو');
   el.innerHTML=`<label class="student-search">${navIcon('search',20)}<input type="search" id="studentToolSearch" placeholder="جست‌وجو در امکانات…" aria-label="جست‌وجو در امکانات"></label><div class="student-more-groups">${groups.map(([title,items])=>`<section class="student-more-group"><h2>${title}</h2><div class="student-more-grid">${items.map(item=>tile(item)).join('')}</div></section>`).join('')}</div><p class="student-no-results muted center" hidden>موردی پیدا نشد.</p><div class="student-more-footer"><button type="button" class="pwa-install" data-pwa-install><img src="/icons/icon-192.png" alt="" width="28" height="28"><span>نصب در موبایل</span></button><a href="#/profile">حساب کاربری من</a><button class="btn ghost" id="studentLogout">خروج از حساب</button></div>`;
@@ -186,13 +187,40 @@ export async function roadmap(el) {
   const next = d.milestones.find(m=>m.level===d.level.index+1);
   el.innerHTML = `<div class="student-roadmap"><section class="student-panel student-road-hero"><div><small>سطح فعلی من</small><h2>${esc(d.level.name)}</h2><b>${num(d.current_points)} امتیاز</b><div class="student-progress" role="progressbar" aria-label="پیشرفت سطح فعلی" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${d.level.progress}"><i style="width:${d.level.progress}%"></i></div></div><img src="/img/visual-refresh/learning-path.webp" alt="" aria-hidden="true"></section>
     <div class="student-road-stats">${[['trophy','رتبه در پایه',num(dashboard.rank.rank)],['coin','امتیازهای من',num(d.current_points)],['crown','سطح رشد',num(d.level.index)],['target','نشان‌های من',num(unlocked)]].map(([image,label,value])=>`<div class="student-panel">${art(image)}<b>${label}</b><strong>${value}</strong></div>`).join('')}</div>
-    <a class="student-panel student-next-level" href="#/path">${art('target')}<div><h2>${next ? 'گام بعدی: '+esc(next.name) : 'به قله رسیدی!'}</h2><p>${next ? `${num(d.level.next.need)} امتیاز تا سطح بعد` : 'حالا وقت کشف یک مسیر تازه است'}</p><small>مشاهده مسیر یادگیری من ‹</small></div></a>
-    <details class="student-panel student-level-details"><summary>سطح‌ها و امتیازها</summary><ol class="student-milestones">${d.milestones.map(m=>`<li class="${m.is_unlocked?'unlocked':''}" ${m.is_current?'aria-current="step"':''}><span>${m.is_unlocked?navIcon('check',18):icon('lock',{size:20})}</span><div><b>${esc(m.name)} ${m.is_current?'<small>سطح فعلی</small>':''}</b><p>${esc(m.privilege)}</p></div><strong>${num(m.min_points)}</strong></li>`).join('')}</ol></details>
+    <a class="student-panel student-next-level" href="#/path">${art('target')}<div><h2>${next ? 'گام بعدی: '+esc(next.name) : 'به قله رسیدی!'}</h2><p>${next ? nextLevelText(d.level, num) : 'حالا وقت کشف یک مسیر تازه است'}</p><small>مشاهده مسیر یادگیری من ‹</small></div></a>
+    <p class="student-panel" role="note">${esc(eliteRuleText(d.level, num))}</p>
+    <details class="student-panel student-level-details"><summary>سطح‌ها و امتیازها</summary><ol class="student-milestones">${d.milestones.map(m=>`<li class="${m.is_unlocked?'unlocked':''}" ${m.is_current?'aria-current="step"':''}><span>${m.is_unlocked?navIcon('check',18):icon('lock',{size:20})}</span><div><b>${esc(m.name)} ${m.is_current?'<small>سطح فعلی</small>':''}</b><p>${esc(m.privilege)}</p></div><strong>${num(m.min_points)} امتیاز${m.min_active_days ? `<small style="display:block">و ${num(m.min_active_days)} روز فعالیت امتیازدار</small>` : ''}</strong></li>`).join('')}</ol></details>
     <section class="student-panel"><h2>${art('trophy')}نشان‌های من</h2><div class="student-badges">${d.badges.map(b=>`<div class="${b.unlocked?'unlocked':''}">${b.unlocked?art('trophy'):icon('lock',{size:44})}<b>${esc(b.title)}</b><small>${esc(b.desc)}</small><span>${b.unlocked?'دریافت شده':'قفل'}</span></div>`).join('')}</div></section></div>`;
 }
 
 export async function attendance(el) {
- const a=await api('/api/student/attendance');setHead('حضور و غیاب','سوابق ثبت‌شده ۹۰ روز اخیر');
- const status={present:'حاضر',absent:'غایب',excused:'غیبت موجه'};
- el.innerHTML=`<section class="student-panel"><h2>${art('calendar')}حضور و غیاب من</h2>${a.rows.map(r=>`<div class="student-list-row"><div><b>${jdate(r.date)}</b><small>${esc(r.class_name||'')}</small></div><strong>${status[r.status]}</strong></div>`).join('')||empty('calendar','هنوز سابقه‌ای ثبت نشده است')}</section>`;
+ const [a, excuses] = await Promise.all([api('/api/student/attendance'), api('/api/student/excuses').catch(() => [])]);
+ setHead('حضور و غیاب', 'سوابق ۹۰ روز اخیر و درخواست توجیه غیبت', '<button class="btn sm soft" id="newExcuse">درخواست توجیه غیبت</button>');
+ const status = { present: 'حاضر', late: 'تأخیر', absent: 'غایب', excused: 'غیبت موجه' };
+ const badge = { approved: ['green', 'تأیید شد'], rejected: ['red', 'رد شد'], pending: ['yellow', 'در انتظار'] };
+ const exHtml = excuses.length ? `<section class="student-panel"><h2>${art('receipt')}درخواست‌های توجیه</h2>${excuses.map((x) => `<div class="student-list-row"><div><b>${jdate(x.date)}</b><small>${esc(x.reason)}</small>${x.teacher_comment ? `<small>پاسخ معلم: ${esc(x.teacher_comment)}</small>` : ''}</div><span class="badge ${badge[x.status]?.[0] || 'yellow'}">${badge[x.status]?.[1] || 'در انتظار'}</span></div>`).join('')}</section>` : '';
+ el.innerHTML = exHtml + `<section class="student-panel"><h2>${art('calendar')}حضور و غیاب من</h2>${a.rows.map((r) => `<div class="student-list-row"><div><b>${jdate(r.date)}</b><small>${esc(r.class_name || '')}</small></div><strong>${status[r.status] || r.status}</strong></div>`).join('') || empty('calendar', 'هنوز سابقه‌ای ثبت نشده است')}</section>`;
+ const btn = $('#newExcuse', el);
+ if (btn) btn.onclick = () => modal({
+   title: 'درخواست توجیه غیبت',
+   body: `<form class="stack" id="exForm">
+     <div class="field"><label>تاریخ غیبت (شمسی)</label>${dateField('exDate', ymdOf(new Date()), { minYear: 1404, maxYear: 1406 })}</div>
+     <div class="field"><label>علت</label><textarea class="input" name="reason" required maxlength="500" placeholder="مثلاً: بیماری با گواهی پزشک"></textarea></div>
+     <div class="field"><label>فایل یا تصویر مدرک (اختیاری)</label><input class="input" type="file" id="exFile"></div>
+   </form>`,
+   onOpen: (m) => { m.__file = null; on(m, 'change', '#exFile', async (_e, inp) => { const file = inp.files && inp.files[0]; if (file) m.__file = await fileToData(file, 10); }); },
+   actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
+     label: 'ارسال درخواست', primary: true, onClick: async (m) => {
+       const f2 = formData($('#exForm', m));
+       const day = readDate(m, 'exDate');
+       if (!day) { toast('تاریخ را کامل کنید', 'err'); return false; }
+       if (!f2.reason || !f2.reason.trim()) { toast('علت غیبت را بنویسید', 'err'); return false; }
+       await post('/api/student/excuses', { date: day, reason: f2.reason, file: m.__file || undefined });
+       toast('درخواست ثبت شد؛ منتظر بررسی معلم باش', 'ok');
+       attendance(el);
+       return true;
+     },
+   }],
+ });
 }
+

@@ -211,6 +211,7 @@ CREATE TABLE IF NOT EXISTS pomodoros (
   student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   subject TEXT NOT NULL,
   minutes INTEGER NOT NULL,
+  tests INTEGER,
   date TEXT NOT NULL,
   created_at TEXT DEFAULT (datetime('now'))
 );
@@ -1151,6 +1152,286 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
     if (!cols.includes('starts_at')) database.exec('ALTER TABLE exams ADD COLUMN starts_at TEXT');
     if (!cols.includes('shuffle_questions')) database.exec('ALTER TABLE exams ADD COLUMN shuffle_questions INTEGER DEFAULT 0');
   },
+  // نسخه ۳۶: همایش‌های والدین و ثبت حضور (مبنای امتیاز مثبت)
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS seminars (
+        id INTEGER PRIMARY KEY,
+        center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        held_at TEXT NOT NULL,
+        location TEXT,
+        points INTEGER NOT NULL DEFAULT 10,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS ix_seminars_center ON seminars(center_id, held_at DESC);
+      CREATE TABLE IF NOT EXISTS seminar_attendance (
+        seminar_id INTEGER NOT NULL REFERENCES seminars(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        status TEXT NOT NULL CHECK (status IN ('present', 'absent', 'excused')) DEFAULT 'present',
+        marked_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT DEFAULT (datetime('now')),
+        PRIMARY KEY (seminar_id, student_id)
+      );
+      CREATE INDEX IF NOT EXISTS ix_seminar_att_student ON seminar_attendance(student_id);
+    `);
+  },
+  // نسخه ۳۷: ثبت غیبت در آزمون (مبنای امتیاز منفی)
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS exam_absences (
+        exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        marked_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT DEFAULT (datetime('now')),
+        PRIMARY KEY (exam_id, student_id)
+      );
+      CREATE INDEX IF NOT EXISTS ix_exam_abs_student ON exam_absences(student_id);
+    `);
+  },
+  // نسخه ۳۸: زمان آخرین مشاهدهٔ هر بخش (برای نشان/بج منو)
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS notif_seen (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        key TEXT NOT NULL,
+        seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (user_id, key)
+      );
+    `);
+  },
+  // نسخه ۳۹: قواعد آزمون (نمرهٔ منفی، یک‌بار شرکت، ادامه، ورود با تأخیر) و رویدادهای نظارتی
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(exams)').all().map((c) => c.name);
+    if (!cols.includes('negative_marking')) database.exec('ALTER TABLE exams ADD COLUMN negative_marking INTEGER DEFAULT 0');
+    if (!cols.includes('single_attempt')) database.exec('ALTER TABLE exams ADD COLUMN single_attempt INTEGER DEFAULT 0');
+    if (!cols.includes('resume_allowed')) database.exec('ALTER TABLE exams ADD COLUMN resume_allowed INTEGER DEFAULT 1');
+    if (!cols.includes('late_entry_min')) database.exec('ALTER TABLE exams ADD COLUMN late_entry_min INTEGER DEFAULT 0');
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS exam_events (
+        id INTEGER PRIMARY KEY,
+        exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        detail TEXT,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS ix_exam_events ON exam_events(exam_id, student_id);
+    `);
+  },
+  // نسخه ۴۰: لینک اختصاصی آزمون (برای پوستر اطلاع‌رسانی و اشتراک‌گذاری)
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(exams)').all().map((c) => c.name);
+    if (!cols.includes('share_token')) database.exec('ALTER TABLE exams ADD COLUMN share_token TEXT');
+    database.exec('CREATE UNIQUE INDEX IF NOT EXISTS ux_exams_share ON exams(share_token) WHERE share_token IS NOT NULL');
+  },
+  // نسخه ۴۱: آزمون تشریحی + نحوهٔ نمایش کارنامه
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(exams)').all().map((c) => c.name);
+    if (!cols.includes('descriptive')) database.exec('ALTER TABLE exams ADD COLUMN descriptive INTEGER DEFAULT 0');
+    if (!cols.includes('report_mode')) database.exec("ALTER TABLE exams ADD COLUMN report_mode TEXT DEFAULT 'full'");
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS exam_text_answers (
+        exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        answers_json TEXT NOT NULL DEFAULT '[]',
+        score REAL,
+        feedback TEXT,
+        graded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        graded_at TEXT,
+        created_at TEXT DEFAULT (datetime('now')),
+        PRIMARY KEY (exam_id, student_id)
+      );
+      CREATE INDEX IF NOT EXISTS ix_exam_text_review ON exam_text_answers(exam_id, graded_at);
+    `);
+  },
+  // نسخه ۴۲: پیوست فایل برای تکالیف
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(assignments)').all().map((c) => c.name);
+    if (!cols.includes('attachment_path')) database.exec('ALTER TABLE assignments ADD COLUMN attachment_path TEXT');
+    if (!cols.includes('attachment_name')) database.exec('ALTER TABLE assignments ADD COLUMN attachment_name TEXT');
+  },
+  // نسخه ۴۳: چند دفترچهٔ PDF برای آزمون
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(exams)').all().map((c) => c.name);
+    if (!cols.includes('pdf_paths')) database.exec("ALTER TABLE exams ADD COLUMN pdf_paths TEXT DEFAULT '[]'");
+  },
+  // نسخه ۴۴: بایگانی دانش‌آموزان حذف‌شده
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+    if (!cols.includes('archived_at')) database.exec('ALTER TABLE users ADD COLUMN archived_at TEXT');
+    if (!cols.includes('archived_by')) database.exec('ALTER TABLE users ADD COLUMN archived_by INTEGER');
+  },
+  // نسخه ۴۵: جلسات کلاس آنلاین معلم
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS online_sessions (
+        id INTEGER PRIMARY KEY,
+        center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+        class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+        teacher_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        room_url TEXT NOT NULL,
+        starts_at TEXT NOT NULL,
+        duration_min INTEGER DEFAULT 60,
+        ended_at TEXT,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS ix_online_sessions ON online_sessions(class_id, starts_at);
+    `);
+  },
+  // نسخه ۴۶: تضمین وجود جدول جلسات کلاس آنلاین (برای پایگاه‌داده‌های موجود)
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS online_sessions (
+        id INTEGER PRIMARY KEY,
+        center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+        class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+        teacher_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        room_url TEXT NOT NULL,
+        starts_at TEXT NOT NULL,
+        duration_min INTEGER DEFAULT 60,
+        ended_at TEXT,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS ix_online_sessions ON online_sessions(class_id, starts_at);
+    `);
+  },
+  // نسخه ۴۷: رمز جلسهٔ آنلاین و ثبت حضور در کلاس آنلاین
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(online_sessions)').all().map((c) => c.name);
+    if (!cols.includes('passcode')) database.exec('ALTER TABLE online_sessions ADD COLUMN passcode TEXT');
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS online_attendance (
+        id INTEGER PRIMARY KEY,
+        session_id INTEGER NOT NULL REFERENCES online_sessions(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        joined_at TEXT DEFAULT (datetime('now')),
+        left_at TEXT
+      );
+      CREATE INDEX IF NOT EXISTS ix_online_attendance ON online_attendance(session_id, user_id);
+    `);
+  },
+  // نسخه ۴۸: هدف‌گیری کلاسی برای فایل‌های آموزشی
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(materials)').all().map((c) => c.name);
+    if (!cols.includes('class_id')) database.exec('ALTER TABLE materials ADD COLUMN class_id INTEGER');
+  },
+  // نسخه ۴۹: آزمون جبرانی برای غایبان
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(exams)').all().map((c) => c.name);
+    if (!cols.includes('makeup_students')) database.exec('ALTER TABLE exams ADD COLUMN makeup_students TEXT');
+  },
+  // نسخه ۵۰: افزودن وضعیت «تأخیر» به حضور و غیاب
+  (database) => {
+    const row = database.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='attendance'").get();
+    if (!row || row.sql.includes("'late'")) return;
+    database.exec(`
+      ALTER TABLE attendance RENAME TO attendance_old;
+      CREATE TABLE attendance (
+        id INTEGER PRIMARY KEY,
+        class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        date TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('present','late','absent','excused')),
+        sms_sent INTEGER DEFAULT 0,
+        teacher_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        UNIQUE (class_id, student_id, date)
+      );
+      INSERT INTO attendance (id, class_id, student_id, date, status, sms_sent, teacher_id)
+        SELECT id, class_id, student_id, date, status, sms_sent, teacher_id FROM attendance_old;
+      DROP TABLE attendance_old;
+      CREATE INDEX IF NOT EXISTS ix_att_date ON attendance(date);
+    `);
+  },
+  // نسخه ۵۱: توجیه غیبت و پیش‌نویس پاسخ آزمون
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS attendance_excuses (
+        id INTEGER PRIMARY KEY,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        class_id INTEGER REFERENCES classes(id) ON DELETE SET NULL,
+        date TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        file_path TEXT,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+        teacher_comment TEXT,
+        reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        reviewed_at TEXT,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS ix_excuses_student ON attendance_excuses(student_id, date);
+      CREATE TABLE IF NOT EXISTS exam_drafts (
+        exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        answers_json TEXT NOT NULL,
+        updated_at TEXT DEFAULT (datetime('now')),
+        PRIMARY KEY (exam_id, student_id)
+      );
+    `);
+  },
+  // نسخه ۵۲: فیلدهای کامل جلسهٔ مشاوره
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(counselor_sessions)').all().map((c) => c.name);
+    const add = (name, def) => { if (!cols.includes(name)) database.exec(`ALTER TABLE counselor_sessions ADD COLUMN ${name} ${def}`); };
+    add('kind', "TEXT DEFAULT 'in_person'");
+    add('duration_min', 'INTEGER DEFAULT 30');
+    add('attendee', "TEXT DEFAULT 'student'");
+    add('outcome', 'TEXT');
+    add('next_action', 'TEXT');
+    add('next_action_at', 'TEXT');
+    add('reminded_at', 'TEXT');
+  },
+  // نسخه ۵۳: هدف درصدی دانش‌آموز برای مشاور
+  (database) => {
+    database.exec(`CREATE TABLE IF NOT EXISTS counselor_goals (
+      student_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      target_percent REAL NOT NULL DEFAULT 65,
+      note TEXT,
+      updated_at TEXT DEFAULT (datetime('now'))
+    )`);
+  },
+  // نسخه ۵۴: هدف‌گیری فردی تکلیف
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(assignments)').all().map((c) => c.name);
+    if (!cols.includes('target_students')) database.exec('ALTER TABLE assignments ADD COLUMN target_students TEXT');
+  },
+  // نسخه ۵۵: هدف‌گیری فردی جلسهٔ آنلاین
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(online_sessions)').all().map((c) => c.name);
+    if (!cols.includes('target_students')) database.exec('ALTER TABLE online_sessions ADD COLUMN target_students TEXT');
+  },
+  // نسخه ۵۶: آخرین نام کاربری و رمز تغییر یافتهٔ دانش‌آموز برای نمایش به مدیر
+  (database) => {
+    database.exec(`CREATE TABLE IF NOT EXISTS student_credentials (
+      student_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      username TEXT,
+      password_enc TEXT,
+      changed_by INTEGER,
+      updated_at TEXT DEFAULT (datetime('now'))
+    )`);
+  },
+
+  // نسخه ۵۷: آخرین بازدید کاربر از سامانه
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+    if (!cols.includes('last_seen_at')) database.exec('ALTER TABLE users ADD COLUMN last_seen_at TEXT');
+  },
+
+  // نسخه ۵۸: چند پیوست برای تکلیف، با پشتیبانی از پایگاه‌هایی که قبلاً این ستون را ساخته‌اند
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(submissions)').all();
+    if (!cols.some((column) => column.name === 'files_json')) database.exec('ALTER TABLE submissions ADD COLUMN files_json TEXT');
+  },
+  // تعداد تست هر جلسه؛ مقدار خالی برای جلسه‌هایی است که تعدادی برایشان ثبت نشده است.
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(pomodoros)').all();
+    if (!cols.some((column) => column.name === 'tests')) database.exec('ALTER TABLE pomodoros ADD COLUMN tests INTEGER');
+  },
+  // Merge divergent demo schema: repair main migrations skipped by old demo version numbers.
+  (database) => { for (let i = 33; i < 37; i++) migrations[i](database); },
   // نسخه ۳۶: آینهٔ کلاس‌های «کلاس مجازی» در پنل (فقط-خواندنی از کلاس مجازی) + عضویت دانش‌آموزان
   (database) => {
     database.exec(`
@@ -1333,6 +1614,12 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
 
 export function migrate(database = db) {
   let version = Number(database.prepare('PRAGMA user_version').get()?.user_version || 0);
+  // اگر شمارهٔ نسخه از تعداد مهاجرت‌ها جلو زده باشد (بازآرایی گذشته)، آن را هم‌تراز می‌کنیم تا مهاجرت‌های بعدی اجرا شوند
+  if (version > migrations.length) {
+    console.warn(`[migrations] user_version=${version} > ${migrations.length}; هم‌ترازی به ${migrations.length}`);
+    database.exec(`PRAGMA user_version = ${migrations.length}`);
+    version = migrations.length;
+  }
   for (let i = version; i < migrations.length; i++) {
     const nextVersion = i + 1;
     const foreignKeys = Number(database.prepare('PRAGMA foreign_keys').get().foreign_keys);

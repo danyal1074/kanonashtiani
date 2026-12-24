@@ -1,6 +1,6 @@
 /* صفحه ورود (طراحی مرجع: docs/design-reference/login-redesign.png) — فرم سفید در راست، تصویرسازی روی زمینه نعنایی در چپ */
 .lg-wrap {
-  --lg-navy: #1b2550; --lg-ink: #3b4566; --lg-muted: #6b7591; --lg-line: #dfe4ec;
+  --lg-navy: #1b2550; --lg-ink: #3b4566; --lg-muted: #626d8c; --lg-line: #dfe4ec;
   --lg-green: #0e7a5f; --lg-green-d: #0a634d; --lg-green-50: #effaf6; --lg-orange: #f39a1d; --lg-mint: #e3f6ee;
   min-height: 100vh; display: grid; grid-template-columns: minmax(440px, 46%) minmax(0, 1fr); background: #fff; color: var(--lg-ink);
 }

@@ -45,10 +45,12 @@ for (const [role, s] of Object.entries(S)) {
   if (role === 'locked') continue;
   for (const [area, p] of Object.entries(AREAS)) {
     const r = await call(s.ck, 'GET', p);
-    const want = area === role ? 200 : 403;
+    const canUseExamOverview = area === 'teacher' && ['manager', 'admin'].includes(role);
+    const want = area === role || canUseExamOverview ? 200 : 403;
     check(`${role} → ${area}`, r.status === want, `انتظار ${want} گرفت ${r.status}`);
   }
 }
+for (const role of ['student','manager','admin']) check(`teacher-only schedule rejects ${role}`, (await call(S[role].ck, 'GET', '/api/teacher/schedule')).status === 403);
 for (const [area, p] of Object.entries(AREAS)) check(`بدون ورود → ${area}`, (await call(null, 'GET', p)).status === 401);
 
 // Student layouts use the authenticated grade, and attendance is always student-scoped.
@@ -82,6 +84,60 @@ const noteSubmission = await call(elementarySession.ck, 'POST', `/api/student/as
 check('ارسال تکلیف فقط با یادداشت بدون پیوست', noteSubmission.status === 200);
 const submittedNote = (await call(elementarySession.ck, 'GET', '/api/student/assignments')).data.find(a => a.id === elementaryAssignment.id);
 check('یادداشت تکلیف بدون فایل در پایگاه داده ذخیره می‌شود', !!submittedNote.sub_id && submittedNote.note === 'پاسخ متنی تکلیف، بدون پیوست' && submittedNote.file_path === null && submittedNote.file_name === null);
+
+// The first attachment alone exceeds both previous upload limits.
+const gradeSevenAssignments = await call(S.student.ck, 'GET', '/api/student/assignments');
+const teacherAssignments = await call(S.teacher.ck, 'GET', '/api/teacher/assignments');
+const photoAssignment = gradeSevenAssignments.data.find(a =>
+  !a.sub_id && teacherAssignments.data.some(t => t.id === a.id));
+const files = [
+  { name: 'page-1.jpg', size: 26 * 1024 * 1024, type: '' },
+  { name: 'page-2.png', size: 5 * 1024 * 1024, type: 'application/octet-stream' },
+  { name: 'page-3.heic', size: 24, type: 'application/octet-stream' },
+];
+const photoPayload = (parts, cookie = S.student.ck) => {
+  const metadata = Buffer.from(JSON.stringify({ note: 'پاسخ چند صفحه‌ای', files }));
+  return {
+    method: 'POST',
+    headers: { Cookie: cookie, 'Content-Type': 'application/octet-stream', 'X-Assignment-Metadata-Length': String(metadata.length) },
+    body: new Blob([metadata, ...parts]),
+  };
+};
+const uploadEndpoint = `${B}/api/student/assignments/${photoAssignment.id}/submit-files`;
+const photoContents = files.map(({ size }, index) => Buffer.alloc(size, index + 1));
+Buffer.from([0xff, 0xd8, 0xff]).copy(photoContents[0]);
+Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(photoContents[1]);
+Buffer.from('00000018667479706d696631000000006d69663168656963', 'hex').copy(photoContents[2]);
+const priorUploads = fs.readdirSync(env.ROSHD_UPLOAD_DIR).sort();
+const mislabeled = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+const mislabeledMetadata = Buffer.from(JSON.stringify({
+  files: [{ name: 'fake.jpg', size: mislabeled.length, type: 'application/octet-stream' }],
+}));
+const rejectedPhoto = await fetch(uploadEndpoint, {
+  method: 'POST',
+  headers: { Cookie: S.student.ck, 'Content-Type': 'application/octet-stream', 'X-Assignment-Metadata-Length': String(mislabeledMetadata.length) },
+  body: new Blob([mislabeledMetadata, mislabeled]),
+});
+check('پسوند عکس برای پذیرفتن فایل نامعتبر کافی نیست', rejectedPhoto.status === 400, rejectedPhoto.status);
+const incomplete = await fetch(uploadEndpoint, photoPayload([photoContents[0], Buffer.alloc(1)]));
+const remainingUploads = fs.readdirSync(env.ROSHD_UPLOAD_DIR).sort();
+check('ارسال ناقص فایل ذخیره نمی‌کند', incomplete.status === 400 && JSON.stringify(remainingUploads) === JSON.stringify(priorUploads), incomplete.status);
+const multiSubmission = await fetch(uploadEndpoint, photoPayload(photoContents));
+check('ارسال یک تکلیف پایه هفتم با دو پیوست', multiSubmission.status === 200, multiSubmission.status);
+const assignmentReview = await call(S.teacher.ck, 'GET', `/api/teacher/assignments/${photoAssignment.id}`);
+const reviewedFiles = assignmentReview.data?.students?.find(s => s.files?.[0]?.file_name === files[0].name)?.files ?? [];
+check('هر دو پیوست در نمای معلم ثبت شده‌اند', reviewedFiles.map(f => f.file_name).join() === files.map(f => f.name).join());
+for (const [index, file] of reviewedFiles.entries()) {
+  const photo = await fetch(B + '/uploads/' + file.file_path, { headers: { Cookie: S.teacher.ck } });
+  const expectedType = ['image/jpeg', 'image/png', 'image/heic'][index];
+  check(`معلم می‌تواند ${file.file_name} را دریافت کند`, photo.ok && photo.headers.get('content-type') === expectedType && Buffer.from(await photo.arrayBuffer()).equals(photoContents[index]));
+}
+const elementaryUpload = await fetch(`${B}/api/student/assignments/${elementaryAssignment.id}/submit-files`, photoPayload(photoContents, elementarySession.ck));
+check('ارسال عکس‌های گوشی از حساب دانش‌آموز دبستان', elementaryUpload.ok, elementaryUpload.status);
+const assignmentDb = new DatabaseSync(path.join(env.ROSHD_DATA_DIR, 'roshd.db'), { readOnly: true });
+const primaryFiles = assignmentDb.prepare('SELECT files_json FROM submissions WHERE id=?').get(submittedNote.sub_id);
+check('همه پیوست‌ها در تکلیف دبستان ثبت شده‌اند', JSON.parse(primaryFiles?.files_json || '[]').map(file => file.file_name).join() === files.map(file => file.name).join());
+assignmentDb.close();
 
 
 // قفل پنل دانش‌آموز بدهکار: داشبورد قفل، پرداخت باز
@@ -373,7 +429,7 @@ check('بند ۱۱: خودسنجی بدون پاسخ دادن به حداقل ن
 // خودسنجی با پاسخ به بیش از نصف سوالات
 const selfEx2 = (await call(S.student.ck, 'POST', '/api/student/self-exams', { subject: 'ریاضی', count: 6, duration_minutes: 15 })).data;
 const selfSubValid = await call(S.student.ck, 'POST', `/api/student/self-exams/${selfEx2.id}/submit`, { answers: { 1: 1, 2: 1, 3: 1, 4: 1 } });
-check('بند ۱۱: خودسنجی با پاسخ به بیش از نصف سوالات امتیاز دریافت می‌کند', selfSubValid.status === 200 && selfSubValid.data.pointsAwarded > 0);
+check('بند ۱۱: خودسنجی طبق قانون جدید حتی با بیش از نصف پاسخ امتیاز ندارد', selfSubValid.status === 200 && selfSubValid.data.pointsAwarded === 0);
 
 // [بند ۱۲] ثبت آزمون آنلاین: جلوگیری از ثبت پس از اتمام مهلت آزمون
 const overdueExam = (await call(S.student.ck, 'GET', '/api/student/exams')).data.find(e => e.percent == null);

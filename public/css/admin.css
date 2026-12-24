@@ -10,7 +10,7 @@ body:is(.manager-ui, .teacher-minimal).look-new {
   --brand: #0B6B70; --brand-600: #0E7C82; --brand-700: #0A5A5F; --brand-900: #073F44; --brand-50: #EEF7F7; --brand-100: #DCEEEE;
   --amber: #E3A33B; --amber-soft: #FDF3DE; --amber-ink: #8A5A0B;
   --green: #12805C; --green-soft: #E3F4EC; --red: #C93B31; --red-soft: #FBE9E7; --blue: #2F5FB3; --blue-soft: #E8EFFA;
-  --ink: #0F1B2D; --ink-2: #364357; --muted: #66748A; --faint: #98A2B3;
+  --ink: #0F1B2D; --ink-2: #364357; --muted: #5D6B81; --faint: #98A2B3;
   --line: #E7EBF0; --line-strong: #D5DCE6; --bg: #F5F7F9; --surface: #FFFFFF; --surface-2: #F9FAFB;
   /* نگاشت به نام‌هایی که اجزای قدیمی استفاده می‌کنند */
   --primary: var(--brand); --primary-hover: var(--brand-700); --primary-soft: var(--brand-50); --primary-2: var(--brand-600);
@@ -31,7 +31,7 @@ body:is(.manager-ui, .teacher-minimal).look-new {
 /* طرح B — آموزشی گرم: ساید‌بار فیروزه‌ای تیره، کارت‌های نرم‌تر، رنگ‌های پررنگ‌تر */
 body:is(.manager-ui, .teacher-minimal).look-new[data-concept="b"] {
   --bg: #F3F7F6; --r-card: 16px; --r-ctl: 11px; --card-border: #E0EAE8; --card-shadow: 0 1px 2px rgba(7,63,68,.05), 0 10px 28px -14px rgba(7,63,68,.16);
-  --sb-bg: #083F44; --sb-ink: #CFE5E4; --sb-muted: #7EA9A8; --sb-line: rgba(255,255,255,.12); --sb-hover: rgba(255,255,255,.08); --sb-active-bg: rgba(255,255,255,.14); --sb-active-ink: #fff; --sb-bar: var(--amber);
+  --sb-bg: #083F44; --sb-ink: #CFE5E4; --sb-muted: #9CC6C4; --sb-line: rgba(255,255,255,.12); --sb-hover: rgba(255,255,255,.08); --sb-active-bg: rgba(255,255,255,.14); --sb-active-ink: #fff; --sb-bar: var(--amber);
 }
 :is(.manager-ui, .teacher-minimal).look-new .ic { flex: none; vertical-align: middle; }
 :is(.manager-ui, .teacher-minimal).look-new ::selection { background: var(--brand-100); }

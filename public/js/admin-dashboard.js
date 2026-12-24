@@ -26,10 +26,11 @@ export async function adminHome(el, _p, me) {
       $('#adRetry', body).onclick = () => { body.innerHTML = '<div class="ad-skel"></div>'; load(); };
       return;
     }
-    paint(d, await dashP);
+    const ops = await api('/api/manager/alerts').catch(() => []);
+    paint(d, await dashP, ops);
   }
 
-  function paint(d, dash) {
+  function paint(d, dash, ops = []) {
     const k = d.kpi, c = d.collection, g0 = { paid: c.paid, pending: c.pending, unpaid: c.unpaid };
     const sel = `<select class="ad-sel" id="adGrade" aria-label="فیلتر پایه"><option value="">همهٔ پایه‌ها</option>${[4, 5, 6, 7, 8, 9].map((g) => `<option value="${g}" ${String(f.grade) === String(g) ? 'selected' : ''}>پایه ${gradeName(g)}</option>`).join('')}</select>`;
     const rng = `<select class="ad-sel" id="adDays" aria-label="بازهٔ حضور و غیاب">${[7, 14, 30].map((n) => `<option value="${n}" ${f.days === n ? 'selected' : ''}>${fa(n)} روز اخیر</option>`).join('')}</select>`;
@@ -51,7 +52,7 @@ export async function adminHome(el, _p, me) {
         ${card('ad-col-6', 'روند حضور', `درصد حضور در ${fa(d.days)} روز اخیر · «با اطلاع» جزو حاضران نیست · محور از ۵۰٪ شروع می‌شود`, '<div id="chAtt" class="ch"></div><div class="ad-sec" style="margin-top:6px">کمترین حضور بین کلاس‌ها (۳۰ روز)</div><div id="chAttCls"></div>')}
         ${card('ad-col-4', 'رشد دانش‌آموزان', 'ثبت‌نام جدید و جمع دانش‌آموزان فعال', '<div id="chGrow" class="ch"></div>')}
         ${card('ad-col-4', 'عملکرد آموزشی', `میانگین درصد آزمون‌ها (${fa(d.academic.n)} نتیجه)`, '<div id="chAcad"></div><div class="ad-sec" style="margin:8px 0 4px">توزیع نتایج</div><div id="chDist"></div>')}
-        ${card('ad-col-4', 'هشدارهای مهم', '', d.alerts.length ? `<ul class="ad-alerts">${d.alerts.map((a) => `<li><span class="tag ${a.tone === 'warn' ? '' : a.tone}"></span><a href="${a.href}">${esc(fa(a.text))}</a>${icon('chevron-left', { size: 15 })}</li>`).join('')}</ul>` : empty('check-circle', 'هشدار فعالی وجود ندارد'))}
+        ${card('ad-col-4', 'هشدارهای مهم', '', (d.alerts.length || ops.length) ? `<ul class="ad-alerts">${[...d.alerts, ...ops.map((o) => ({ text: `${o.label}: ${o.count}`, href: o.href, tone: 'bad' }))].map((a) => `<li><span class="tag ${a.tone === 'warn' ? '' : a.tone}"></span><a href="${a.href}">${esc(fa(a.text))}</a>${icon('chevron-left', { size: 15 })}</li>`).join('')}</ul>` : empty('check-circle', 'هشدار فعالی وجود ندارد'))}
         ${card('ad-col-6', 'غایبان امروز', 'پیامک به والدین با یک کلیک', absentHtml(dash), dash?.absents?.some((a) => a.status === 'absent' && !a.sms_sent) ? `<button class="btn sm soft" id="adSmsAll">ارسال به همه</button>` : '')}
         ${card('ad-col-6', 'فعالیت‌های اخیر', '', d.recent.length ? `<ul class="ad-feed">${d.recent.map((r) => `<li><span class="fi">${icon(ICON_OF[r.kind] || 'info', { size: 16 })}</span><a>${esc(r.text)}</a><small>${timeAgo(r.t)}</small></li>`).join('')}</ul>` : empty('inbox', 'هنوز فعالیتی ثبت نشده'))}
       </div>`;

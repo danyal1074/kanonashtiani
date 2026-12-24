@@ -7,12 +7,14 @@ import { CURATED_QUESTIONS } from '../self_exam.js';
 import { all, get, run, tx, ROOT, DATA_DIR } from '../db.js';
 import { COOKIE, isHttps, serveFile, parseCookies } from '../http.js';
 import { fail, hashPasswordAsync, verifyPasswordAsync, needsRehash, signToken, readToken, ymd, jMonthOf, toEnDigits, clampStr, normalizeIranianMobile, normalizeNationalCode, randomCode, saveUpload } from '../util.js';
-import { feeStatus, announcementsFor, contactsOf, levelOf, totalPoints } from '../logic.js';
 import { saveUserPasswordVault } from '../credentials-vault.js';
-import { counselorCanSee, counselorScope } from '../counselor-access.js';
-import { canReadStudentReport } from '../record-access.js';
+import { feeStatus, announcementsFor, contactsOf, studentLevel, totalPoints } from '../logic.js';
 import { unreadGroupsCount, unreadPvCount } from '../group-access.js';
 import { recordStudentActivity } from '../activity.js';
+import { notificationCounts, markNotifSeen, NOTIF_KEYS } from '../notifications.js';
+import { counselorCanSee, counselorScope } from '../counselor-access.js';
+import { canReadStudentReport } from '../record-access.js';
+import { recordStudentCredentials } from '../student-credentials.js';
 
 // محدودیت تلاش ناموفق ورود: هر (آی‌پی، شناسه) ۸ بار در ۱۰ دقیقه؛ و سقف کلی هر آی‌پی (مدرسه‌ای با ده‌ها دانش‌آموز پشت یک آی‌پی)
 const attempts = new Map();
@@ -110,16 +112,15 @@ export default function register(r) {
     if (u.role === 'student') {
       const s = studentInfo(u.id);
       const total = totalPoints(u.id);
-      out.student = s ? { grade: s.grade, class_id: s.class_id, class_name: s.class_name, school: s.school, profile_done: true, missing: profileMissing(s), avatar: s.avatar, birthday: isBirthday(s.birth_date), points: total, level: levelOf(total) } : { grade: 7, class_id: null, class_name: null, school: '', avatar: 'sprout', birthday: false, points: total, level: levelOf(total) };
+      out.student = s ? { grade: s.grade, class_id: s.class_id, class_name: s.class_name, school: s.school, profile_done: true, missing: profileMissing(s), avatar: s.avatar, birthday: isBirthday(s.birth_date), points: total, level: studentLevel(u.id, total) } : { grade: 7, class_id: null, class_name: null, school: '', avatar: 'sprout', birthday: false, points: total, level: studentLevel(u.id, total) };
       out.fee = feeStatus(u.id);
     }
     if (u.role === 'parent') out.children = all(`SELECT u.id, u.full_name, s.grade, s.avatar, c.name class_name FROM parent_children pc JOIN users u ON u.id=pc.student_id JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id WHERE pc.parent_id=? ORDER BY s.grade`, u.id);
     out.unseen = u.role === 'manager' || u.role === 'admin' ? [] : announcementsFor(u).filter((a) => !a.seen_at).reverse();
-    const directUnread = get('SELECT COUNT(*) n FROM messages WHERE to_id=? AND read_at IS NULL', u.id).n;
-    out.unread_direct = directUnread;
+    out.unread_direct = get('SELECT COUNT(*) n FROM messages WHERE to_id=? AND read_at IS NULL', u.id).n;
     out.unread_groups = unreadGroupsCount(u);
     out.unread_pv = unreadPvCount(u);
-    out.unread = directUnread + out.unread_groups + out.unread_pv;
+    out.unread = out.unread_direct + out.unread_groups + out.unread_pv;
     if (['student', 'teacher', 'manager', 'admin'].includes(u.role)) out.textbooks_enabled = availableTextbooks(u).length > 0;
     // معلم بدون انتخاب قبلی، همان ظاهر فانتزی فعلی را می‌بیند.
     if (['manager', 'teacher'].includes(u.role)) {
@@ -134,12 +135,12 @@ export default function register(r) {
   });
 
   r.post('/api/me/ping', { allowLocked: true }, (ctx) => {
-    if (ctx.user?.role === 'student' && !ctx.impersonator) {
-      recordStudentActivity(ctx.user, clampStr(ctx.body?.page || '/home', 80), { force: true });
+    if (!ctx.impersonator) {
+      try { run("UPDATE users SET last_seen_at=datetime('now') WHERE id=?", ctx.user.id); } catch { /* ignore */ }
+      if (ctx.user.role === 'student') recordStudentActivity(ctx.user, clampStr(ctx.body?.page || '/home', 80), { force: true });
     }
     return { ok: true };
   });
-
   r.post('/api/me/password', { allowLocked: true }, async (ctx) => {
     const { current, next } = ctx.body;
     const row = get('SELECT pass_hash, national_code FROM users WHERE id=?', ctx.user.id);
@@ -148,8 +149,18 @@ export default function register(r) {
     if (ctx.user.must_change_password && row.national_code && toEnDigits(String(next)) === row.national_code) fail(400, 'رمز جدید نباید با رمز اولیه یکسان باشد');
     const h = await hashPasswordAsync(next);
     run('UPDATE users SET pass_hash=?, must_change_password=0 WHERE id=?', h, ctx.user.id); if (ctx.user) ctx.user.must_change_password = 0;
+      if (ctx.user.role === 'student') { const un = get('SELECT username FROM users WHERE id=?', ctx.user.id)?.username; recordStudentCredentials(ctx.user.id, un, next, ctx.user.id); }
     setSession(ctx, { id: ctx.user.id, pass_hash: h });
     return { ok: true };
+  });
+
+  // ---------- نشان (بج) منو برای همهٔ موضوعات ----------
+  r.get('/api/notifications', { allowLocked: true }, (ctx) => notificationCounts(ctx.user));
+  r.post('/api/notifications/seen', { allowLocked: true }, (ctx) => {
+    const key = String(ctx.body?.key || '');
+    if (!NOTIF_KEYS.includes(key)) fail(400, 'کلید اعلان نامعتبر است');
+    const marked = markNotifSeen(ctx.user.id, key);
+    return { ok: marked, counts: notificationCounts(ctx.user) };
   });
 
   r.put('/api/me/avatar', { roles: ['student'] }, (ctx) => {

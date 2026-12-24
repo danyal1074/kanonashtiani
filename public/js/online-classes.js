@@ -7,7 +7,9 @@ const row = (c) => {
   const meta = [c.subject, c.topic, c.grade ? `پایه ${fa(c.grade)}` : '', c.teacherName ? `معلم: ${c.teacherName}` : '', c.durationMinutes ? `${fa(c.durationMinutes)} دقیقه` : ''].filter(Boolean).map(esc).join(' · ');
   return `<div class="student-list-row" data-online-class="${esc(c.classId)}">
     <div style="flex:1;min-width:0"><b>${esc(c.title)}</b> ${c.live ? '<span class="badge green">زنده</span>' : '<span class="badge">پیش‌رو</span>'}<small>${meta}</small><small>${when}</small></div>
-    <button type="button" class="btn ${c.live ? 'primary' : 'ghost'}" data-join="${esc(c.classId)}" ${c.live ? '' : 'disabled aria-disabled="true" title="این کلاس هنوز شروع نشده است"'}>${c.live ? 'ورود به کلاس' : 'هنوز شروع نشده'}</button>
+    ${c.joinUrl
+      ? `<a class="btn ${c.live ? 'primary' : 'ghost'}" href="${esc(c.joinUrl)}" target="_blank" rel="noopener" ${c.live ? '' : 'aria-disabled="true" title="اتاق جلسه؛ ورود از ۱۰ دقیقه قبل"'}>ورود به اتاق</a>`
+      : `<button type="button" class="btn ${c.live ? 'primary' : 'ghost'}" data-join="${esc(c.classId)}" ${c.live ? '' : 'disabled aria-disabled="true" title="این کلاس هنوز شروع نشده است"'}>${c.live ? 'ورود به کلاس' : 'هنوز شروع نشده'}</button>`}
   </div>`;
 };
 

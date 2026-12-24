@@ -33,7 +33,18 @@ def parse_full_page(page, page_idx):
     lines = [unicodedata.normalize('NFKC', l.strip()) for l in raw_lines if l.strip()]
 
     # 1. Header info
-    exam_title = "مرحله اول برپا | پایه‌ی نهم"
+    exam_title = ""
+    for _l in lines[:20]:
+        if 'مرحله' in _l and len(_l) <= 120 and not any(k in _l for k in ('داوطلبی', 'نام و', 'تعداد', 'مجموعه')):
+            exam_title = _l.strip()
+            break
+    if not exam_title:
+        for _l in lines[:20]:
+            if 'برپا' in _l and len(_l) <= 120 and not any(k in _l for k in ('داوطلبی', 'نام و', 'تعداد', 'مجموعه')):
+                exam_title = _l.strip()
+                break
+    if not exam_title:
+        exam_title = "آزمون برپا"
     full_name = ""
     candidate_code = ""
     school_name = "شهید کاظمی آشتیانی"

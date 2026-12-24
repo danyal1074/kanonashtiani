@@ -1,8 +1,8 @@
 [
   {
     "id": "math-4",
+    "book_code": "MATH-04",
     "title": "ریاضی چهارم",
-    "source_name": "ریاضی چهارم",
     "subject_key": "ریاضی",
     "grade": 4,
     "printed_pages": 154,
@@ -62,8 +62,8 @@
   },
   {
     "id": "science-9",
+    "book_code": "SCI-09",
     "title": "علوم نهم",
-    "source_name": "علوم نهم",
     "subject_key": "علوم",
     "grade": 9,
     "printed_pages": 176,
@@ -172,7 +172,7 @@
         "number": 15,
         "title": "باهم زیستن",
         "printed_start": 163,
-        "printed_end": 175,
+        "printed_end": 176,
         "pdf_start": 171
       }
     ]

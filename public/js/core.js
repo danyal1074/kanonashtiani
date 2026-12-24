@@ -104,9 +104,27 @@ export function readDate(root, name) {
 export const tehranIso = (ymd, hm) => new Date(`${ymd}T${hm || '23:59'}:00+03:30`).toISOString();
 
 // ---------- API ----------
-export async function api(path, { method = 'GET', body } = {}) {
+export async function api(path, { method = 'GET', body, headers = {}, onUploadProgress } = {}) {
+  const binary = body instanceof Blob;
+  const requestHeaders = body ? { 'Content-Type': binary ? body.type : 'application/json', ...headers } : headers;
+  const requestBody = binary ? body : body ? JSON.stringify(body) : undefined;
   let res;
-  try { res = await fetch(path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' }); } catch { throw new Error('ارتباط با سرور برقرار نشد؛ اتصال اینترنت را بررسی کنید و دوباره تلاش کنید'); }
+  try {
+    res = onUploadProgress ? await new Promise((resolve, reject) => {
+      const request = new XMLHttpRequest();
+      request.open(method, path);
+      for (const [name, value] of Object.entries(requestHeaders)) request.setRequestHeader(name, value);
+      request.responseType = 'json';
+      request.upload.onprogress = onUploadProgress;
+      request.onerror = request.onabort = reject;
+      request.onload = () => resolve({
+        status: request.status,
+        ok: request.status >= 200 && request.status < 300,
+        json: async () => request.response,
+      });
+      request.send(requestBody);
+    }) : await fetch(path, { method, headers: requestHeaders, body: requestBody, credentials: 'same-origin' });
+  } catch { throw new Error('ارتباط با سرور برقرار نشد؛ اتصال اینترنت را بررسی کنید و دوباره تلاش کنید'); }
   let data = null;
   try { data = await res.json(); } catch { /* بدون بدنه */ }
   if (res.status === 401 && !path.startsWith('/api/auth') && path !== '/api/me') { state.me = null; location.hash = '#/login'; throw new Error(data?.error || 'لطفاً دوباره وارد شوید'); }
@@ -118,7 +136,7 @@ export const post = (p, body) => api(p, { method: 'POST', body: body || {} });
 export const put = (p, body) => api(p, { method: 'PUT', body: body || {} });
 export const del = (p) => api(p, { method: 'DELETE', body: {} });
 
-export function fileToData(file, maxMb = 8) {
+export function fileToData(file, maxMb = 500) {
   return new Promise((resolve, reject) => {
     if (!file) return resolve(null);
     if (file.size > maxMb * 1024 * 1024) return reject(new Error(`حجم فایل حداکثر ${fa(maxMb)} مگابایت است`));

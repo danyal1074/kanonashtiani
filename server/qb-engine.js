@@ -1,6 +1,7 @@
 // موتور انتخاب سؤال و تصحیح آزمون بدون هوش مصنوعی
 import { all, get, run } from './db.js';
 import { normalizeText } from './qb-validator.js';
+import { ADVANCED_QUESTION_SQL, questionFamilyKey } from './qb-quality.js';
 
 function shuffle(arr) {
   const a = [...arr];
@@ -28,9 +29,17 @@ export function selectQuestionsForExam({
   mixRatio = { easy: 30, medium: 50, hard: 20 },
   shuffleQuestions = true,
   shuffleOptions = true,
+  advancedOnly = false,
 }) {
   const where = [`q.book_id = ?`, `q.edition_id = ?`, `q.status = 'published'`, `(q.center_id IS NULL OR q.center_id = ?)`];
   const params = [bookId, editionId, centerId];
+  if (advancedOnly) where.push(ADVANCED_QUESTION_SQL);
+  if (!['book', 'chapter', 'lesson', 'pages'].includes(scopeType)
+      || (scopeType === 'chapter' && !chapterIds.length)
+      || (scopeType === 'lesson' && !lessonIds.length)
+      || (scopeType === 'pages' && !(fromPage > 0 && toPage >= fromPage))) {
+    return { selected: [], availableCount: 0, shortage: Number(count) };
+  }
 
   if (!includeDescriptive) {
     where.push(`q.type != 'descriptive'`);
@@ -51,7 +60,7 @@ export function selectQuestionsForExam({
   }
 
   let pool = all(`SELECT q.* FROM questions q WHERE ${where.join(' AND ')}`, ...params);
-  if (!pool.length) return { selected: [], availableCount: 0, shortages: count };
+  if (!pool.length) return { selected: [], availableCount: 0, shortage: Number(count) };
 
   // سابقهٔ دیده‌شدن سؤال توسط دانش‌آموز برای اولویت‌بندی سؤالات تازه‌تر
   const seenMap = new Map();
@@ -59,30 +68,37 @@ export function selectQuestionsForExam({
     for (const r of all('SELECT question_id, MAX(used_at) last_used, COUNT(*) cnt FROM question_usage_history WHERE student_id=? GROUP BY question_id', studentId)) {
       seenMap.set(r.question_id, r.cnt);
     }
+    if (advancedOnly) {
+      const seen = all(`SELECT q.* FROM questions q WHERE q.id IN (
+        SELECT question_id FROM question_usage_history WHERE student_id=?
+        UNION SELECT eq.question_id FROM qb_exam_questions eq JOIN qb_exams e ON e.id=eq.exam_id
+        WHERE e.creator_id=? AND e.mode='practice')`, studentId, studentId);
+      const families = new Set(seen.map(questionFamilyKey));
+      pool = pool.filter(q => !families.has(questionFamilyKey(q)));
+    }
   }
 
   const filterDiff = (list) => {
     if (difficultyMode === 'easy') return list.filter((q) => q.difficulty === 1);
     if (difficultyMode === 'medium') return list.filter((q) => q.difficulty === 2);
-    if (difficultyMode === 'hard') return list.filter((q) => q.difficulty === 3 || q.difficulty === 5);
+    if (difficultyMode === 'hard') return list.filter((q) => q.difficulty >= 3);
     return list;
   };
 
   if (difficultyMode !== 'mixed' && difficultyMode !== 'combined') {
     let strict = filterDiff(pool);
-    if (!strict.length && difficultyMode === 'easy') strict = pool.filter((q) => q.difficulty <= 2);
-    if (!strict.length && difficultyMode === 'medium') strict = pool.filter((q) => q.difficulty === 2 || q.difficulty === 3);
-    if (!strict.length && difficultyMode === 'hard') strict = pool.filter((q) => q.difficulty >= 3);
-    if (strict.length) pool = strict;
+    pool = strict;
   }
 
   // مرتب‌سازی هوشمند: کمتر دیده‌شده + توزیع متوازن موضوعات
-  const scoreCandidate = (q) => (seenMap.get(q.id) || 0) * 10 + Math.random();
+  const scores = new Map(pool.map(q => [q.id, (seenMap.get(q.id) || 0) * 10 + Math.random()]));
+  const scoreCandidate = (q) => scores.get(q.id);
   pool.sort((a, b) => scoreCandidate(a) - scoreCandidate(b));
 
   const target = Math.min(Number(count) || 15, pool.length);
   const picked = [];
   const pickedIds = new Set();
+  const pickedFamilies = new Set();
   const topicCounts = new Map();
 
   const pickFrom = (candidates, limit) => {
@@ -96,8 +112,11 @@ export function selectQuestionsForExam({
     for (const q of sorted) {
       if (picked.length >= target || limit <= 0) break;
       if (pickedIds.has(q.id)) continue;
+      const family = questionFamilyKey(q);
+      if (advancedOnly && pickedFamilies.has(family)) continue;
       picked.push(q);
       pickedIds.add(q.id);
+      pickedFamilies.add(family);
       const tk = q.topic || q.chapter_id || 'x';
       topicCounts.set(tk, (topicCounts.get(tk) || 0) + 1);
       limit--;

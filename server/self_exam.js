@@ -107,10 +107,120 @@ export const CURATED_QUESTIONS = [
     subject: 'فارسی',
     explanation: 'کلمات علما (جمع عالم)، کتب (جمع کتاب) و مدارس (جمع مدرسه) همگی جمع مکسر عربی هستند.'
   }
+  ,
+  {
+    text: 'اگر x + y = 10 و x - y = 4 باشد، مقدار x² - y² کدام است؟',
+    options: ['۲۰', '۴۰', '۶۰', '۸۰'],
+    answer: 1,
+    subject: 'ریاضی',
+    explanation: 'x² - y² = (x - y)(x + y) = ۴ × ۱۰ = ۴۰.'
+  },
+  {
+    text: 'در یک مثلث قائم‌الزاویه، طول دو ضلع زاویهٔ راست ۹ و ۱۲ است. محیط مثلث چند است؟',
+    options: ['۲۱', '۳۰', '۳۶', '۴۲'],
+    answer: 2,
+    subject: 'ریاضی',
+    explanation: 'وتر = √(۹² + ۱۲²) = ۱۵؛ پس محیط = ۹ + ۱۲ + ۱۵ = ۳۶.'
+  },
+  {
+    text: 'اگر ۲۰٪ یک عدد برابر ۴۸ باشد، آن عدد کدام است؟',
+    options: ['۲۰۰', '۲۴۰', '۲۶۰', '۳۰۰'],
+    answer: 1,
+    subject: 'ریاضی',
+    explanation: '۲۰٪ عدد یعنی یک‌پنجم آن؛ پس عدد اصلی = ۴۸ × ۵ = ۲۴۰.'
+  },
+  {
+    text: 'کدام‌یک از موارد زیر مخلوط ناهمگن است؟',
+    options: ['آب و نمک', 'هوا', 'آب و روغن', 'محلول شکر در آب'],
+    answer: 2,
+    subject: 'علوم تجربی',
+    explanation: 'آب و روغن در هم حل نمی‌شوند و دو لایهٔ جدا می‌سازند؛ پس مخلوط ناهمگن است.'
+  },
+  {
+    text: 'جسمی با نیروی ۲۰ نیوتون در راستای نیرو ۳ متر جابه‌جا می‌شود. کار انجام‌شده چند ژول است؟',
+    options: ['۶', '۲۳', '۶۰', '۱۲۰'],
+    answer: 2,
+    subject: 'علوم تجربی',
+    explanation: 'کار = نیرو × جابه‌جایی = ۲۰ × ۳ = ۶۰ ژول.'
+  },
+  {
+    text: 'در یک اهرم، اگر بازوی نیرو ۸۰ سانتی‌متر و بازوی مقاومت ۴۰ سانتی‌متر باشد، مزیت مکانیکی اهرم چند است؟',
+    options: ['۰٫۵', '۱', '۲', '۴'],
+    answer: 2,
+    subject: 'علوم تجربی',
+    explanation: 'مزیت مکانیکی = بازوی نیرو ÷ بازوی مقاومت = ۸۰ ÷ ۴۰ = ۲.'
+  }
 ];
+
+const EASY_TEXTS = new Set([
+  'اگر مساحت مربعی ۶۴ سانتی‌متر مربع باشد، محیط آن چند سانتی‌متر است؟',
+  'کوچک‌ترین مضرب مشترک (ک.م.م) دو عدد ۱۲ و ۱۸ کدام است؟',
+  'حاصل عبارت (۵ - ۸) × (۳ + ۴) کدام است؟',
+  'کدام گزینه نمونه‌ای از یک تغییر شیمیایی است؟',
+  'اندام اصلی تنفس در گیاهان که روزنه‌های هوایی دارد کدام است؟',
+  'یکای اندازه‌گیری نیرو در سیستم بین‌المللی (SI) چیست؟',
+  'اگر ۲۰٪ یک عدد برابر ۴۸ باشد، آن عدد کدام است؟'
+]);
+const validSelfQuestion = (q) => {
+  const qtext = String(q?.text || '').trim();
+  if (!qtext || qtext.length < 25) return false;
+  if (/^(حاصل|مجموع|تفریق|ضرب|تقسیم|اختلاف)/.test(qtext)) return false;
+  if (/\d+\s*[-+×÷*/]\s*\d+/.test(qtext) && qtext.length < 60) return false;
+  if (/(تومان|ریال)/.test(qtext) && /(چند|قیمت)/.test(qtext)) return false;
+  if (/^(اگر\s+)?[۰-۹0-9]+\s*(دفتر|مداد|کتاب|پاک‌کن|خودکار)/.test(qtext)) return false;
+  if (/الگوی عددی/.test(qtext)) return false;
+  if (/برای نمایش/.test(qtext) && /کارت/.test(qtext)) return false;
+  if (/کدام کسر/.test(qtext)) return false;
+  if (qtext.length < 35) return false;
+  if (!Array.isArray(q.options) || q.options.length !== 4 || q.options.some((o) => !String(o).trim())) return false;
+  if (new Set(q.options.map((o) => String(o).trim())).size !== 4) return false;
+  const ans = Number(q.answer);
+  if (!Number.isInteger(ans) || ans < 0 || ans > 3) return false;
+  if (q.difficulty != null && Number(q.difficulty) <= 1) return false;
+  return !EASY_TEXTS.has(String(q.text).trim());
+};
 
 export function buildSelfExamQuestions({ subject = null, count = 5, grade = null }) {
   const pool = [];
+  const bankPool = [];
+
+  // ۰) بانک سؤال: ابتدا سؤالات سطح ۴، در صورت کمبود سطح ۳
+  try {
+    const bankSeen = new Set();
+    const loadBank = (minDiff) => {
+      const where = ["q.type='single_choice'", 'q.difficulty>=?'];
+      const params = [minDiff];
+      if (grade) { where.push('b.grade=?'); params.push(Number(grade)); }
+      if (subject && subject !== 'عمومی') { where.push('(b.subject_key LIKE ? OR b.title LIKE ?)'); params.push(`%${subject}%`, `%${subject}%`); }
+      const rows = all(`SELECT q.id, q.stem, q.options_json, q.answer_json, q.difficulty, q.explanation, b.subject_key
+        FROM questions q JOIN textbooks b ON b.id=q.book_id
+        WHERE ${where.join(' AND ')} ORDER BY RANDOM() LIMIT ?`, ...params, Math.max(40, count * 6));
+      for (const r of rows) {
+        let opts = [], optObjs = [];
+        try {
+          const parsed = JSON.parse(r.options_json || '[]');
+          optObjs = Array.isArray(parsed) ? parsed : [];
+          opts = optObjs.map((o) => (typeof o === 'string' ? o : (o && o.text) || '')).filter(Boolean);
+        } catch { opts = []; optObjs = []; }
+        let ans = null;
+        try {
+          const a = JSON.parse(r.answer_json);
+          if (Array.isArray(a)) ans = Number(a[0]);
+          else if (a && typeof a === 'object') {
+            const cid = Array.isArray(a.correct_option_ids) ? a.correct_option_ids[0] : a.correct_option_id;
+            if (cid != null) ans = optObjs.findIndex((o) => o && String(o.id) === String(cid));
+            else if (a.index != null) ans = Number(a.index);
+            else if (a.answer != null) ans = Number(a.answer);
+          } else ans = Number(a);
+        } catch { ans = null; }
+        const q = { text: r.stem, options: opts.slice(0, 4), answer: ans, subject: r.subject_key || subject || 'عمومی', explanation: r.explanation || 'بر اساس مفاهیم کتاب درسی.', difficulty: r.difficulty };
+        const key = String(q.text || '').trim();
+        if (validSelfQuestion(q) && !bankSeen.has(key)) { bankSeen.add(key); bankPool.push(q); pool.push(q); }
+      }
+    };
+    loadBank(4);
+    if (bankPool.length < count) loadBank(3);
+  } catch { /* ignore */ }
 
   // ۱) استخراج سوالات پایگاه داده از آزمون‌های موجود
   try {
@@ -122,7 +232,7 @@ export function buildSelfExamQuestions({ subject = null, count = 5, grade = null
         const qs = JSON.parse(e.questions);
         if (Array.isArray(qs)) {
           for (const q of qs) {
-            if (q.text && Array.isArray(q.options) && q.options.length >= 2 && q.answer != null) {
+            if (validSelfQuestion(q)) {
               pool.push({
                 text: q.text,
                 options: q.options,
@@ -139,13 +249,13 @@ export function buildSelfExamQuestions({ subject = null, count = 5, grade = null
 
   // ۲) افزودن سوالات برگزیده
   for (const q of CURATED_QUESTIONS) {
-    if (!subject || subject === 'عمومی' || q.subject === subject) {
+    if (validSelfQuestion(q) && (!subject || subject === 'عمومی' || q.subject === subject)) {
       pool.push(q);
     }
   }
 
   // در صورتی که مبحث خاصی سوال نداشت، از کل استخر استفاده شود
-  const candidatePool = pool.length >= count ? pool : CURATED_QUESTIONS;
+  const candidatePool = bankPool.length >= count ? bankPool : (pool.length >= count ? pool : CURATED_QUESTIONS);
 
   // شافل و انتخاب تعداد درخواستی
   const shuffled = candidatePool.slice().sort(() => Math.random() - 0.5);
@@ -219,12 +329,8 @@ export function evaluateSelfExam(questions, studentAnswers = {}, negativeMarking
   }
   const percentage = Math.max(0, Math.min(100, Math.round((score / total) * 100)));
 
+  // امتیاز آزمون‌های خودسنجی فعلاً غیرفعال است
   let pointsAwarded = 0;
-  // شرط امتیاز فقط در صورتی است که حداقل نصف سؤالات پاسخ داده شده باشند
-  if (answeredCount >= Math.ceil(total / 2)) {
-    pointsAwarded = 3;
-    if (percentage >= 80) pointsAwarded += 2;
-  }
 
   return {
     total,

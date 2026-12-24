@@ -79,6 +79,7 @@ body.teacher-ui.teacher-home .topbar { display: none; }
 
 /* ---------- خانه ---------- */
 .tp-home { display: grid; grid-template-columns: minmax(0, 1fr) 296px; gap: 20px; align-items: start; }
+.tp-workload { grid-column: 1 / -1; gap: 8px; }
 .tp-col, .tp-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .tp-col { container: teacher-content / inline-size; }
 .tp-hero { position: relative; overflow: hidden; height: 190px; border-radius: var(--tp-radius); box-shadow: var(--tp-shadow); }
@@ -236,6 +237,7 @@ body.teacher-ui .table tbody tr:hover td { background: rgba(237, 243, 254, .6); 
   .tp-cal-btn { background: none; box-shadow: none; color: var(--tp-blue); }
 
   .tp-home { display: block; }
+  .tp-workload { margin-bottom: 12px; }
   .tp-hero { height: 176px; margin: 0 -14px; border-radius: 0; box-shadow: none; background: none; -webkit-mask-image: linear-gradient(#000 88%, transparent); mask-image: linear-gradient(#000 88%, transparent); }
   .tp-hero-bg { object-position: center bottom; }
   .tp-hero.female .tp-hero-person { display: block; position: absolute; left: 8px; bottom: -6px; width: 128px; height: auto; }
@@ -274,7 +276,7 @@ body.teacher-ui .table tbody tr:hover td { background: rgba(237, 243, 254, .6); 
 
 }
 /* Tablet keeps the dashboard content; only the navigation becomes a drawer. */
-@media (max-width: 1199px) {
+@media (max-width: 980px) {
   body.teacher-ui .app { display: block; padding: 0; }
   body.teacher-ui .main { padding: 20px 24px calc(104px + env(safe-area-inset-bottom)); }
   body.teacher-ui .sidebar { display: flex; position: fixed; z-index: 90; top: 0; right: 0; bottom: 0; left: auto; width: min(280px, 86vw); height: 100dvh; transform: translateX(110%); transition: transform var(--dur-3) var(--ease); border-radius: 24px 0 0 24px; }

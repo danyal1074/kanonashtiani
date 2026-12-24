@@ -1,9 +1,11 @@
 // پنل مدیر کانون
 import * as L from './legacy.js';
+import { classSplitView } from './class-split.js';
 import { api, post, put, del, esc, fa, num, money, pct, $, $$, on, toast, busy, modal, confirmBox, setHead, avatar, nameAvatar, progress, empty, jdate, jtime, jshort,
   subjIcon, gradeName, dateField, readDate, fileToData, barChart, lineChart, donut, WEEKDAYS, addDays, formData, state, en, logoHtml, timeAgo, printOverlay, icon, hasIcon, JMONTHS } from './core.js';
 import { messagesView, accountView } from './common.js';
 import { studentDetailHtml } from './teacher.js';
+import { progressReportHtml } from './progress-ui.js';
 import { managerTimetable, KINDS, kindOf } from './timetable.js';
 import { openScanner, printSheet, MAX_Q } from './omr.js';
 import { questionBankView, qbBookDetailView } from './qb-teacher.js';
@@ -57,10 +59,14 @@ document.addEventListener('click', (e) => {
 export const nav = (me) => [
   { path: '/home', icon: 'chart', label: 'داشبورد' },
   { path: '/students', icon: 'users', label: 'مدیریت دانش‌آموزان' },
+  { path: '/student-credentials', icon: 'key', label: 'نام کاربری و رمز دانش‌آموزان' },
+  { path: '/exams', icon: 'file-check', label: 'آزمون‌های کانون' },
+  { path: '/archive', icon: 'inbox', label: 'بایگانی دانش‌آموزان' },
   { path: '/database', icon: 'database', label: 'بانک اطلاعاتی کانون' },
   { path: '/staff', icon: 'board', label: 'معلمان، کلاس‌ها و برنامه' },
   { path: '/counselors', icon: 'users', label: 'مدیریت مشاوران' },
   { path: '/meetings', icon: 'clipboard', label: 'مصوبات جلسات' },
+  { path: '/seminars', icon: 'megaphone', label: 'همایش‌های والدین' },
   { path: '/timetable', icon: 'calendar', label: 'برنامه هفتگی کانون' },
   { path: '/fees', icon: 'card', label: 'حق عضویت و رسیدها' },
   { path: '/announcements', icon: 'megaphone', label: 'اطلاعیه‌رسانی' },
@@ -169,6 +175,8 @@ function studentForm(m, s = {}) {
   return `<form class="stack" id="stForm"><div class="form-grid">
     <div class="field"><label>نام و نام خانوادگی *</label><input class="input" name="full_name" value="${esc(s.full_name || '')}" required></div>
     <div class="field"><label>کد ملی ۱۰ رقمی *</label><input class="input ltr" name="national_code" value="${esc(s.national_code || '')}" maxlength="10" inputmode="numeric" required></div>
+    <div class="field"><label>نام کاربری (اختیاری — پیش‌فرض: کد ملی)</label><input class="input ltr" name="username" value="${esc(s.username || '')}" maxlength="40" autocomplete="off" placeholder="مثلاً student1 یا 4021"></div>
+    <div class="field"><label>رمز عبور (اختیاری — پیش‌فرض: کد ملی)</label><input class="input ltr" type="password" name="password" maxlength="100" autocomplete="new-password" placeholder="حداقل ۴ کاراکتر"></div>
     <div class="field"><label>جنسیت</label><select class="input" name="gender"><option value="m" ${s.gender !== 'f' ? 'selected' : ''}>پسر</option><option value="f" ${s.gender === 'f' ? 'selected' : ''}>دختر</option></select></div>
     <div class="field"><label>مدرسه</label>
       <select class="input" name="school_sel" id="stSchoolSel">
@@ -600,7 +608,7 @@ async function students(el) {
 // ================= معلمان، کلاس‌ها، برنامه =================
 async function staff(el) {
   const md = await meta(true);
-  setHead('معلمان، کلاس‌ها و برنامه هفتگی', `${fa(md.teachers.length)} معلم • ${fa(md.classes.length)} کلاس`, '<button class="btn sm" id="addT"> معلم جدید</button> <button class="btn soft sm" id="addC"> کلاس جدید</button> <details class="ad-dd"><summary class="btn ghost sm" aria-label="امکانات بیشتر">' + icon('more', { size: 17 }) + '</summary><div class="ad-dd-menu"><button type="button" id="delAllT" class="danger">' + icon('trash', { size: 16 }) + ' حذف همهٔ معلمان…</button><button type="button" id="delAllS" class="danger">' + icon('trash', { size: 16 }) + ' حذف همهٔ جلسات برنامه…</button><button type="button" id="delAllC" class="danger">' + icon('trash', { size: 16 }) + ' حذف کلاس‌های خالی…</button></div></details>');
+  setHead('معلمان، کلاس‌ها و برنامه هفتگی', `${fa(md.teachers.length)} معلم • ${fa(md.classes.length)} کلاس`, '<a class="btn soft sm" href="#/class-split">تقسیم دانش‌آموزان</a> <button class="btn sm" id="addT"> معلم جدید</button> <button class="btn soft sm" id="addC"> کلاس جدید</button> <details class="ad-dd"><summary class="btn ghost sm" aria-label="امکانات بیشتر">' + icon('more', { size: 17 }) + '</summary><div class="ad-dd-menu"><button type="button" id="delAllT" class="danger">' + icon('trash', { size: 16 }) + ' حذف همهٔ معلمان…</button><button type="button" id="delAllS" class="danger">' + icon('trash', { size: 16 }) + ' حذف همهٔ جلسات برنامه…</button><button type="button" id="delAllC" class="danger">' + icon('trash', { size: 16 }) + ' حذف کلاس‌های خالی…</button></div></details>');
   $('#delAllT').onclick = () => deleteAll('teachers', 'معلمان', () => staff(el), 'برنامهٔ کلاسی آن‌ها هم از معلم جدا می‌شود.');
   $('#delAllS').onclick = () => deleteAll('schedule', 'جلسات برنامهٔ هفتگی', () => staff(el));
   $('#delAllC').onclick = () => deleteAll('classes', 'کلاس‌های خالی', () => staff(el), '(فقط کلاس‌هایی که دانش‌آموز و جلسه ندارند)');
@@ -810,7 +818,7 @@ async function staff(el) {
     modal({
       title: t ? `${icon('edit', { size: 16 })} ${esc(t.full_name)}` : ' معلم جدید', wide: true,
       body: `<form class="stack" id="tForm"><div class="form-grid"><div class="field"><label>نام و نام خانوادگی</label><input class="input" name="full_name" value="${esc(t?.full_name || '')}" required></div>
-        <div class="field"><label>نام کاربری (لاتین)</label><input class="input ltr" name="username" value="${esc(t?.username || '')}" ${t ? 'disabled' : 'required'}></div>
+        <div class="field"><label>نام کاربری (فارسی یا لاتین)</label><input class="input" dir="auto" name="username" value="${esc(t?.username || '')}" ${t ? 'disabled' : 'required'}></div>
         <div class="field"><label>${t ? 'رمز جدید (اختیاری)' : 'رمز عبور'}</label><input class="input ltr" name="password" type="password" ${t ? '' : 'required'} minlength="6"></div>
         ${t ? `<div class="field"><label>وضعیت</label><select class="input" name="active"><option value="1" ${t.active ? 'selected' : ''}>فعال</option><option value="0" ${t.active ? '' : 'selected'}>غیرفعال</option></select></div>` : ''}</div>
         <div class="card flat" style="padding:10px 12px"><label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" id="tIsCo" ${td?.is_counselor ? 'checked' : ''}><b>دسترسی مشاور تحصیلی هم داشته باشد</b></label>
@@ -885,16 +893,38 @@ async function staff(el) {
 }
 
 // ================= حق عضویت =================
+async function openFeeHistoryModal(id) {
+  const f = await api(`/api/manager/students/${id}/fee-history`);
+  const hist = f.history || [];
+  const ST = { paid: ['پرداخت‌شده', 'green'], pending: ['در انتظار', 'yellow'], unpaid: ['پرداخت‌نشده', 'red'], rejected: ['ردشده', 'red'], free: ['رایگان', 'soft'] };
+  const HS = { approved: ['تأییدشده', 'green'], pending: ['در انتظار', 'yellow'], rejected: ['ردشده', 'red'], reversed: ['برگشت‌خورده', 'orange'] };
+  const cur = ST[f.status] || ['—', 'gray'];
+  modal({
+    title: 'سابقهٔ پرداخت‌ها', wide: true,
+    body: `<div class="stack" style="gap:10px">
+      <div class="row wrap" style="gap:8px">
+        <span class="badge soft">دوره جاری: ${esc(f.current_period || '—')}</span>
+        <span class="badge ${cur[1]}">${cur[0]}</span>
+        
+      </div>
+      <div class="table-wrap" style="max-height:420px;overflow:auto"><table class="table"><thead><tr><th>تاریخ</th><th>مبلغ</th><th>دوره</th><th>وضعیت</th><th>رسید</th></tr></thead><tbody>
+        ${hist.map((p) => `<tr><td class="small">${jdate(p.created_at)}</td><td><b>${money(p.amount)}</b></td><td class="small">${esc(p.period || '—')}</td><td><span class="badge ${(HS[p.status] || ['—', 'gray'])[1]}">${(HS[p.status] || ['—'])[0]}</span></td><td>${p.receipt_path ? `<button type="button" class="btn sm ghost" data-img="/uploads/${esc(p.receipt_path)}" data-who="رسید">${icon('eye', { size: 14 })}</button>` : '<span class="muted small">—</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">سابقه‌ای ثبت نشده است</td></tr>'}
+      </tbody></table></div></div>`,
+    actions: [{ label: 'بستن', cls: 'ghost', value: true }],
+  });
+}
+
 async function fees(el) {
-  setHead('حق عضویت و رسیدها', 'بررسی رسیدها، تعیین مبلغ و پیگیری وصول', `<a class="btn sm soft" href="#/students">${icon('users', { size: 15 })} مدیریت پرداخت دانش‌آموزان</a>`);
+  setHead('حق عضویت و رسیدها', 'بررسی رسیدها، تعیین مبلغ و پیگیری وصول', `<button class="btn ghost sm" data-exp-receipts type="button">خروجی CSV رسیدها</button> <a class="btn sm soft" href="#/students">${icon('users', { size: 15 })} مدیریت پرداخت دانش‌آموزان</a>`);
   let tab = 'pending', rpage = 0;
   const RP = 20;
-  const [d, an] = await Promise.all([api('/api/manager/fees'), api('/api/manager/analytics').catch(() => null)]);
+  const [d, an, board0] = await Promise.all([api('/api/manager/fees'), api('/api/manager/analytics').catch(() => null), api('/api/manager/fees/board')]);
+  let board = board0;
   const c = an?.collection;
   const kp = (ico, l, v, s = '', tone = '') => `<div class="ad-kpi ${tone}"><div class="kt">${icon(ico, { size: 17 })}${l}</div><div class="kv">${v}</div><div class="ks">${s}</div></div>`;
   el.innerHTML = `<div class="ad-dash">
     ${c ? `<section class="ad-kpis ad-kpis-4" aria-label="خلاصهٔ وصول">${kp('banknote', 'وصول حق عضویت', c.pct_amount == null ? '—' : `${fa(c.pct_amount)}<small>٪</small>`, 'دریافتی ÷ قابل وصول')}${kp('wallet', 'دریافت‌شده', money(c.collected), 'پرداخت‌های تأییدشده')}${kp('receipt', 'قابل وصول', money(c.due), 'بر اساس مبلغ هر پایه')}${kp('clock', 'در انتظار تأیید', fa(c.pending), c.pending ? 'رسید در صف بررسی' : 'صف خالی است', c.pending ? 'warn' : '')}</section>` : ''}
-    <div class="ad-tabs" role="tablist" aria-label="بخش‌های حق عضویت"><button role="tab" aria-selected="true" data-pane="pnR">${icon('receipt', { size: 16 })} رسیدها</button><button role="tab" aria-selected="false" data-pane="pnS">${icon('sliders', { size: 16 })} مبلغ و مهلت</button><button role="tab" aria-selected="false" data-pane="pnC">${icon('layers', { size: 16 })} گزارش کلاس‌ها</button></div>
+    <div class="ad-tabs" role="tablist" aria-label="بخش‌های حق عضویت"><button role="tab" aria-selected="true" data-pane="pnR">${icon('receipt', { size: 16 })} رسیدها</button><button role="tab" aria-selected="false" data-pane="pnS">${icon('sliders', { size: 16 })} مبلغ و مهلت</button><button role="tab" aria-selected="false" data-pane="pnC">${icon('layers', { size: 16 })} گزارش کلاس‌ها</button><button role="tab" aria-selected="false" data-pane="pnM">${icon('calendar', { size: 16 })} وضعیت ماه</button></div>
     <section id="pnR" role="tabpanel"><div class="ad-card"><header><div><h3>رسیدهای کارت‌به‌کارت</h3><p>تصویر رسید را ببینید، تأیید یا با ذکر علت رد کنید.</p></div><div class="row wrap" style="gap:8px;align-items:center"><input class="input sm" id="rSearch" placeholder="جست‌وجوی نام دانش‌آموز…" style="width:170px"><div class="seg">${[['pending', 'در انتظار'], ['approved', 'تأییدشده'], ['rejected', 'ردشده'], ['reversed', 'برگشتی']].map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div></div></header><div id="rq"></div></div></section>
     <section id="pnS" role="tabpanel" hidden><form id="feeForm" class="stack">
       <div class="ad-grid">
@@ -910,8 +940,27 @@ async function fees(el) {
       <div class="row" style="justify-content:flex-end"><button class="btn">${icon('check', { size: 16 })} ذخیرهٔ تنظیمات</button></div></form></section>
     <section id="pnC" role="tabpanel" hidden><div class="ad-card" style="padding:0"><div class="table-wrap"><table class="table ad-cards"><thead><tr><th>کلاس</th><th>پرداخت‌شده</th><th>در انتظار</th><th>پرداخت‌نشده</th><th style="min-width:160px">درصد وصول (تعداد)</th><th></th></tr></thead><tbody>
     ${d.classes.map((cl) => { const t = cl.paid + cl.pending + cl.unpaid; const r = t ? (cl.paid / t) * 100 : 0; return `<tr><td class="ad-first"><b>${gradeName(cl.grade)} ${esc(cl.name)}</b></td><td data-l="پرداخت‌شده" class="pos">${fa(cl.paid)}</td><td data-l="در انتظار" style="color:var(--amber-ink)">${fa(cl.pending)}</td><td data-l="پرداخت‌نشده" class="neg">${fa(cl.unpaid)}</td><td data-l="وصول"><div class="row">${progress(r, 'green sm')}<b class="small">${pct(r)}</b></div></td><td class="ad-act"><button class="btn ghost sm" data-cls="${cl.id}" data-name="${gradeName(cl.grade)} ${esc(cl.name)}">فهرست</button></td></tr>`; }).join('')}</tbody></table></div></div></section>
+    <section id="pnM" role="tabpanel" hidden>
+      <div class="ad-card">
+        <header>
+          <div><h3>واریزی‌ها و تیک چند ماه — ${esc(board.month.curLabel)}</h3><p>برای هر دانش‌آموز می‌توانید واریزی چند ماه را با یک کلیک تیک بزنید. ماه جاری خودکار از تاریخ امروز تعیین می‌شود.</p></div>
+          <span class="badge soft">${esc(board.months.slice(0, 3).reverse().map((m) => m.label).join(' · '))}</span>
+        </header>
+        <div class="ad-kpis ad-kpis-4" style="margin-bottom:14px">
+          ${kp('check-circle', 'پرداخت‌کرده این ماه', fa(board.summary.paid), `از ${fa(board.summary.total)} دانش‌آموز`)}
+          ${kp('clock', 'در انتظار تأیید', fa(board.summary.pending), 'رسید بررسی‌نشده')}
+          ${kp('x', 'پرداخت‌نشده این ماه', fa(board.summary.unpaid), 'بدون تیک این ماه', board.summary.unpaid ? 'warn' : '')}
+          ${kp('wallet', 'وصول این ماه', money(board.summary.collected), 'جمع واریزی‌های تأییدشده')}
+        </div>
+        <div class="row between wrap" style="gap:8px;margin-bottom:10px">
+          <div class="seg" id="mbFilter"><button data-mf="unpaid" class="on">پرداخت‌نشده</button><button data-mf="paid">پرداخت‌شده</button><button data-mf="all">همه</button></div>
+          <input class="input sm" id="mbSearch" placeholder="جست‌وجوی نام یا کلاس…" style="width:200px">
+        </div>
+        <div id="mbBody"></div>
+      </div>
+    </section>
   </div>`;
-  on(el, 'click', '[data-pane]', (e, b) => { $$('[data-pane]', el).forEach((x) => x.setAttribute('aria-selected', String(x === b))); ['pnR', 'pnS', 'pnC'].forEach((id) => { $('#' + id, el).hidden = id !== b.dataset.pane; }); });
+  on(el, 'click', '[data-pane]', (e, b) => { $$('[data-pane]', el).forEach((x) => x.setAttribute('aria-selected', String(x === b))); ['pnR', 'pnS', 'pnC', 'pnM'].forEach((id) => { $('#' + id, el).hidden = id !== b.dataset.pane; }); if (b.dataset.pane === 'pnM') drawBoard(); });
   const drawQueue = async () => {
     const rqSearch = ($('#rSearch', el)?.value || '').trim();
     const raw = await api(`/api/manager/receipts?status=${tab}`);
@@ -930,6 +979,75 @@ async function fees(el) {
       <td data-l="رسید">${p.receipt_path ? `<button type="button" class="btn sm ghost" data-img="/uploads/${esc(p.receipt_path)}" data-who="${esc(p.full_name)}">${icon('eye', { size: 15 })} مشاهده</button>` : '<span class="muted small">بدون تصویر</span>'}</td>
       <td class="ad-act" style="text-align:end">${act(p)}</td></tr>`).join('')}</tbody></table></div>${all_.length > RP ? `<div class="ad-pager" style="padding-inline:0"><span>${fa(rpage * RP + 1)} تا ${fa(rpage * RP + list.length)} از ${fa(all_.length)}${all_.length >= 200 ? ' (۲۰۰ مورد اخیر)' : ''}</span><span class="row" style="gap:6px"><button class="btn ghost sm" data-rp="-1" ${rpage === 0 ? 'disabled' : ''}>${icon('chevron-right', { size: 15 })} قبلی</button><button class="btn ghost sm" data-rp="1" ${(rpage + 1) * RP >= all_.length ? 'disabled' : ''}>بعدی ${icon('chevron-left', { size: 15 })}</button></span></div>` : ''}` : empty(tab === 'pending' ? 'check-circle' : 'inbox', tab === 'pending' ? 'رسیدی در صف بررسی نیست' : 'موردی در این بخش نیست');
   };
+  // ---------- واریزی‌ها و تیک چند ماه ----------
+  const MB = { paid: ['پرداخت‌شده', 'green'], pending: ['در انتظار', 'yellow'], unpaid: ['پرداخت‌نشده', 'red'] };
+  let mFilter = 'unpaid';
+  let mQuery = '';
+  const shortMonth = (l) => String(l).split(' ')[0];
+  const boardRows = () => {
+    let rows = board.students || [];
+    if (mFilter === 'unpaid') rows = rows.filter((s) => s.st === 'unpaid');
+    else if (mFilter === 'paid') rows = rows.filter((s) => s.st === 'paid');
+    if (mQuery) rows = rows.filter((s) => `${s.full_name} ${s.class_name || ''}`.includes(mQuery));
+    return rows;
+  };
+  const monthChips = (s) => board.months.map((m) => {
+    const on = (s.paid_months || []).includes(m.label);
+    return `<button type="button" class="chip ${on ? 'on' : ''}" data-mtick="${s.id}" data-month="${esc(m.label)}" aria-pressed="${on}" title="${esc(m.label)}">${esc(shortMonth(m.label))}</button>`;
+  }).join('');
+  const drawBoard = () => {
+    const rows = boardRows();
+    $('#mbBody', el).innerHTML = rows.length ? `<div class="table-wrap" style="max-height:560px;overflow:auto"><table class="table ad-cards"><thead><tr><th>دانش‌آموز</th><th>وضعیت ${esc(board.month.curName)}</th><th>تیک واریزی ماه‌ها</th><th>سابقه</th><th style="text-align:end">اقدام</th></tr></thead><tbody>
+      ${rows.map((s) => `<tr data-row="${s.id}">
+        <td class="ad-first"><div class="ad-student">${nameAvatar(s.full_name, 'sm')}<span><b>${esc(s.full_name)}</b><small>${gradeName(s.grade)} ${esc(s.class_name || '')}</small></span></div></td>
+        <td data-l="وضعیت"><span class="badge ${MB[s.st][1]}">${MB[s.st][0]}</span></td>
+        <td data-l="تیک ماه‌ها"><div class="chips" data-months>${monthChips(s)}</div></td>
+        <td data-l="سابقه" class="small muted">${s.payments_count ? `${fa(s.payments_count)} پرداخت · آخرین ${timeAgo(s.last_paid_at)}` : 'بدون سابقه'}</td>
+        <td class="ad-act" style="text-align:end"><div class="row" style="gap:6px;justify-content:flex-end">
+          <button class="btn sm ghost" data-mhist="${s.id}">${icon('clock', { size: 14 })} سابقه</button>
+          ${s.st === 'paid' ? '' : `<button class="btn sm soft" data-mpay="${s.id}">${icon('check', { size: 14 })} ثبت این ماه</button>`}
+        </div></td></tr>`).join('')}</tbody></table></div>
+      <p class="tiny muted" style="margin-top:8px">هر تیک، یک واریزی تأییدشده برای همان ماه ثبت می‌کند و برداشتن تیک آن را برمی‌گرداند. تغییرات بلافاصله ذخیره می‌شوند.</p>`
+      : empty('check-circle', mFilter === 'unpaid' ? 'همهٔ واریزی‌های این ماه ثبت شده است' : 'موردی در این فیلتر نیست');
+  };
+  on(el, 'click', '[data-mf]', (e, b) => { mFilter = b.dataset.mf; $$('[data-mf]', el).forEach((x) => x.classList.toggle('on', x === b)); drawBoard(); });
+  const mbSearch = $('#mbSearch', el);
+  if (mbSearch) mbSearch.oninput = () => { mQuery = mbSearch.value.trim(); drawBoard(); };
+  on(el, 'click', '[data-mtick]', async (e, b) => {
+    const sid = Number(b.dataset.mtick);
+    const month = b.dataset.month;
+    const row = board.students.find((s) => s.id === sid);
+    if (!row) return;
+    const cur = new Set(row.paid_months || []);
+    if (cur.has(month)) cur.delete(month); else cur.add(month);
+    b.disabled = true;
+    try {
+      await post(`/api/manager/students/${sid}/fee-months`, { months: [...cur] });
+      row.paid_months = [...cur];
+      row.st = cur.size ? 'paid' : 'unpaid';
+      const tr = b.closest('[data-row]');
+      if (tr) {
+        $$('[data-month]', tr).forEach((c) => { const on = (row.paid_months || []).includes(c.dataset.month); c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); });
+        const badge = tr.querySelector('[data-l="وضعیت"] .badge');
+        if (badge) { badge.className = `badge ${MB[row.st][1]}`; badge.textContent = MB[row.st][0]; }
+      }
+      toast(cur.size ? 'واریزی ثبت شد' : 'واریزی برداشته شد', 'ok');
+      board = await api('/api/manager/fees/board');
+      drawBoard();
+    } catch (err) { toast(err.message || 'ثبت نشد', 'err'); b.disabled = false; }
+  });
+  on(el, 'click', '[data-mhist]', (e, b) => openFeeHistoryModal(Number(b.dataset.mhist)));
+  on(el, 'click', '[data-mpay]', (e, b) => busy(b, async () => {
+    const sid = Number(b.dataset.mpay);
+    const row = board.students.find((s) => s.id === sid);
+    const label = board.month.curLabel;
+    const months = [...new Set([...(row?.paid_months || []), label])];
+    await post(`/api/manager/students/${sid}/fee-months`, { months });
+    toast(`پرداخت ${board.month.curName} ثبت شد`, 'ok');
+    board = await api('/api/manager/fees/board');
+    drawBoard();
+  }));
+  drawBoard();
   on(el, 'click', '[data-rp]', (e, b) => { rpage = Math.max(0, rpage + Number(b.dataset.rp)); drawQueue(); });
   on(el, 'click', '[data-edit-pay]', (e, b) => editPaymentAmountModal(Number(b.dataset.editPay), Number(b.dataset.amt), drawQueue));
   on(el, 'click', '[data-img]', (e, b) => modal({ title: `رسید ${esc(b.dataset.who)}`, wide: true, body: `<img src="${esc(b.dataset.img)}" alt="تصویر رسید ${esc(b.dataset.who)}" style="width:100%;max-height:70vh;object-fit:contain;background:var(--surface-2);border-radius:10px" onerror="this.replaceWith(Object.assign(document.createElement('p'),{className:'muted',textContent:'تصویر رسید قابل نمایش نیست.'}))">`, actions: [{ label: 'بستن', cls: 'ghost', value: true }, { label: 'باز کردن در تب جدید', cls: 'soft', onClick: () => { window.open(b.dataset.img, '_blank', 'noopener'); return false; } }] }));
@@ -967,7 +1085,7 @@ async function announcements(el) {
   const target = (a) => (a.target_type === 'all' ? ' کل کانون' : a.target_type === 'grade' ? `${icon('graduation', { size: 16 })} پایه ${a.target_value.map(gradeName).join('، ')}` : `${icon('logout', { size: 16 })} کلاس ${a.target_value.map((id) => { const c = md.classes.find((x) => x.id === id); return c ? `${gradeName(c.grade)} ${esc(c.name)}` : ''; }).join('، ')}`);
   el.innerHTML = `<div class="stack">${list.map((a) => `<div class="card"><div class="row" style="align-items:flex-start"><span class="ib lg">${icon('megaphone', { size: 22 })}</span><div class="grow"><b>${esc(a.title)}</b><div class="tiny muted">${jdate(a.created_at)} • ${target(a)}</div><p class="small" style="margin:6px 0 0">${esc(a.body)}</p></div></div>
     <div class="row" style="margin-top:12px"><div class="grow"><div class="row between small"><span>${icon('eye', { size: 16 })} دیده‌شده: <b>${fa(a.seen)}</b> از ${fa(a.audience)} نفر</span><b>${pct(a.audience ? (a.seen / a.audience) * 100 : 0)}</b></div>${progress(a.audience ? (a.seen / a.audience) * 100 : 0, 'green')}</div>
-    <button class="btn soft sm" data-rep="${a.id}">گزارش دیده‌شدن</button><button class="icon-btn" data-del="${a.id}" aria-label="حذف">${icon('trash', { size: 16 })}</button></div></div>`).join('') || `<div class="card">${empty('inbox', 'اطلاعیه‌ای ارسال نشده')}</div>`}</div>`;
+    <button class="btn soft sm" data-rep="${a.id}">گزارش دیده‌شدن</button><button class="btn soft sm" data-sms="${a.id}">${icon('message', { size: 14 })} پیامک</button><button class="icon-btn" data-del="${a.id}" aria-label="حذف">${icon('trash', { size: 16 })}</button></div></div>`).join('') || `<div class="card">${empty('inbox', 'اطلاعیه‌ای ارسال نشده')}</div>`}</div>`;
   on(el, 'click', '[data-rep]', async (e, b) => {
     const a = await api(`/api/manager/announcements/${b.dataset.rep}`);
     const roleN = { student: '', parent: '', teacher: '' };
@@ -975,6 +1093,15 @@ async function announcements(el) {
     const listH = (arr) => `<div class="list" style="max-height:380px;overflow:auto">${arr.map((p) => `<div class="list-item"><span>${roleN[p.role]}</span><div class="grow"><span class="small bold">${esc(p.full_name)}</span><div class="tiny muted">${p.grade ? `پایه ${gradeName(p.grade)} ${esc(p.class_name || '')}` : p.children ? `ولیِ ${esc(p.children)}` : 'معلم'}</div></div>${p.seen_at ? `<span class="tiny muted">${timeAgo(p.seen_at)}</span>` : ''}</div>`).join('') || empty('inbox', 'موردی نیست')}</div>`;
     modal({ title: `${icon('eye', { size: 16 })} ${esc(a.title)}`, wide: true, body: `<div class="seg" style="margin-bottom:12px"><button class="on" data-t="u">${icon('x', { size: 16 })} ندیده‌اند (${fa(unseen.length)})</button><button data-t="s">${icon('check-circle', { size: 16 })} دیده‌اند (${fa(seen.length)})</button></div><div id="pl">${listH(unseen)}</div>`,
       onOpen: (m) => on(m, 'click', '[data-t]', (ev, t) => { $$('[data-t]', m).forEach((x) => x.classList.toggle('on', x === t)); $('#pl', m).innerHTML = listH(t.dataset.t === 's' ? seen : unseen); }) });
+  });
+  on(el, 'click', '[data-sms]', async (e, b) => {
+    const pre = await post(`/api/manager/announcements/${b.dataset.sms}/sms`, {});
+    if (!pre.audience) return toast('برای مخاطبان این اطلاعیه شماره‌ای ثبت نشده است', 'err');
+    if (!(await confirmBox(`برای ${fa(pre.audience)} نفر پیامک ارسال شود؟${pre.simulated ? ' (حالت شبیه‌سازی)' : ''}`, 'ارسال پیامک'))) return;
+    busy(b, async () => {
+      const r = await post(`/api/manager/announcements/${b.dataset.sms}/sms`, { confirm_send: true });
+      toast(`پیامک: ${fa(r.sent)} ارسال${r.failed ? `، ${fa(r.failed)} ناموفق` : ''}${r.simulated ? ' (شبیه‌سازی)' : ''}`, 'ok');
+    });
   });
   on(el, 'click', '[data-del]', async (e, b) => { if (await confirmBox('اطلاعیه حذف شود؟', 'حذف')) { await del(`/api/manager/announcements/${b.dataset.del}`); announcements(el); } });
   $('#newAnn').onclick = () => {
@@ -1173,17 +1300,46 @@ async function shopAdmin(el, _p, me) {
 }
 
 // حساب‌های مستقل مشاور؛ تنها مدیر کانون به ساخت و ویرایش دسترسی دارد.
-function counselorClassFields(classes,selected,prefix) {
+// حساب‌های مستقل مشاور؛ تنها مدیر کانون به ساخت و ویرایش دسترسی دارد.
+function counselorClassFields(classes, selected, prefix) {
   const chosen = new Set(selected || []);
-  return `<fieldset class="card flat"><legend>کلاس‌های مجاز مشاوره</legend><label for="${prefix}Mode">محدودهٔ کلاس‌ها</label><select class="input" id="${prefix}Mode"><option value="all" ${selected === null ? 'selected' : ''}>همهٔ کلاس‌های پایه‌های مجاز</option><option value="selected" ${selected !== null ? 'selected' : ''}>فقط کلاس‌های انتخاب‌شده</option></select><div id="${prefix}Classes" class="row wrap" style="gap:8px;margin-top:8px">${classes.map(c=>`<label class="chip"><input type="checkbox" data-counselor-class="${prefix}" value="${c.id}" ${chosen.has(c.id)?'checked':''}>پایه ${gradeName(c.grade)} ـ ${esc(c.name)}</label>`).join('') || '<span class="muted">هنوز کلاسی ثبت نشده است.</span>'}</div><p class="tiny muted">محدودهٔ پایه و کلاس هم‌زمان اعمال می‌شوند. در حالت «فقط کلاس‌های انتخاب‌شده»، انتخاب خالی یعنی نداشتن دسترسی به دانش‌آموزان.</p></fieldset>`;
+  const byGrade = new Map();
+  for (const c of classes || []) {
+    const g = Number(c.grade);
+    if (!byGrade.has(g)) byGrade.set(g, []);
+    byGrade.get(g).push(c);
+  }
+  const groups = [...byGrade.entries()].sort((a, b) => a[0] - b[0]).map(([g, list]) => `
+    <div style="margin-top:8px;width:100%">
+      <div class="tiny muted" style="margin-bottom:4px">پایه ${gradeName(g)}</div>
+      <div class="row wrap" style="gap:8px">${list.map((c) => `<label class="chip"><input type="checkbox" data-counselor-class="${prefix}" value="${c.id}" ${chosen.has(c.id) ? 'checked' : ''}>${esc(c.name)} <span class="tiny muted">(${fa(c.students || 0)} نفر)</span></label>`).join('')}</div>
+    </div>`).join('');
+  return `<fieldset class="card flat"><legend>کلاس‌های مجاز مشاوره</legend>
+    <label for="${prefix}Mode">محدودهٔ کلاس‌ها</label>
+    <select class="input" id="${prefix}Mode">
+      <option value="all" ${selected === null ? 'selected' : ''}>همهٔ کلاس‌های پایه‌های مجاز</option>
+      <option value="selected" ${selected !== null ? 'selected' : ''}>فقط کلاس‌های انتخاب‌شده</option>
+    </select>
+    <div id="${prefix}Classes" class="row wrap" style="gap:8px;margin-top:8px">${groups || '<span class="muted">هنوز کلاسی ثبت نشده است.</span>'}</div>
+    <p class="tiny muted">برای محدودکردن مشاور به یک کلاس خاص (مثلاً کلاس دختران یا پسران)، همان کلاس را تیک بزنید؛ لازم نیست «محدوده» را دستی تغییر دهید.</p></fieldset>`;
 }
-function bindCounselorClassFields(root,prefix) {
-  const select=$(`#${prefix}Mode`,root), box=$(`#${prefix}Classes`,root);
-  const update=()=>{box.hidden=select.value==='all';$$('input',box).forEach(c=>c.disabled=select.value==='all');};
-  select.onchange=update;update();
+function bindCounselorClassFields(root, prefix) {
+  const select = $(`#${prefix}Mode`, root);
+  const box = $(`#${prefix}Classes`, root);
+  if (!select || !box) return;
+  const chips = $$(`[data-counselor-class="${prefix}"]`, root);
+  const sync = () => {
+    const any = chips.some((c) => c.checked);
+    if (any) select.value = 'selected';
+    else if (select.value === 'selected') select.value = 'all';
+  };
+  chips.forEach((c) => { c.disabled = false; c.onchange = sync; });
+  select.onchange = () => { /* انتخاب دستی «همه» یعنی پاک‌کردن تیک‌ها */ if (select.value === 'all') chips.forEach((c) => { c.checked = false; }); };
+  sync();
 }
-function readCounselorClassFields(root,prefix) {
-  return $(`#${prefix}Mode`,root).value==='all' ? null : $$(`[data-counselor-class="${prefix}"]:checked`,root).map(c=>Number(c.value));
+function readCounselorClassFields(root, prefix) {
+  const checked = $$(`[data-counselor-class="${prefix}"]:checked`, root).map((c) => Number(c.value));
+  return checked.length ? checked : null;
 }
 async function counselors(el, params, me) {
   setHead('مدیریت مشاوران و مسئولان مقطع', 'ساخت حساب مشاور، مسئول مقطع ابتدایی و مسئول مقطع متوسطه اول', '<button class="btn sm soft" id="newElemLead">+ مسئول مقطع ابتدایی</button> <button class="btn sm soft" id="newMidLead">+ مسئول مقطع متوسطه اول</button> <button class="btn sm" id="newCounselor">مشاور جدید</button> <details class="ad-dd"><summary class="btn ghost sm" aria-label="امکانات بیشتر">' + icon('more', { size: 17 }) + '</summary><div class="ad-dd-menu"><button type="button" id="delAllCo" class="danger">' + icon('trash', { size: 16 }) + ' حذف همهٔ مشاوران…</button></div></details>');
@@ -1620,7 +1776,8 @@ async function studentsClassic(el) {
   });
   on(el, 'click', '[data-view]', async (e, td) => {
     const d = await api(`/api/manager/students/${td.dataset.view}`);
-    modal({ title: `${esc(d.info.avatar)} ${esc(d.info.full_name)}`, wide: true, body: studentDetailHtml(d) });
+    modal({ title: `${esc(d.info.avatar)} ${esc(d.info.full_name)}`, wide: true, body: studentDetailHtml(d) + '<div id="mgrProgress" style="margin-top:16px"></div>',
+      onOpen: (m) => { api(`/api/manager/students/${td.dataset.view}/progress`).then(pr=>{ const box=$('#mgrProgress',m); if(box) box.innerHTML=progressReportHtml(pr); }).catch(()=>{}); } });
   });
   on(el, 'click', '[data-sms]', async (e, b) => {
     const s = rows.find((x) => x.id === Number(b.dataset.sms));
@@ -1639,7 +1796,24 @@ async function studentsClassic(el) {
 async function feesClassic(el) {
   setHead('حق عضویت و رسیدها', 'تعیین مبلغ و تاریخ قفل هر پایه، بررسی رسیدهای کارت‌به‌کارت');
   let tab = 'pending';
-  const d = await api('/api/manager/fees');
+  const [d, boardC] = await Promise.all([api('/api/manager/fees'), api('/api/manager/fees/board').catch(() => null)]);
+  on(el, 'click', '[data-chist]', (e, b) => openFeeHistoryModal(Number(b.dataset.chist)));
+  on(el, 'click', '[data-ctick]', async (e, b) => {
+    const sid = Number(b.dataset.ctick);
+    const month = b.dataset.month;
+    const row = (boardC?.students || []).find((s) => s.id === sid);
+    const cur = new Set(row?.paid_months || []);
+    if (cur.has(month)) cur.delete(month); else cur.add(month);
+    b.disabled = true;
+    try {
+      await post(`/api/manager/students/${sid}/fee-months`, { months: [...cur] });
+      if (row) { row.paid_months = [...cur]; row.st = cur.size ? 'paid' : 'unpaid'; }
+      b.classList.toggle('on', cur.has(month));
+      b.setAttribute('aria-pressed', String(cur.has(month)));
+      toast(cur.size ? 'واریزی ثبت شد' : 'واریزی برداشته شد', 'ok');
+    } catch (err) { toast(err.message || 'ثبت نشد', 'err'); }
+    b.disabled = false;
+  });
   el.innerHTML = `<div class="grid c3"><div class="card span2"><div class="card-title"><span class="ib">${icon('receipt', { size: 18 })}</span>صف بررسی رسیدها<div class="seg more">${[['pending', ' در انتظار'], ['approved', ' تأییدشده'], ['rejected', ' ردشده'], ['reversed', ' برگشتی']].map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div></div><div id="rq"></div></div>
     <div class="card"><div class="card-title"><span class="ib sun">${icon('sliders', { size: 18 })}</span>مبلغ و تاریخ قفل هر پایه</div><form id="feeForm" class="stack">
       <div class="card flat" style="padding:12px"><b>اشتراک سامانه (همهٔ پایه‌ها)</b><label class="row" style="gap:8px;margin-top:8px"><input type="checkbox" id="sysOn" ${d.system_fee_enabled ? 'checked' : ''}> <span>اعمال اشتراک سامانه بر پرداخت دانش‌آموزان <span class="tiny muted">(فعلاً خاموش)</span></span></label><div class="field" style="margin-top:6px"><label for="sysFee">مبلغ اشتراک سامانه (تومان، جدا از حق عضویت)</label><input class="input ltr" id="sysFee" value="${d.system_fee}" inputmode="numeric"></div><p class="tiny muted" style="margin:0">تا وقتی خاموش باشد، به مبلغ پرداخت دانش‌آموز اضافه نمی‌شود و در پنل او دیده نمی‌شود. وقتی روشن شود، به مبلغ حق عضویت هر پایه اضافه و جداگانه نوشته می‌شود.</p></div>
@@ -1647,7 +1821,18 @@ async function feesClassic(el) {
       ${d.settings.map((f) => `<div class="card flat" style="padding:12px"><b>پایه ${gradeName(f.grade)}</b><div class="field" style="margin-top:6px"><label>مبلغ (تومان)</label><input class="input ltr" data-amt="${f.grade}" value="${f.amount}" inputmode="numeric"></div><div class="field"><label>تاریخ قفل پنل</label>${dateField(`lock${f.grade}`, f.lock_date, { minYear: 1404, maxYear: 1406 })}</div></div>`).join('')}
       <button class="btn">${icon('check', { size: 16 })} ذخیره تنظیمات</button></form></div></div>
     <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('building', { size: 18 })}</span>گزارش وضعیت پرداخت هر کلاس</div><div class="table-wrap"><table class="table"><thead><tr><th>کلاس</th><th>پرداخت‌شده</th><th>در انتظار</th><th>پرداخت‌نشده</th><th style="min-width:160px">درصد وصول</th><th></th></tr></thead><tbody>
-    ${d.classes.map((c) => { const t = c.paid + c.pending + c.unpaid; const r = t ? (c.paid / t) * 100 : 0; return `<tr><td><b>${gradeName(c.grade)} ${esc(c.name)}</b></td><td class="pos">${fa(c.paid)}</td><td style="color:#c2410c">${fa(c.pending)}</td><td class="neg">${fa(c.unpaid)}</td><td><div class="row">${progress(r, 'green sm')}<b class="small">${pct(r)}</b></div></td><td><button class="btn ghost sm" data-cls="${c.id}" data-name="${gradeName(c.grade)} ${esc(c.name)}">فهرست</button></td></tr>`; }).join('')}</tbody></table></div></div>`;
+    ${d.classes.map((c) => { const t = c.paid + c.pending + c.unpaid; const r = t ? (c.paid / t) * 100 : 0; return `<tr><td><b>${gradeName(c.grade)} ${esc(c.name)}</b></td><td class="pos">${fa(c.paid)}</td><td style="color:#c2410c">${fa(c.pending)}</td><td class="neg">${fa(c.unpaid)}</td><td><div class="row">${progress(r, 'green sm')}<b class="small">${pct(r)}</b></div></td><td><button class="btn ghost sm" data-cls="${c.id}" data-name="${gradeName(c.grade)} ${esc(c.name)}">فهرست</button></td></tr>`; }).join('')}</tbody></table></div></div>
+    ${boardC ? `<div class="card" style="margin-top:18px"><div class="card-title"><span class="ib sun">${icon('calendar', { size: 18 })}</span>واریزی‌ها و تیک چند ماه<span class="badge soft" style="margin-inline-start:auto">${esc(boardC.month.curLabel)}</span></div>
+      <div class="row wrap" style="gap:8px;margin-bottom:10px">
+        <span class="badge green">پرداخت‌کرده این ماه: ${fa(boardC.summary.paid)}</span>
+        <span class="badge yellow">در انتظار: ${fa(boardC.summary.pending)}</span>
+        <span class="badge gray">پرداخت‌نشده: ${fa(boardC.summary.unpaid)}</span>
+        <span class="badge soft">وصول این ماه: ${money(boardC.summary.collected)}</span>
+      </div>
+      <p class="tiny muted" style="margin:0 0 8px">تیک هر ماه، واریزی همان ماه را ثبت می‌کند؛ برداشتن تیک آن را برمی‌گرداند.</p>
+      <div class="table-wrap" style="max-height:360px;overflow:auto"><table class="table"><thead><tr><th>دانش‌آموز</th><th>وضعیت ماه</th><th>تیک واریزی</th><th></th></tr></thead><tbody>
+        ${(boardC.students || []).filter((s) => s.st === 'unpaid').slice(0, 40).map((s) => `<tr><td><b>${esc(s.full_name)}</b> <span class="tiny muted">${gradeName(s.grade)} ${esc(s.class_name || '')}</span></td><td><span class="badge ${s.st === 'paid' ? 'green' : s.st === 'pending' ? 'yellow' : 'red'}">${s.st === 'paid' ? 'پرداخت‌شده' : s.st === 'pending' ? 'در انتظار' : 'پرداخت‌نشده'}</span></td><td><div class="chips">${boardC.months.map((m) => `<button class="chip ${(s.paid_months || []).includes(m.label) ? 'on' : ''}" data-ctick="${s.id}" data-month="${esc(m.label)}">${esc(m.label.split(' ')[0])}</button>`).join('')}</div></td><td><button class="btn sm ghost" data-chist="${s.id}">سابقه</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">همهٔ واریزی‌های این ماه ثبت شده است</td></tr>'}
+      </tbody></table></div></div>` : ''}`;
   const drawQueue = async () => {
     const list = await api(`/api/manager/receipts?status=${tab}`);
     $('#rq', el).innerHTML = list.length ? `<div class="grid c2">${list.map((p) => `<div class="card flat"><div class="row">${nameAvatar(p.full_name, 'sm')}<div class="grow"><b class="small">${esc(p.full_name)}</b><div class="tiny muted">${gradeName(p.grade)} ${esc(p.class_name || '')} • ${timeAgo(p.created_at)}</div></div><div style="text-align:end"><b class="small">${money(p.amount)}</b>${p.system_fee ? `<div class="tiny muted">شامل اشتراک سامانه ${money(p.system_fee)}</div>` : ''}<div><span class="badge ${p.invoice_id ? 'blue' : ''}">${p.invoice_id ? `فاکتور #${fa(p.invoice_id)}` : 'حق عضویت'}</span></div></div></div>
@@ -1877,14 +2062,161 @@ async function centerDatabase(el) {
   await drawShell();
 }
 
+
+// بایگانی دانش‌آموزان حذف‌شده با امکان بازگردانی
+async function archiveStudents(el) {
+  setHead('بایگانی', 'دانش‌آموزان و کارکنان حذف‌شده — قابل بازگردانی', '<button class="btn ghost sm" id="expArch" type="button">خروجی CSV</button> <a class="btn ghost sm" href="#/students">→ مدیریت دانش‌آموزان</a>');
+  const draw = async () => {
+    const [list, staff] = await Promise.all([api('/api/manager/archive/students'), api('/api/manager/archive/staff').catch(() => [])]);
+    window.__arch = { list, staff };
+    el.innerHTML = list.length ? `<div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>دانش‌آموز</th><th>پایه</th><th>مدرسه</th><th>تاریخ بایگانی</th><th>بایگانی‌کننده</th><th>عملیات</th></tr></thead><tbody>
+      ${list.map((s) => `<tr><td><b>${esc(s.full_name)}</b></td><td>${gradeName(s.grade)}</td><td>${esc(s.school || '—')}</td><td>${s.archived_at ? jdate(s.archived_at) : '—'}</td><td>${esc(s.archived_by_name || '—')}</td><td><button class="btn sm green" data-restore="${s.id}">${icon('refresh', { size: 14 })} بازگردانی</button></td></tr>`).join('')}
+    </tbody></table></div></div>` : `<div class="card">${empty('inbox', 'دانش‌آموز حذف‌شده‌ای وجود ندارد.')}</div>`;
+    el.innerHTML += `<h3 style="margin:18px 0 8px">بایگانی کارکنان (معلم/مشاور)</h3>` + (staff.length ? `<div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>نام</th><th>نقش</th><th>نام کاربری</th><th>تاریخ بایگانی</th><th>بایگانی‌کننده</th><th>عملیات</th></tr></thead><tbody>${staff.map((t) => `<tr><td><b>${esc(t.full_name)}</b></td><td>${t.role === 'teacher' ? 'معلم' : 'مشاور'}</td><td>${esc(t.username || '—')}</td><td>${t.archived_at ? jdate(t.archived_at) : '—'}</td><td>${esc(t.archived_by_name || '—')}</td><td><button class="btn sm green" data-restore-staff="${t.id}">${icon('refresh', { size: 14 })} بازگردانی</button></td></tr>`).join('')}</tbody></table></div></div>` : `<div class="card">${empty('users', 'کارمند حذف‌شده‌ای وجود ندارد.')}</div>`);
+  };
+  await draw();
+  $('#expArch').onclick = () => {
+    const a = window.__arch || { list: [], staff: [] };
+    downloadCsv('archive-' + new Date().toISOString().slice(0, 10) + '.csv', ['نوع', 'نام', 'پایه/نقش', 'تاریخ بایگانی', 'بایگانی‌کننده'], [
+      ...a.list.map((x) => ['دانش‌آموز', x.full_name, gradeName(x.grade), x.archived_at || '', x.archived_by_name || '']),
+      ...a.staff.map((x) => ['کارمند', x.full_name, x.role === 'teacher' ? 'معلم' : 'مشاور', x.archived_at || '', x.archived_by_name || '']),
+    ]);
+  };
+  on(el, 'click', '[data-restore-staff]', async (e, b) => {
+    if (!(await confirmBox('این حساب به فهرست فعال بازگردانده شود؟', 'بازگردانی', 'green'))) return;
+    busy(b, async () => {
+      const r = await post(`/api/manager/staff/${b.dataset.restoreStaff}/restore`);
+      toast(`«${r.name}» بازگردانده شد`, 'ok');
+      draw();
+    });
+  });
+  on(el, 'click', '[data-restore]', async (e, b) => {
+    if (!(await confirmBox('این دانش‌آموز به فهرست فعال بازگردانده شود؟', 'بازگردانی', 'green'))) return;
+    busy(b, async () => {
+      const r = await post(`/api/manager/students/${b.dataset.restore}/restore`);
+      toast(`«${r.student}» بازگردانده شد؛ اکنون می‌توانید کلاس او را تعیین کنید`, 'ok');
+      draw();
+    });
+  });
+}
+
+// ================= آزمون‌های کانون (پنل مدیر) =================
+async function managerExams(el) {
+  const md = await meta();
+  const q = {};
+  setHead('آزمون‌های کانون', 'همهٔ آزمون‌های ساخته‌شده توسط معلمان، با نتایج و تحلیل', '<button class="btn ghost sm" id="expExams">خروجی CSV</button>');
+  let list = [];
+  const kindLabel = (k, d) => (d ? 'تشریحی' : k === 'online' ? 'آنلاین تستی' : k === 'paper' ? 'کاغذی' : 'PDF');
+  const draw = () => {
+    const rows = list.filter((e) => (!q.grade || Number(e.grade) === Number(q.grade)) && (!q.term || String(e.title).includes(q.term)));
+    el.innerHTML = `<div class="card" style="margin-bottom:12px"><div class="row wrap" style="gap:8px;align-items:flex-end">
+      <div class="field" style="min-width:150px"><label>پایه</label><select class="input" id="exFG"><option value="">همه</option>${md.grades.map((g) => `<option value="${g}" ${Number(q.grade) === g ? 'selected' : ''}>${gradeName(g)}</option>`).join('')}</select></div>
+      <div class="field grow" style="min-width:200px"><label>جستجو</label><input class="input" id="exFT" placeholder="عنوان آزمون…" value="${esc(q.term || '')}"></div>
+      <div class="tiny muted">${fa(rows.length)} آزمون</div></div></div>
+      <div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>آزمون</th><th>نوع</th><th>پایه</th><th>مدت</th><th>زمان</th><th>شرکت‌کننده</th><th>میانگین</th><th>غیبت</th><th>عملیات</th></tr></thead><tbody>
+      ${rows.map((e) => `<tr><td><b>${esc(e.title)}</b><div class="tiny muted">${esc(e.subject || '—')}</div></td>
+        <td><span class="badge gray">${kindLabel(e.kind, e.descriptive)}</span></td>
+        <td>${gradeName(e.grade)}</td><td>${fa(e.duration_min)}′</td>
+        <td class="small">${e.starts_at ? `${jdate(e.starts_at)} ${jtime(e.starts_at)}` : e.deadline ? `تا ${jdate(e.deadline)}` : '—'}</td>
+        <td>${fa(e.results)}${e.takers ? ` از ${fa(e.takers)}` : ''}</td>
+        <td>${e.avg == null ? '—' : pct(e.avg)}</td>
+        <td>${e.absences ? `<span class="neg">${fa(e.absences)}</span>` : '۰'}</td>
+        <td><button class="btn sm soft" data-open-exam="${e.id}">جزئیات</button></td></tr>`).join('') || `<tr><td colspan="9">${empty('file-check', 'آزمونی ساخته نشده است.')}</td></tr>`}
+      </tbody></table></div></div>`;
+    $('#exFG', el).onchange = (e) => { q.grade = e.target.value ? Number(e.target.value) : ''; draw(); };
+    $('#exFT', el).oninput = (e) => { q.term = e.target.value.trim(); draw(); };
+    const expBtn = $('#expExams'); if (expBtn) expBtn.onclick = () => {
+      downloadCsv(`exams-${new Date().toISOString().slice(0, 10)}.csv`, ['عنوان', 'درس', 'نوع', 'پایه', 'مدت', 'نتایج', 'میانگین', 'غیبت'],
+        rows.map((e) => [e.title, e.subject || '', kindLabel(e.kind, e.descriptive), gradeName(e.grade), e.duration_min, e.results, e.avg == null ? '' : e.avg, e.absences]));
+    };
+  };
+  list = await api('/api/teacher/exams');
+  draw();
+
+  on(el, 'click', '[data-open-exam]', async (e, b) => {
+    const d = await api(`/api/teacher/exams/${b.dataset.openExam}`);
+    const qs = d.question_stats || [];
+    modal({
+      title: `${icon('file-check', { size: 16 })} ${esc(d.title)}`, wide: true,
+      body: `<div class="grid c4" style="margin-bottom:12px">
+        <div class="card flat center"><small>شرکت‌کننده</small><div class="bold">${fa((d.results || []).length)}</div></div>
+        <div class="card flat center"><small>میانگین</small><div class="bold">${d.avg == null ? '—' : pct(d.avg)}</div></div>
+        <div class="card flat center"><small>غیبت</small><div class="bold">${fa((d.absences || []).length)}</div></div>
+        <div class="card flat center"><small>سؤال</small><div class="bold">${fa((d.questions || []).length)}</div></div></div>
+      ${(d.results || []).length ? `<div class="table-wrap"><table class="table"><thead><tr><th>رتبه</th><th>دانش‌آموز</th><th>کلاس</th><th>درصد</th><th>درست/غلط/نزده</th><th>نظارت</th></tr></thead><tbody>
+        ${d.results.map((r) => `<tr><td>${fa(r.rank)}</td><td>${esc(r.full_name)}</td><td>${esc(r.class_name || '—')}</td><td>${pct(r.percent)}</td><td class="small">${fa(r.correct)} / ${fa(r.wrong)} / ${fa(r.blank)}</td><td>${fa((d.events || []).filter((x) => x.student_id === r.student_id).reduce((a, x) => a + x.n, 0))}</td></tr>`).join('')}
+      </tbody></table></div>` : empty('users', 'هنوز نتیجه‌ای ثبت نشده است.')}
+      ${qs.length ? `<div class="card flat" style="margin-top:12px"><b class="small">سخت‌ترین سؤال‌ها</b><div class="stack" style="gap:6px;margin-top:6px">${[...qs].sort((a, b) => a.pct_correct - b.pct_correct).slice(0, 5).map((x) => `<div class="row between small"><span>سؤال ${fa(x.index + 1)}</span><span>درست: ${fa(x.pct_correct)}٪</span></div>`).join('')}</div></div>` : ''}`,
+    });
+  });
+}
+
+// ================= جست‌وجوی سراسری مدیر =================
+async function globalSearch(el) {
+  const q = new URLSearchParams(location.hash.split('?')[1] || '').get('q') || '';
+  setHead('جست‌وجو', q ? `نتایج برای «${q}»` : 'نام دانش‌آموز، معلم یا کلاس را بنویسید');
+  if (q.trim().length < 2) {
+    el.innerHTML = `<div class="card">${empty('search', 'برای جست‌وجو حداقل دو حرف بنویسید.')}</div>`;
+    return;
+  }
+  const d = await api(`/api/manager/search?q=${encodeURIComponent(q)}`);
+  const sec = (title, rows, render) => rows.length ? `<div class="card"><div class="card-title">${title} <span class="badge gray">${fa(rows.length)}</span></div><div class="list">${rows.map(render).join('')}</div></div>` : '';
+  el.innerHTML = `<div class="stack" style="gap:12px">
+    ${sec('دانش‌آموزان', d.students, (s) => `<a class="list-item" href="#/students?q=${encodeURIComponent(s.full_name)}"><span class="avatar sm">${icon('user', { size: 16 })}</span><div class="grow"><b class="small">${esc(s.full_name)}</b><div class="tiny muted">${gradeName(s.grade)} ${esc(s.class_name || '')}</div></div>${icon('chevron-left', { size: 16 })}</a>`)}
+    ${sec('معلمان و کارکنان', d.staff, (s) => `<a class="list-item" href="#/staff"><span class="avatar sm">${icon('user', { size: 16 })}</span><div class="grow"><b class="small">${esc(s.full_name)}</b><div class="tiny muted">${s.role === 'teacher' ? 'معلم' : s.role === 'counselor' ? 'مشاور' : 'مدیر'} · ${esc(s.username || s.mobile || '')}</div></div>${icon('chevron-left', { size: 16 })}</a>`)}
+    ${sec('کلاس‌ها', d.classes, (c) => `<a class="list-item" href="#/class-split"><span class="avatar sm">${icon('users', { size: 16 })}</span><div class="grow"><b class="small">${gradeName(c.grade)} — ${esc(c.name)}</b></div>${icon('chevron-left', { size: 16 })}</a>`)}
+    ${(!d.students.length && !d.staff.length && !d.classes.length) ? `<div class="card">${empty('search', 'چیزی پیدا نشد.')}</div>` : ''}
+  </div>`;
+}
+
+document.addEventListener('click', async (e) => {
+  const b = e.target && e.target.closest ? e.target.closest('[data-exp-receipts]') : null;
+  if (!b) return;
+  try {
+    b.disabled = true;
+    const all = [];
+    for (const st of ['pending', 'approved', 'rejected', 'reversed']) {
+      const rows = await api('/api/manager/receipts?status=' + st);
+      all.push(...rows.map((r) => ({ ...r })));
+    }
+    downloadCsv('receipts-' + new Date().toISOString().slice(0, 10) + '.csv',
+      ['نام', 'پایه', 'کلاس', 'مبلغ', 'وضعیت', 'دوره', 'کد پیگیری', 'تاریخ'],
+      all.map((r) => [r.full_name || '', gradeName(r.grade), r.class_name || '', r.amount || 0, r.status || '', r.period || '', r.tracking_code || '', r.created_at || '']));
+  } catch (err) { toast(err.message || 'خروجی ناموفق بود', 'err'); }
+  finally { b.disabled = false; }
+});
+async function studentCredentials(el) {
+  setHead('نام کاربری و رمز دانش‌آموزان', 'آخرین نام کاربری و رمز عبوری که دانش‌آموز یا مدیر ثبت کرده است');
+  const rows = await api('/api/manager/student-credentials').catch(() => []);
+  let q = '';
+  const draw = () => {
+    const list = !q.trim() ? rows : rows.filter((r) => [r.full_name, r.username, r.national_code, r.class_name].some((v) => String(v || '').toLowerCase().includes(q.trim().toLowerCase())));
+    $('#credBox', el).innerHTML = '<div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>دانش‌آموز</th><th>پایه/کلاس</th><th>نام کاربری فعلی</th><th>آخرین رمز عبور</th><th>آخرین تغییر</th></tr></thead><tbody>' +
+      (list.length ? list.map((r) => {
+        const pw = r.last_password || (r.must_change_password ? r.national_code : null);
+        return '<tr><td><b>' + esc(r.full_name) + '</b><div class="tiny muted">کد ملی: ' + fa(r.national_code || '—') + '</div></td><td class="small">' + (r.grade ? 'پایه ' + fa(r.grade) + (r.class_name ? ' · ' + esc(r.class_name) : '') : '—') + '</td><td><bdi class="ltr">' + esc(r.username || r.national_code || '—') + '</bdi></td><td>' + (pw ? '<code class="ltr" style="direction:ltr">' + esc(pw) + '</code>' : '<span class="badge gray">ثبت نشده</span>') + (r.must_change_password && !r.last_password ? ' <span class="tiny muted">(کد ملی)</span>' : '') + '</td><td class="small">' + (r.updated_at ? jdate(r.updated_at) + (r.changed_by_name ? '<div class="tiny muted">توسط ' + esc(r.changed_by_name) + '</div>' : '') : '—') + '</td></tr>';
+      }).join('') : '<tr><td colspan="5">' + empty('users', 'دانش‌آموزی یافت نشد') + '</td></tr>') +
+      '</tbody></table></div></div>';
+  };
+  el.innerHTML = '<div class="card" style="margin-bottom:12px"><input class="input" id="credQ" placeholder="جستجوی نام، نام کاربری، کد ملی یا کلاس…" aria-label="جستجو در فهرست"></div><div id="credBox"></div>';
+  $('#credQ', el).oninput = (e) => { q = e.target.value; draw(); };
+  draw();
+}
+
 export const routes = [
   { path: '/home', view: home },
   { path: '/counselors', view: counselors },
   { path: '/meetings', view: meetings },
+  { path: '/seminars', view: L.mgrSeminars },
   { path: '/students', view: (el, p, me) => (isNewLook() ? students : studentsClassic)(el, p, me) },
+  { path: '/student-credentials', view: studentCredentials },
   { path: '/database', view: centerDatabase },
   { path: '/staff', view: staff },
   { path: '/timetable', view: managerTimetable },
+  { path: '/exams', view: managerExams },
+  { path: '/search', view: globalSearch },
+  { path: '/archive', view: archiveStudents },
+  { path: '/class-split', view: classSplitView },
   { path: '/fees', view: (el, p, me) => (isNewLook() ? fees : feesClassic)(el, p, me) },
   { path: '/announcements', view: announcements },
   { path: '/accounting', view: (el, p, me) => (isNewLook() ? accounting : accountingClassic)(el, p, me) },

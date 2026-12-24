@@ -1,3 +1,4 @@
+import { ADVANCED_QUESTION_SQL } from '../qb-quality.js';
 // مسیرهای بانک سؤالات، مدیریت کتب درسی و موتور آزمون داخلی (بدون API هوش مصنوعی)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -154,8 +155,9 @@ export default function registerQuestionBank(r) {
       const qStats = ed ? get(
         `SELECT COUNT(*) total,
                 SUM(CASE WHEN status='published' THEN 1 ELSE 0 END) published_count,
+                SUM(CASE WHEN status='published' AND type='descriptive' THEN 1 ELSE 0 END) descriptive_count,
                 COUNT(DISTINCT CASE WHEN status='published' THEN primary_page END) covered_pages
-         FROM questions WHERE book_id=? AND edition_id=? AND (center_id IS NULL OR center_id=?)`,
+         FROM questions q WHERE book_id=? AND edition_id=? AND (center_id IS NULL OR center_id=?)${ctx.user.role === 'student' ? ` AND ${ADVANCED_QUESTION_SQL}` : ''}`,
         b.id, ed.id, ctx.user.center_id || 0
       ) : { total: 0, published_count: 0, covered_pages: 0 };
       const eduPages = ed ? (get('SELECT COUNT(*) c FROM textbook_pages WHERE edition_id=? AND excluded=0', ed.id)?.c || ed.printed_pages) : 0;
@@ -166,6 +168,7 @@ export default function registerQuestionBank(r) {
         chapters_count: chaptersCount,
         question_count: qStats?.total || 0,
         published_count: qStats?.published_count || 0,
+        descriptive_count: qStats?.descriptive_count || 0,
         covered_pages: qStats?.covered_pages || 0,
         educational_pages: eduPages,
         coverage_percent: eduPages ? Math.round(((qStats?.covered_pages || 0) / eduPages) * 100) : 0,
@@ -180,7 +183,7 @@ export default function registerQuestionBank(r) {
     const edId = Number(ctx.query.edition_id) || editions[0]?.id;
     const edition = editions.find((e) => e.id === edId) || editions[0];
     const chapters = edition ? all(
-      `SELECT tc.*, (SELECT COUNT(*) FROM questions q WHERE q.chapter_id=tc.id AND q.status='published' AND (q.center_id IS NULL OR q.center_id=?)) q_count
+      `SELECT tc.*, (SELECT COUNT(*) FROM questions q WHERE q.chapter_id=tc.id AND q.status='published' AND (q.center_id IS NULL OR q.center_id=?)${ctx.user.role === 'student' ? ` AND ${ADVANCED_QUESTION_SQL}` : ''}) q_count
        FROM textbook_chapters tc WHERE tc.edition_id=? ORDER BY tc.number`,
       ctx.user.center_id || 0, edition.id
     ) : [];
@@ -194,8 +197,8 @@ export default function registerQuestionBank(r) {
     const pageStats = new Map();
     if (edition) {
       const rows = all(
-        `SELECT primary_page, type, difficulty, status, content_flags_json FROM questions
-         WHERE book_id=? AND edition_id=? AND (center_id IS NULL OR center_id=?)`,
+        `SELECT primary_page, type, difficulty, status, content_flags_json FROM questions q
+         WHERE book_id=? AND edition_id=? AND (center_id IS NULL OR center_id=?)${ctx.user.role === 'student' ? ` AND ${ADVANCED_QUESTION_SQL}` : ''}`,
         book.id, edition.id, ctx.user.center_id || 0
       );
       for (const q of rows) {
@@ -494,7 +497,7 @@ export default function registerQuestionBank(r) {
       run(
         `UPDATE questions SET chapter_id=?, lesson_id=?, primary_page=?, topic=?, type=?, difficulty=?, stem=?, table_json=?,
          content_flags_json=?, options_json=?, answer_json=?, explanation=?, score=?, estimated_time_seconds=?, tags_json=?,
-         assets_json=?, status=?, content_hash=?, version=?, updated_at=datetime('now') WHERE id=?`,
+         assets_json=?, status=?, content_hash=?, version=?, reviewed_by=NULL, reviewed_at=NULL, updated_at=datetime('now') WHERE id=?`,
         ctx.body.chapter_id || existing.chapter_id, ctx.body.lesson_id || existing.lesson_id, primaryPage, q.topic || '',
         q.type, q.difficulty, q.stem, q.table ? JSON.stringify(q.table) : null, JSON.stringify(q.content_flags || {}),
         JSON.stringify(q.options || []), JSON.stringify(q.answer || {}), sanitizeHtmlText(q.explanation || ''),
@@ -815,12 +818,21 @@ export default function registerQuestionBank(r) {
   });
 
   // ---------- ساخت آزمون و موتور انتخاب بدون AI ----------
-  r.post('/api/qb/exams/build', allRoles, (ctx) => {
+  const buildExam = (ctx) => {
     const b = ctx.body || {};
     const book = get('SELECT * FROM textbooks WHERE id=?', b.book_id);
     if (!canAccessBook(ctx.user, book)) fail(403, 'دسترسی به این کتاب مجاز نیست');
     const ed = b.edition_id ? get('SELECT * FROM textbook_editions WHERE id=? AND book_id=?', Number(b.edition_id), book.id) : defaultEdition(book.id);
     if (!ed) fail(404, 'نسخه کتاب یافت نشد');
+    const scope = b.scope_type || 'book';
+    const ids = (many, one) => [...new Set((Array.isArray(many) ? many : (one ? [one] : [])).map(Number))];
+    const chapterIds = ids(b.chapter_ids, b.chapter_id), lessonIds = ids(b.lesson_ids, b.lesson_id);
+    if (!['book','chapter','lesson','pages'].includes(scope)) fail(400, 'محدوده آزمون معتبر نیست');
+    if (scope === 'chapter' && (!chapterIds.length || chapterIds.some(id => !Number.isSafeInteger(id) || !get('SELECT id FROM textbook_chapters WHERE id=? AND edition_id=?', id, ed.id)))) fail(400, 'فصل را از همین کتاب انتخاب کنید');
+    if (scope === 'lesson' && (!lessonIds.length || lessonIds.some(id => !Number.isSafeInteger(id) || !get('SELECT l.id FROM textbook_lessons l JOIN textbook_chapters c ON c.id=l.chapter_id WHERE l.id=? AND c.edition_id=?', id, ed.id)))) fail(400, 'درس را از همین کتاب انتخاب کنید');
+    if (scope === 'pages' && !(Number.isSafeInteger(Number(b.from_page)) && Number.isSafeInteger(Number(b.to_page)) && Number(b.from_page)>0 && Number(b.to_page)>=Number(b.from_page) && Number(b.to_page)<=ed.printed_pages)) fail(400, 'محدوده صفحات معتبر نیست');
+    const count = Number(b.question_count ?? 15);
+    if (!Number.isInteger(count) || count<1 || count>50) fail(400, 'تعداد سؤال باید بین ۱ تا ۵۰ باشد');
 
     const isStaff = ['teacher', 'manager', 'admin'].includes(ctx.user.role);
     const mode = isStaff && b.mode === 'official' ? 'official' : 'practice';
@@ -853,7 +865,13 @@ export default function registerQuestionBank(r) {
       const g = JSON.parse(att.grading_json || '{}');
       const wrongIds = Object.entries(g).filter(([, v]) => v.status === 'wrong').map(([k]) => Number(k));
       if (!wrongIds.length) fail(400, 'سؤال غلطی برای تمرین مجدد وجود ندارد');
-      const qs = all(`SELECT * FROM questions WHERE id IN (${wrongIds.map(() => '?').join(',')}) AND status='published'`, ...wrongIds);
+      const qs = all(`SELECT q.* FROM questions q WHERE q.id IN (${wrongIds.map(() => '?').join(',')}) AND q.status='published' AND q.book_id=? AND q.edition_id=? AND (q.center_id IS NULL OR q.center_id=?) AND ${ADVANCED_QUESTION_SQL}`, ...wrongIds, book.id, ed.id, ctx.user.center_id || 0).filter(q => {
+        if (scope === 'chapter') return chapterIds.includes(q.chapter_id);
+        if (scope === 'lesson') return lessonIds.includes(q.lesson_id);
+        if (scope === 'pages') return (q.primary_page >= Number(b.from_page) && q.primary_page <= Number(b.to_page)) || !!get('SELECT id FROM question_sources WHERE question_id=? AND page_number BETWEEN ? AND ?',q.id,Number(b.from_page),Number(b.to_page));
+        return true;
+      }).slice(0,count);
+      shortage = Math.max(0,count-qs.length);
       picked = qs.map((q, idx) => ({ question: q, orderIndex: idx, optionOrder: JSON.parse(q.options_json || '[]').map((o) => o.id) }));
     } else {
       const sel = selectQuestionsForExam({
@@ -862,12 +880,13 @@ export default function registerQuestionBank(r) {
         editionId: ed.id,
         studentId: ctx.user.role === 'student' ? ctx.user.id : null,
         scopeType: b.scope_type || 'book',
-        chapterIds: Array.isArray(b.chapter_ids) ? b.chapter_ids.map(Number) : (b.chapter_id ? [Number(b.chapter_id)] : []),
-        lessonIds: Array.isArray(b.lesson_ids) ? b.lesson_ids.map(Number) : (b.lesson_id ? [Number(b.lesson_id)] : []),
+        chapterIds,
+        lessonIds,
         fromPage: b.from_page ? Number(b.from_page) : null,
         toPage: b.to_page ? Number(b.to_page) : null,
         types: Array.isArray(b.types) ? b.types : [],
-        difficultyMode: b.difficulty_mode || 'mixed',
+        difficultyMode: isStaff ? (b.difficulty_mode || 'mixed') : 'hard',
+        advancedOnly: !isStaff,
         count: Number(b.question_count || 15),
         includeDescriptive: Boolean(b.include_descriptive),
         mixRatio,
@@ -878,7 +897,7 @@ export default function registerQuestionBank(r) {
       shortage = sel.shortage;
     }
 
-    if (!picked.length) fail(400, 'هیچ سؤال منتشرشده‌ای در این محدوده یافت نشد');
+    if (!picked.length) fail(400, isStaff ? 'هیچ سؤال منتشرشده‌ای در این محدوده یافت نشد' : 'سؤال تازهٔ دشوار و بازبینی‌شده برای این محدوده موجود نیست؛ بانک همین فصل باید تکمیل و تأیید شود.');
 
     const title = String(b.title || '').trim() || (mode === 'official' ? `آزمون رسمی ${book.title}` : `آزمون ${book.title}`);
     return tx(() => {
@@ -886,8 +905,8 @@ export default function registerQuestionBank(r) {
         `INSERT INTO qb_exams (center_id, creator_id, mode, title, book_id, edition_id, class_id, scope_type, scope_json, difficulty_mode, question_count, duration_minutes, shuffle_questions, shuffle_options, include_descriptive, starts_at, ends_at, status)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'published')`,
         ctx.user.center_id || 1, ctx.user.id, mode, title, book.id, ed.id, b.class_id ? Number(b.class_id) : null,
-        b.scope_type || 'book', JSON.stringify({ chapter_id: b.chapter_id, lesson_id: b.lesson_id, from_page: b.from_page, to_page: b.to_page }),
-        b.difficulty_mode || 'mixed', picked.length, Number(b.duration_minutes || 0),
+        b.scope_type || 'book', JSON.stringify({ chapter_ids: chapterIds, lesson_ids: lessonIds, from_page: b.from_page, to_page: b.to_page }),
+        isStaff ? (b.difficulty_mode || 'mixed') : 'hard', picked.length, Number(b.duration_minutes || 0),
         b.shuffle_questions === false ? 0 : 1, b.shuffle_options === false ? 0 : 1, b.include_descriptive ? 1 : 0,
         b.starts_at || null, b.ends_at || null
       ).lastInsertRowid);
@@ -917,7 +936,8 @@ export default function registerQuestionBank(r) {
         questions: picked.map((p) => toSafeStudentQuestion(p.question, p.optionOrder)),
       };
     });
-  });
+  };
+  r.post('/api/qb/exams/build', allRoles, buildExam);
 
   r.get('/api/qb/exams', allRoles, (ctx) => {
     if (ctx.user.role === 'student') {
@@ -1213,8 +1233,13 @@ export default function registerQuestionBank(r) {
        FROM exams e
        LEFT JOIN exam_results r ON r.exam_id=e.id AND r.student_id=?
        WHERE e.center_id=? AND (e.class_id IS NULL OR e.class_id=?) AND (e.grade IS NULL OR e.grade=?)
-       ORDER BY e.id DESC LIMIT 20`,
-      ctx.user.id, cid, stu?.class_id || 0, stu?.grade || 0
+         AND (e.kind='online' OR r.percent IS NOT NULL)
+         AND (e.makeup_students IS NULL OR e.makeup_students='' OR EXISTS(
+           SELECT 1 FROM json_each(CASE WHEN json_valid(e.makeup_students) THEN e.makeup_students ELSE '[]' END) target
+           WHERE target.value=?
+         ))
+       ORDER BY e.id DESC`,
+      ctx.user.id, cid, stu?.class_id || 0, stu?.grade || 0, ctx.user.id
     );
     const weak_pages = all(
       `SELECT spp.book_id, t.title book_title, spp.page_number,
@@ -1245,40 +1270,8 @@ export default function registerQuestionBank(r) {
   });
 
   r.post('/api/exam-center/student/quick-practice', { roles: ['student'] }, (ctx) => {
-    const stu = get('SELECT user_id, grade FROM students WHERE user_id=?', ctx.user.id);
-    if (!stu) fail(404, 'پروفایل دانش‌آموز یافت نشد');
-    const cid = ctx.user.center_id || 1;
-    const books = all('SELECT id, title FROM textbooks WHERE grade=? AND published=1 ORDER BY id', stu.grade);
-    if (!books.length) fail(400, 'کتابی برای پایهٔ شما ثبت نشده است');
-    const bookIds = books.map((b) => b.id);
-    const placeholders = bookIds.map(() => '?').join(',');
-    const pool = all(
-      `SELECT q.*, e.id ed_id FROM questions q
-       JOIN textbook_editions e ON e.id=q.edition_id
-       WHERE q.book_id IN (${placeholders}) AND q.status='published' AND (q.center_id IS NULL OR q.center_id=?)
-       ORDER BY RANDOM() LIMIT 5`,
-      ...bookIds, cid
-    );
-    if (!pool.length) fail(400, 'هنوز سؤال منتشرشده‌ای برای پایهٔ شما در بانک سؤال موجود نیست');
-    const primaryBook = pool[0].book_id;
-    const primaryEd = pool[0].ed_id;
-    const exam_id = tx(() => {
-      const rIns = run(
-        `INSERT INTO qb_exams (center_id, creator_id, mode, title, book_id, edition_id, scope_type, scope_json, difficulty_mode, question_count, duration_minutes)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-        cid, ctx.user.id, 'practice', 'تمرین سریع ۵ سؤالی',
-        primaryBook, primaryEd, 'book', '{}', 'mixed', pool.length, 0
-      );
-      const eid = Number(rIns.lastInsertRowid);
-      pool.forEach((q, idx) => {
-        run(
-          'INSERT INTO qb_exam_questions (exam_id, question_id, question_version, order_index, score, snapshot_json) VALUES (?,?,?,?,?,?)',
-          eid, q.id, q.version || 1, idx + 1, Number(q.score || 1), JSON.stringify(q)
-        );
-      });
-      return eid;
-    });
-    return { exam_id, question_count: pool.length };
+    if (!ctx.body?.book_id || !(ctx.body.chapter_id || ctx.body.chapter_ids?.length)) fail(400, 'ابتدا کتاب و فصل تمرین سریع را انتخاب کنید');
+    return buildExam({ ...ctx, body: { ...ctx.body, scope_type: 'chapter', question_count: 5 } });
   });
 
   r.get('/api/exam-center/student/mistakes', { roles: ['student'] }, (ctx) => {

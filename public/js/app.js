@@ -5,13 +5,14 @@ import { decorateDashboard } from './reference-ui.js';
 import { state, api, post, put, modal, esc, fa, $, $$, on, toast, confetti, logoHtml, ROLE_NAMES, avatar, nameAvatar, jdate, loading, empty, gradeName, icon, labelControls, dateField, readDate } from './core.js';
 import { loginView } from './login.js';
 import { publicRoutes } from './shop.js';
-import * as student from './student.js';
-import * as teacher from './teacher.js';
+import * as student from './student.js?v=20261220d';
+import * as teacher from './teacher.js?v=20261220f';
 import { applyLook, lookModules, lookToggleHtml } from './look.js';
 import { prepareTeacher } from './teacher-ui.js';
 import * as manager from './manager.js';
-import * as admin from './admin.js';
+import * as admin from './admin.js?v=20261219m';
 import * as counselor from './counselor.js';
+import { withBadges as notifBadges, refresh as notifRefresh, markSeen as notifMarkSeen } from './notif.js';
 import { leaveMessages } from './messenger.js';
 import { mountManagerActivity } from './manager-activity.js';
 
@@ -37,14 +38,15 @@ function shell(me) {
   const isCounselor = me.user.role === 'counselor';
   const coLogo = logoHtml(c?.logo || '/img/logo-ashtiani.png');
   const locked = me.fee?.locked;
-  const navHtml = panel.nav(me).map((n) => {
+  const navItems = notifBadges(panel.nav(me), me.user.role);
+  const navHtml = navItems.map((n) => {
     const isLocked = locked && !n.open;
-    return `<a class="nav-item ${isLocked ? 'locked' : ''}" href="#${n.path}" data-path="${n.path}"><span class="ni">${icon(isLocked ? 'lock' : n.icon)}</span><span>${n.label}</span>${n.badge ? `<span class="cnt">${fa(n.badge)}</span>` : ''}</a>`;
+    return `<a class="nav-item ${isLocked ? 'locked' : ''}" href="#${n.path}" data-path="${n.path}" ${n.notifKey ? `data-notif="${n.notifKey}"` : ''}><span class="ni">${icon(isLocked ? 'lock' : n.icon)}</span><span>${n.label}</span>${n.badge ? `<span class="cnt">${fa(n.badge)}</span>` : ''}</a>`;
   }).join('');
   const bottom = (panel.bottomNav?.(me) || []).map((n) => `<a href="#${n.path}" data-path="${n.path}"><span class="bi">${me.user.role === 'student' ? student.navIcon(locked && !n.open ? 'more' : n.icon) : icon(locked && !n.open ? 'lock' : n.icon, { size: 22 })}</span>${n.label}${n.badge ? `<span class="cnt">${fa(n.badge)}</span>` : ''}</a>`).join('');
   const who = me.student ? avatar(me.student.avatar) : nameAvatar(me.user.full_name);
   const brandName = c ? esc(c.name) : 'مدیریت سامانه';
-  root.innerHTML = me.user.role === 'teacher' && lookModules.look === 'new' ? lookModules.ui.teacherShellHtml(me, panel.nav(me), panel.bottomNav?.(me) || []) : me.user.role === 'manager' && lookModules.look === 'new' ? lookModules.ui.managerShellHtml(me, panel.nav(me), panel.bottomNav?.(me) || []) : `
+  root.innerHTML = me.user.role === 'teacher' && lookModules.look === 'new' ? lookModules.ui.teacherShellHtml(me, navItems, panel.bottomNav?.(me) || []) : me.user.role === 'manager' && lookModules.look === 'new' ? lookModules.ui.managerShellHtml(me, navItems, panel.bottomNav?.(me) || []) : `
     ${me.impersonator ? `<div class="imp-bar" role="status">${icon('eye', { size: 18 })} در حال مشاهده پنل «${esc(me.user.full_name)}» (${ROLE_NAMES[me.user.role]}) به‌جای ${esc(me.impersonator.full_name)} <button class="btn sm ghost" id="stopImp">بازگشت به پنل ${ROLE_NAMES[me.impersonator.role] || 'مدیر'}</button></div>` : ''}
     <div class="mobile-head no-print"><button class="icon-btn" id="menuBtn" aria-label="باز کردن منو" aria-controls="sidebar" aria-expanded="false">${icon('menu', { size: 22 })}</button><div class="brand-logo">${me.user.role === 'student' ? student.studentLogo(c) : isCounselor ? coLogo : logoHtml(c?.logo)}</div>
       <div class="grow"><div class="t1 ellipsis">${brandName}</div><div class="t2">پلتفرم رشد نخبه</div></div>${who}</div>
@@ -69,7 +71,12 @@ function shell(me) {
       </main>
     </div>
     ${bottom ? `<nav class="bottom-nav no-print" aria-label="منوی پایین">${bottom}${['student', 'counselor'].includes(me.user.role) ? '' : `<a href="#" id="moreBtn" role="button" aria-controls="sidebar"><span class="bi">${icon('more', { size: 22 })}</span>بیشتر</a>`}</nav>` : ''}`;
-  root.insertAdjacentHTML('afterbegin', '<button type="button" class="rs-skip-link no-print">پرش به محتوای اصلی</button>');
+  root.insertAdjacentHTML('afterbegin', '<button type="button" class="rs-skip-link no-print" style="position:fixed;top:12px;left:12px;z-index:90;clip-path:inset(50%);pointer-events:none">پرش به محتوای اصلی</button>');
+  const skipBtn = root.querySelector('.rs-skip-link');
+  if (skipBtn) {
+    skipBtn.addEventListener('focus', () => { skipBtn.style.clipPath = 'none'; skipBtn.style.pointerEvents = 'auto'; });
+    skipBtn.addEventListener('blur', () => { skipBtn.style.clipPath = 'inset(50%)'; skipBtn.style.pointerEvents = 'none'; });
+  }
   $('.rs-skip-link').onclick = () => $('#view')?.focus();
   const sb = $('#sidebar');
   let menuTrigger;
@@ -93,6 +100,7 @@ function shell(me) {
   const goMe = () => { location.hash = me.user.role === 'student' ? '#/profile' : '#/account'; };
   $('#meChip').onclick = goMe;
   $('#meChip').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goMe(); } };
+  notifRefresh(me.user.role);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !$('.modal-back') && sb.classList.contains('open')) toggle(false);
   }, { signal });
@@ -164,11 +172,13 @@ async function render() {
   let found = matchPanel(panel.routes, path);
   if (!found) { location.hash = '#/home'; return; }
   if (me.user?.role === 'student') {
-    passwordHint(me);
+    if (path === '/profile') passwordHint(me);
     $('.profile-hint')?.remove();
   }
   if (me.fee?.locked && !found.r.open) { location.hash = '#/payment'; return; }
   markActive(path);
+  // باز کردن هر بخش، نشان‌های «محتوای تازه»ی همان بخش را دیده‌شده می‌کند
+  notifMarkSeen(me.user.role, path);
   if (me.user.role === 'student') {
     student.prepareStudentPage(path);
     if (!me.impersonator) {
@@ -179,10 +189,7 @@ async function render() {
     if (lookModules.look === 'new') lookModules.ui.prepareTeacher(me, path);
     else prepareTeacher(me, path);
   }
-  if (me.user.role === 'manager') {
-    lookModules.ui.prepareManager(me);
-    mountManagerActivity();
-  }
+  if (me.user.role === 'manager') { lookModules.ui.prepareManager(me); mountManagerActivity(); }
   if (me.user.role === 'counselor') counselor.prepareCounselor(me, path);
   // عنصر تازه برای هر نما تا شنونده‌های نمای قبلی باقی نمانند
   const view = $('#view').cloneNode(false);
@@ -194,7 +201,7 @@ async function render() {
   window.scrollTo({ top: 0 });
   try {
     await found.r.view(view, found.params, me);
-    if (token === rendering && ['/home', '/profile'].includes(path) && me.user.role === 'student') profileBanner(me);
+    if (token === rendering && path === '/profile' && me.user.role === 'student') profileBanner(me);
     if (token === rendering) {
       if (path === '/home' && !['student', 'teacher', 'manager', 'counselor'].includes(me.user.role)) decorateDashboard(view, me, panel.nav(me));
       if (me.user.role === 'manager') lookModules.ui.decorateManager(view, me, path, panel.nav(me));
@@ -262,6 +269,8 @@ async function openInfoForm(me) {
 // اطلاعیهٔ غیراجباری: دانش‌آموزی که هنوز رمز اولیه (کد ملی) را عوض نکرده، یک‌بار در هر نشست یادآوری می‌شود
 async function passwordHint(me) {
   if (me.user.role !== 'student' || !me.must_change_password) return;
+  // اگر پاپ‌آپ تکمیل پروفایل نمایش داده می‌شود، پیام رمز روی آن نیفتد
+  if (me.student?.missing?.length) return;
   try { if (sessionStorage.getItem('roshd-pw-hint')) return; sessionStorage.setItem('roshd-pw-hint', '1'); } catch { /* */ }
   toast('رمز عبور فعلی‌ات همان کد ملی است. برای امنیت بیشتر می‌توانی از «پروفایل من» آن را تغییر بدهی (اجباری نیست).', '', 9000);
 }
@@ -321,10 +330,11 @@ window.addEventListener('roshd:locked', async () => { await loadMe(); root.inner
 window.roshdRefresh = refreshMe;
 startPwa();
 boot();
+
+
 setInterval(() => {
   if (state.me?.user?.role === 'student' && !state.me.impersonator && !document.hidden) {
     const p = (location.hash.replace(/^#/, '') || '/home').split('?')[0];
     fetch('/api/me/ping', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ page: p }), credentials: 'same-origin' }).catch(() => {});
   }
 }, 75_000);
-
