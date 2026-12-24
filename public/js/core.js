@@ -190,7 +190,7 @@ export function toast(msg, type = '', ms = 3400) {
   setTimeout(dismiss, ms);
 }
 
-export function modal({ title, body, wide = false, actions = [], onOpen }) {
+export function modal({ title, body, wide = false, actions = [], onOpen, initialFocus }) {
   return new Promise((resolve) => {
     const trigger = document.activeElement;
     const back = document.createElement('div');
@@ -237,7 +237,7 @@ export function modal({ title, body, wide = false, actions = [], onOpen }) {
       } else close(a.value ?? true);
     });
     onOpen?.(back.querySelector('.modal'), close);
-    (back.querySelector('.modal-body input, .modal-body select, .modal-body textarea') || back.querySelector('[data-act]:last-child') || back.querySelector('[data-close]'))?.focus({ preventScroll: true });
+    ((initialFocus && back.querySelector(initialFocus)) || back.querySelector('.modal-body input, .modal-body select, .modal-body textarea') || back.querySelector('[data-act]:last-child') || back.querySelector('[data-close]'))?.focus({ preventScroll: true });
   });
 }
 export const confirmBox = (msg, label = 'بله', cls = 'red') => modal({ title: 'تأیید', body: `<p style="margin:0">${msg}</p>`, actions: [{ label: 'انصراف', cls: 'ghost', value: false }, { label, cls, value: true }] });

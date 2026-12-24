@@ -563,7 +563,10 @@ export default function register(r) {
     return all(`SELECT a.*, c.name class_name, c.grade,
       (SELECT COUNT(*) FROM students s JOIN users u ON u.id=s.user_id WHERE s.class_id=a.class_id AND u.active=1) total,
       (SELECT COUNT(*) FROM submissions sb WHERE sb.assignment_id=a.id) submitted,
-      (SELECT COUNT(*) FROM submissions sb WHERE sb.assignment_id=a.id AND sb.late=1) late
+      (SELECT COUNT(*) FROM submissions sb WHERE sb.assignment_id=a.id AND sb.late=1) late,
+      (SELECT COUNT(*) FROM submissions sb WHERE sb.assignment_id=a.id AND sb.review_status='approved') approved,
+      (SELECT COUNT(*) FROM submissions sb WHERE sb.assignment_id=a.id AND sb.review_status='needs_revision') needs_revision,
+      (SELECT COUNT(*) FROM submissions sb WHERE sb.assignment_id=a.id AND COALESCE(sb.review_status,'') NOT IN ('approved','needs_revision')) pending
       FROM assignments a JOIN classes c ON c.id=a.class_id WHERE a.class_id IN (${cls.map(() => '?').join(',')}) ORDER BY a.deadline DESC`, ...cls.map((c) => c.id));
   });
   r.post('/api/teacher/assignments', T, (ctx) => {
@@ -642,7 +645,7 @@ export default function register(r) {
     const comment = clampStr(ctx.body.teacher_comment, 1000) || null;
     run(`UPDATE submissions SET review_status=?, teacher_comment=?, reviewed_at=datetime('now'), reviewed_by=? WHERE id=?`,
       status, comment, ctx.user.id, sub.id);
-    return { ok: true, review_status: status, teacher_comment: comment };
+    return { ok: true, ...get('SELECT review_status, teacher_comment, reviewed_at FROM submissions WHERE id=?', sub.id) };
   });
   r.get('/api/teacher/homework-uploads', T, (ctx) => {
     const rows = all(`SELECT h.*, u.full_name student_name, c.name class_name, c.grade
@@ -778,7 +781,7 @@ export default function register(r) {
     const ids = classes.map((c) => c.id);
     const ph = ids.map(() => '?').join(',') || 'NULL';
     return {
-      submissions: get(`SELECT COUNT(*) n FROM submissions sb JOIN assignments a ON a.id=sb.assignment_id WHERE a.class_id IN (${ph}) AND (sb.review_status IS NULL OR sb.review_status='')`, ...ids).n,
+      submissions: get(`SELECT COUNT(*) n FROM submissions sb JOIN assignments a ON a.id=sb.assignment_id WHERE a.class_id IN (${ph}) AND COALESCE(sb.review_status,'') NOT IN ('approved','needs_revision')`, ...ids).n,
       essays: get(`SELECT COUNT(*) n FROM exam_text_answers t JOIN exams e ON e.id=t.exam_id WHERE e.created_by=? AND t.graded_at IS NULL`, ctx.user.id).n,
       attendance: get(`SELECT COUNT(*) n FROM classes c WHERE c.id IN (${ph}) AND NOT EXISTS (SELECT 1 FROM attendance a WHERE a.class_id=c.id AND a.date=?)`, ...ids, ymd()).n,
     };

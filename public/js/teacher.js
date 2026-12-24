@@ -18,6 +18,7 @@ import { questionBankView, qbBookDetailView } from './qb-teacher.js';
 import { counselorViews } from './counselor.js';
 import { makeStudentDbView } from './student-db-ui.js';
 import { teacherInsightsView } from './teacher-insights.js';
+import { showAssignmentReview, reviewBadge as tReviewBadge } from './teacher-assignment-review.js';
 
 export const { nav, bottomNav } = UI;
 
@@ -33,11 +34,7 @@ const bindFilter = (el, q, redraw) => {
 const qs = (q) => new URLSearchParams(Object.entries(q).filter(([, v]) => v)).toString();
 
 // ================= تکالیف =================
-const tReviewBadge = (st) => st === 'approved'
-  ? '<span class="badge green">تأیید شده</span>'
-  : st === 'needs_revision'
-    ? '<span class="badge orange">نیاز به اصلاح</span>'
-    : '<span class="badge">در انتظار بررسی</span>';
+const assignmentReviewCounts = (a) => `<span class="badge green">${fa(a.approved || 0)} تأیید شده</span><span class="badge">${fa(a.pending || 0)} در انتظار بررسی</span><span class="badge orange">${fa(a.needs_revision || 0)} نیاز به اصلاح</span>`;
 const isImgFile = (p) => /\.(png|jpe?g|webp|gif|avif)$/i.test(p || '');
 
 async function assignments(el) {
@@ -50,7 +47,7 @@ async function assignments(el) {
       api(`/api/teacher/assignments?${qs(q)}`),
       api('/api/teacher/homework-uploads').catch(() => ({ rows: [], pendingCount: 0 })),
     ]);
-    const hwSection = `<div class="card" style="margin-top:18px" id="teacherHwSection">
+    const hwSection = `<div class="card ar-page" style="margin-top:18px" id="teacherHwSection">
       <div class="row wrap between" style="margin-bottom:10px"><div class="card-title" style="margin:0">${icon('image', { size: 18 })} فایل‌ها و عکس‌های ارسالی دانش‌آموزان ${hw.pendingCount ? `<span class="badge orange">${fa(hw.pendingCount)} در انتظار بررسی</span>` : ''}</div></div>
       ${hw.rows.length ? `<div class="stack">${hw.rows.map((u) => `
         <div style="background:var(--bg);border-radius:12px;padding:12px" data-hw-row="${u.id}">
@@ -58,22 +55,23 @@ async function assignments(el) {
           ${u.note ? `<div class="small" style="margin-top:6px">یادداشت دانش‌آموز: «${esc(u.note)}»</div>` : ''}
           <div class="row wrap" style="margin-top:8px;align-items:center">
             <a class="btn ghost sm" href="/uploads/${esc(u.file_path)}" target="_blank">${icon('file-text', { size: 15 })} ${esc(u.file_name || 'مشاهده فایل')}</a>
-            ${isImgFile(u.file_path) ? `<a href="/uploads/${esc(u.file_path)}" target="_blank"><img src="/uploads/${esc(u.file_path)}" alt="${esc(u.file_name || 'تکلیف')}" style="max-height:96px;border-radius:8px;border:1px solid var(--line)"></a>` : ''}
+            ${isImgFile(u.file_path) ? `<a href="/uploads/${esc(u.file_path)}" target="_blank"><img src="/uploads/${esc(u.file_path)}" alt="${esc(u.file_name || 'تکلیف')}" style="max-height:96px;max-width:100%;object-fit:contain;border-radius:8px;border:1px solid var(--line)"></a>` : ''}
           </div>
           <div class="row wrap" style="margin-top:10px;gap:8px">
-            <input class="input grow" style="min-width:180px" data-hw-comment="${u.id}" placeholder="نظر یا بازخورد معلم (اختیاری)..." value="${esc(u.teacher_comment || '')}">
+            <input class="input grow" style="min-width:0" data-hw-comment="${u.id}" placeholder="نظر یا بازخورد معلم (اختیاری)..." value="${esc(u.teacher_comment || '')}">
             <button class="btn sm" data-hw-review="${u.id}" data-st="approved">${icon('check', { size: 15 })} تأیید</button>
             <button class="btn soft sm" data-hw-review="${u.id}" data-st="needs_revision">نیاز به اصلاح</button>
           </div>
         </div>`).join('')}</div>` : empty('inbox', 'هنوز فایل تکلیف مستقیمی توسط دانش‌آموزان ارسال نشده است')}
     </div>`;
 
-    el.innerHTML = filterBar(classes, q) + `<div class="grid c2">${list.map((a) => {
+    el.innerHTML = filterBar(classes, q) + `<div class="grid c2 ar-page">${list.map((a) => {
       const rate = a.total ? Math.round((a.submitted / a.total) * 100) : 0;
-      return `<div class="card"><div class="row" style="align-items:flex-start"><div class="avatar" style="background:var(--orange-soft)">${subjIcon(a.subject)}</div><div class="grow"><b>${esc(a.title)}</b>
+      return `<div class="card"><div class="row wrap" style="align-items:flex-start"><div class="avatar" style="background:var(--orange-soft)">${subjIcon(a.subject)}</div><div class="grow"><b>${esc(a.title)}</b>
         <div class="tiny muted">کلاس ${gradeName(a.grade)} ${esc(a.class_name)} • ${esc(a.subject || '')} • ${icon('star', { size: 16 })} ${fa(a.reward_points)} امتیاز</div></div>${cdHtml(a.deadline)}</div>
-        <div style="margin:12px 0 6px" class="row between small"><span>ارسال: <b>${fa(a.submitted)}</b> از ${fa(a.total)} ${a.late ? `<span class="badge orange">${fa(a.late)} با تأخیر</span>` : ''}</span><b>${pct(rate)}</b></div>${progress(rate, rate > 75 ? 'green' : rate > 40 ? 'orange' : '')}
-        <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost sm" data-del="${a.id}" aria-label="حذف تکلیف" title="حذف تکلیف">${icon('trash', { size: 16 })}</button><button class="btn sm ghost" data-edit-asg="${a.id}" title="ویرایش/تمدید">${icon('edit', { size: 16 })}</button><button class="btn sm soft" data-remind-asg="${a.id}" title="یادآوری پیامکی برای ارسال‌نشده‌ها">${icon('message', { size: 16 })}</button><button class="btn soft sm" data-view="${a.id}">مشاهده و بررسی ارسال‌ها</button></div></div>`;
+        <div style="margin:12px 0 6px" class="row wrap between small"><span>ارسال: <b>${fa(a.submitted)}</b> از ${fa(a.total)} ${a.late ? `<span class="badge orange">${fa(a.late)} با تأخیر</span>` : ''}</span><b>${pct(rate)}</b></div>${progress(rate, rate > 75 ? 'green' : rate > 40 ? 'orange' : '')}
+        <div class="ar-list-status" data-asg-status="${a.id}">${assignmentReviewCounts(a)}</div>
+        <div class="row wrap" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost sm" data-del="${a.id}" aria-label="حذف تکلیف" title="حذف تکلیف">${icon('trash', { size: 16 })}</button><button class="btn sm ghost" data-edit-asg="${a.id}" title="ویرایش/تمدید">${icon('edit', { size: 16 })}</button><button class="btn sm soft" data-remind-asg="${a.id}" title="یادآوری پیامکی برای ارسال‌نشده‌ها">${icon('message', { size: 16 })}</button><button class="btn soft sm" data-view="${a.id}">مشاهده و بررسی ارسال‌ها</button></div></div>`;
     }).join('') || `<div class="card">${empty('inbox', 'تکلیفی وجود ندارد')}</div>`}</div>${hwSection}`;
     bindFilter(el, q, draw);
   };
@@ -89,39 +87,18 @@ async function assignments(el) {
     });
   });
   on(el, 'click', '[data-view]', async (e, b) => {
-    const a = await api(`/api/teacher/assignments/${b.dataset.view}`);
-    modal({
-      title: `${icon('inbox', { size: 16 })} ${esc(a.title)}`, wide: true,
-      body: `<div class="small muted" style="margin-bottom:10px">کلاس ${gradeName(a.grade)} ${esc(a.class_name)} • مهلت ${jdate(a.deadline)} ${jtime(a.deadline)}</div>
-      ${a.attachment_url ? `<div class="card flat" style="margin-bottom:10px;padding:10px"><div class="row between wrap" style="gap:8px"><b class="small">پیوست تکلیف:</b><a class="btn sm soft" href="${esc(a.attachment_url)}" target="_blank" rel="noopener">${icon('file-text', { size: 15 })} ${esc(a.attachment_name || 'دانلود پیوست')}</a></div></div>` : ''}<div class="table-wrap"><table class="table"><thead><tr><th>دانش‌آموز</th><th>وضعیت ارسال</th><th>فایل و یادداشت</th><th>بررسی و تأیید معلم</th></tr></thead><tbody>
-      ${a.students.map((s) => `<tr data-sub-row="${s.sub_id || ''}"><td><b>${esc(s.full_name)}</b><div class="tiny muted">${s.submitted_at ? `${jshort(s.submitted_at)} ${jtime(s.submitted_at)}` : '—'}</div></td><td>${s.submitted_at ? (s.late ? '<span class="badge orange">با تأخیر</span>' : '<span class="badge green">به‌موقع</span>') : '<span class="badge red">ارسال نشده</span>'}<div style="margin-top:4px" data-sub-badge>${s.sub_id ? tReviewBadge(s.review_status) : ''}</div></td>
-      <td class="small">${(() => {
-        const files = Array.isArray(s.files) && s.files.length ? s.files : (s.file_path ? [{ file_path: s.file_path, file_name: s.file_name || 'فایل', note: '' }] : []);
-        const noteHtml = s.note ? `<div style="margin-bottom:6px">«${esc(s.note)}»</div>` : '';
-        if (!files.length) return noteHtml || '—';
-        const gallery = `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px">${files.map((f, idx) => `
-          <div style="background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:6px;max-width:165px;display:flex;flex-direction:column;gap:4px">
-            ${isImgFile(f.file_path) ? `<a href="/uploads/${esc(f.file_path)}" target="_blank" title="مشاهده تصویر کامل"><img src="/uploads/${esc(f.file_path)}" alt="${esc(f.file_name || 'تکلیف')}" style="width:148px;height:94px;object-fit:cover;border-radius:7px;border:1px solid var(--line);display:block"></a>` : ''}
-            <a href="/uploads/${esc(f.file_path)}" target="_blank" class="tiny" style="word-break:break-all;display:flex;align-items:center;gap:4px">${icon('file-text', { size: 13 })}<span>${files.length > 1 ? `<b>فایل ${fa(idx + 1)}:</b> ` : ''}${esc(f.file_name || 'مشاهده فایل')}</span></a>
-            ${f.note ? `<div class="tiny" style="background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:4px 6px;color:#334155;line-height:1.5">«${esc(f.note)}»</div>` : ''}
-          </div>
-        `).join('')}</div>`;
-        return noteHtml + gallery;
-      })()}</td>
-      <td>${s.sub_id ? `<div class="stack" style="gap:6px;min-width:190px"><input class="input" style="padding:6px 8px;font-size:12px" data-sub-comment="${s.sub_id}" placeholder="نظر معلم..." value="${esc(s.teacher_comment || '')}"><div class="row" style="gap:6px"><button class="btn sm" data-sub-review="${s.sub_id}" data-st="approved">تأیید</button><button class="btn soft sm" data-sub-review="${s.sub_id}" data-st="needs_revision">اصلاح</button></div></div>` : '—'}</td></tr>`).join('')}</tbody></table></div>`,
-      onOpen: (m) => {
-        on(m, 'click', '[data-sub-review]', async (_ev, btn) => {
-          const sid = btn.dataset.subReview;
-          const status = btn.dataset.st;
-          const comment = m.querySelector(`[data-sub-comment="${sid}"]`)?.value.trim() || '';
-          await busy(btn, async () => {
-            await post(`/api/teacher/submissions/${sid}/review`, { review_status: status, teacher_comment: comment });
-            const row = m.querySelector(`[data-sub-row="${sid}"]`);
-            if (row) row.querySelector('[data-sub-badge]').innerHTML = tReviewBadge(status);
-            toast(status === 'approved' ? 'تکلیف دانش‌آموز تأیید شد' : 'نیاز به اصلاح ثبت شد', 'ok');
-          });
+    await busy(b, async () => {
+      const a = await api(`/api/teacher/assignments/${b.dataset.view}`);
+      await showAssignmentReview(a, (students) => {
+        const status = el.querySelector(`[data-asg-status="${a.id}"]`);
+        if (!status) return;
+        const submitted = students.filter(s => s.sub_id);
+        status.innerHTML = assignmentReviewCounts({
+          approved: submitted.filter(s => s.review_status === 'approved').length,
+          needs_revision: submitted.filter(s => s.review_status === 'needs_revision').length,
+          pending: submitted.filter(s => !['approved', 'needs_revision'].includes(s.review_status)).length
         });
-      },
+      });
     });
   });
   on(el, 'click', '[data-edit-asg]', async (e, b) => {
