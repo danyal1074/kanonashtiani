@@ -31,19 +31,50 @@ function injectStyles() {
       position: fixed;
       right: 20px;
       bottom: 84px;
-      width: 56px;
-      height: 56px;
+      width: 58px;
+      height: 58px;
       border-radius: 9999px;
-      border: none;
-      background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+      border: 2px solid rgba(255, 255, 255, 0.85);
+      background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 55%, #0ea5e9 100%);
       color: #fff;
-      box-shadow: 0 10px 25px rgba(37, 99, 235, 0.35), 0 4px 10px rgba(0, 0, 0, 0.12);
+      box-shadow: 0 10px 25px rgba(37, 99, 235, 0.4), 0 4px 10px rgba(0, 0, 0, 0.14);
       cursor: pointer;
       z-index: 9990;
       display: flex;
       align-items: center;
       justify-content: center;
-      transition: transform 0.2s ease, box-shadow 0.2s ease;
+      transition: transform 0.22s ease, box-shadow 0.22s ease;
+      animation: rs-float 3.2s ease-in-out infinite;
+    }
+    #roshd-support-fab::before {
+      content: '';
+      position: absolute;
+      inset: -4px;
+      border-radius: 9999px;
+      border: 2px solid rgba(37, 99, 235, 0.55);
+      animation: rs-pulse-ring 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+      pointer-events: none;
+    }
+    #roshd-support-fab::after {
+      content: '';
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      width: 11px;
+      height: 11px;
+      border-radius: 9999px;
+      background: #22c55e;
+      border: 2px solid #fff;
+      box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.35);
+    }
+    @keyframes rs-pulse-ring {
+      0% { transform: scale(0.95); opacity: 0.85; }
+      70% { transform: scale(1.38); opacity: 0; }
+      100% { transform: scale(1.38); opacity: 0; }
+    }
+    @keyframes rs-float {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-5px); }
     }
     #roshd-support-fab:hover {
       transform: translateY(-2px) scale(1.04);
