@@ -3,7 +3,7 @@ import {examSubjectsHtml} from './exam-subjects.js';
 import { examFilesHtml } from './exam-builder-utils.js';
 import { studentAvatarAsset } from './student-avatars.js';
 import { studentExamCenterView } from './exam-center-student.js';
-import { studentHooshStudioView, studentHooshExamView } from './hoosh-student.js?v=20261211c';
+import { studentHooshStudioView, studentHooshExamView } from './hoosh-student.js?v=20261224-no-points';
 matchMedia('(min-width:1100px)').addEventListener('change', () => {
   if (document.body.classList.contains('student-ui')) document.querySelector('.scrim')?.click();
 });

@@ -1148,7 +1148,7 @@ export default function register(r) {
     const percent = Math.max(0, Math.round(((correct * 3 - wrong) / (total * 3)) * 1000) / 10);
     run(`UPDATE hoosh_attempts SET answers_json=?, correct_count=?, wrong_count=?, blank_count=?, percent=?, elapsed_seconds=? WHERE id=?`,
       JSON.stringify(answers), correct, wrong, blank, percent, elapsed, row.id);
-    if (percent >= 60) addPoints(ctx.user.id, 5, 'استودیوی هوش', `قبولی در «${row.title}»`, `hoosh:${row.id}`);
+    // استودیوی هوش فقط برای تمرین و کارنامه است و امتیاز رشد ندارد.
     return { ok: true, id: row.id, percent, correct, wrong, blank };
   });
 }

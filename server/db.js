@@ -1610,6 +1610,26 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
       CREATE INDEX IF NOT EXISTS ix_sdv_center_date ON student_daily_visits(center_id, visit_date);
     `);
   },
+  // استودیوی هوش فقط تمرینی است؛ سوابق امتیازهای قبلی برای بازبینی در جدول جدا ثبت می‌شوند.
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS hoosh_point_revocations (
+        id INTEGER PRIMARY KEY,
+        original_point_id INTEGER NOT NULL,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        amount INTEGER NOT NULL,
+        category TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        ref TEXT,
+        created_at TEXT,
+        revoked_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO hoosh_point_revocations (original_point_id, student_id, amount, category, reason, ref, created_at)
+        SELECT id, student_id, amount, category, reason, ref, created_at FROM points
+        WHERE category IN ('استودیوی هوش', 'استودیو هوش') OR ref GLOB 'hoosh:*';
+      DELETE FROM points WHERE category IN ('استودیوی هوش', 'استودیو هوش') OR ref GLOB 'hoosh:*';
+    `);
+  },
 ];
 
 export function migrate(database = db) {

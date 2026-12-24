@@ -3,7 +3,7 @@ import { api, post, esc, fa, num, pct, $, $$, on, toast, busy, setHead, empty, i
 import { renderMathHtml } from './qb-math.js';
 
 export async function studentHooshStudioView(el) {
-  setHead('استودیوی هوش و استعداد تحلیلی', 'انتخاب فصل یا مبحث، دانلود PDF مبحثی و آزمون هوشمند با کارنامه دقیق');
+  setHead('استودیوی هوش و استعداد تحلیلی', 'انتخاب فصل یا مبحث، دانلود PDF و آزمون تمرینی با کارنامه دقیق (بدون امتیاز رشد)');
   const [books, attempts] = await Promise.all([
     api('/api/student/hoosh/books'),
     api('/api/student/hoosh/attempts').catch(() => []),

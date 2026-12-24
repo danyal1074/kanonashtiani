@@ -39,6 +39,8 @@ export function studentLevel(studentId, total = totalPoints(studentId)) {
 }
 
 export function addPoints(studentId, amount, category, reason, ref = null) {
+  // Hoosh Studio is practice-only; prevent accidental reintroduction of its awards.
+  if (category === 'استودیوی هوش' || category === 'استودیو هوش' || String(ref ?? '').startsWith('hoosh:')) return false;
   if (ref) {
     const r = run('INSERT OR IGNORE INTO points (student_id, amount, category, reason, ref) VALUES (?,?,?,?,?)', studentId, amount, category, reason, ref);
     return r.changes > 0;
