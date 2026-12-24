@@ -162,7 +162,14 @@ export async function serveFile(req, res, file, { download = null, sandbox = fal
   };
   if (COMPRESSIBLE.has(ext)) headers.Vary = 'Accept-Encoding';
   if (download) headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(download)}`;
-  if (sandbox) headers['Content-Security-Policy'] = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
+  if (sandbox) {
+    const safeMedia = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif']);
+    if (safeMedia.has(ext)) {
+      headers['Content-Security-Policy'] = "frame-ancestors 'self'";
+    } else {
+      headers['Content-Security-Policy'] = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
+    }
+  }
 
   if (req.headers['if-none-match'] === e.etag) { delete headers['Content-Type']; res.writeHead(304, headers); return res.end(); }
 
