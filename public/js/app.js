@@ -6,7 +6,7 @@ import { state, api, post, put, modal, esc, fa, $, $$, on, toast, confetti, logo
 import { loginView } from './login.js';
 import { publicRoutes } from './shop.js';
 import * as student from './student.js?v=20261224-pdf';
-import * as teacher from './teacher.js?v=20261224-pdf';
+import * as teacher from './teacher.js?v=20261224-exam-edit';
 import { applyLook, lookModules, lookToggleHtml } from './look.js';
 import { prepareTeacher } from './teacher-ui.js';
 import * as manager from './manager.js';

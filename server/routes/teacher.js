@@ -1,3 +1,4 @@
+import { examEditInfo, editExam } from '../exam-edit.js';
 import {assignExamSections} from '../exam-scoring.js';
 import registerExamAttachments, { resolveExamAttachments } from '../exam-attachments.js';
 import { ACTIVE_STUDENT_SQL } from '../student-roster.js';
@@ -991,7 +992,11 @@ export default function register(r) {
     if (staff && ctx.user.role !== 'admin' && Number(e.center_id) !== Number(ctx.user.center_id || 1)) fail(404, 'آزمون یافت نشد');
     return e;
   };
-  r.get('/api/teacher/exams/:id', EXAM, (ctx) => examWithResults(ownExam(ctx)));
+  r.get('/api/teacher/exams/:id', EXAM, (ctx) => {
+    const e=ownExam(ctx);
+    return {...examWithResults(e),edit_info:examEditInfo(e),editable_classes:examClasses(ctx.user).map(c=>({id:c.id,name:c.name,grade:c.grade}))};
+  });
+  r.put('/api/teacher/exams/:id', EXAM, (ctx) => editExam(ownExam(ctx),ctx.user,ctx.body||{},classForStaff,parseQuestions));
   // لینک اختصاصی آزمون (برای پوستر اطلاع‌رسانی)
   r.post('/api/teacher/exams/:id/share', STAFF, (ctx) => {
     const e = ownExam(ctx);
