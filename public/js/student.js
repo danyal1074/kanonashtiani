@@ -1,6 +1,6 @@
 import {comprehensiveAnalysisHtml} from './comprehensive-report.js';
 import {examSubjectsHtml} from './exam-subjects.js';
-import { examFilesHtml } from './exam-builder-utils.js';
+import { examFilesHtml } from './exam-builder-utils.js?v=20261224-pdf';
 import { studentAvatarAsset } from './student-avatars.js';
 import { studentExamCenterView } from './exam-center-student.js';
 import { studentHooshStudioView, studentHooshExamView } from './hoosh-student.js?v=20261224-no-points';

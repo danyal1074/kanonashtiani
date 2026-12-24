@@ -1,5 +1,5 @@
 import {sectionPlan,editableSections,examSubjectsHtml} from './exam-subjects.js?v=20261223-ranges';
-import { parseAnswerKey, questionCount, examFilesHtml } from './exam-builder-utils.js';
+import { parseAnswerKey, questionCount, examFilesHtml } from './exam-builder-utils.js?v=20261224-pdf';
 // سازندهٔ حرفه‌ای آزمون برای پنل معلم: چهار مرحله، خلاصهٔ زنده، پیش‌نویس خودکار
 // ثبت آزمون و بارگذاری بخش‌بندی‌شدهٔ پیوست‌ها.
 import { api, post, esc, fa, num, $, $$, on, toast, busy, modal, setHead, icon, dateField, readDate, gradeName, formData, en, confirmBox, fileToData, tehranIso, empty, state } from './core.js';

@@ -1,11 +1,11 @@
 import {examSubjectsHtml} from './exam-subjects.js';
-import { examFilesHtml } from './exam-builder-utils.js';
+import { examFilesHtml } from './exam-builder-utils.js?v=20261224-pdf';
 // پنل معلم
 import { teacherTimetable } from './timetable.js';
 import { textbooksView, textbookView } from './textbooks.js';
 import { exerciseView, attemptView, quizView, papersView, paperView } from './textbook-exercises.js';
 import * as L from './legacy.js';
-import { examBuilderView } from './exam-builder.js';
+import { examBuilderView } from './exam-builder.js?v=20261224-pdf';
 import { classSplitView } from './class-split.js';
 import { api, post, put, del, esc, fa, num, pct, $, $$, on, toast, busy, modal, confirmBox, setHead, avatar, progress, ring, empty, cdHtml, jdate, jtime, jshort,
   timeAgo, subjIcon, gradeName, dateField, readDate, tehranIso, fileToData, barChart, lineChart, WEEKDAYS, addDays, formData, state, en, icon, kpiCard, nameAvatar, JMONTHS, jparts, printOverlay } from './core.js';

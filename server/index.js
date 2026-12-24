@@ -153,6 +153,11 @@ async function handle(req, res) {
     }
 
     res.setHeader('Content-Security-Policy', CSP);
+    // Only the pinned, public PDF rendering modules use stored gzip assets.
+    // The existing authentication and sandbox policies on user uploads remain unchanged.
+    if (/^\/vendor\/pdfjs-6\.5\.438\/(?:pdf(?:\.worker)?\.min\.mjs|wasm\/(?:jbig2|openjpeg)_nowasm_fallback\.js)$/.test(pathname)) {
+      return await serveFile(req, res, safeJoin(PUBLIC_DIR, pathname + '.gz'), { precompressed: true });
+    }
     const file = safeJoin(PUBLIC_DIR, pathname === '/' ? 'index.html' : pathname);
     if (file && path.extname(file)) return await serveFile(req, res, file);
     return await serveFile(req, res, path.join(PUBLIC_DIR, 'index.html'));
