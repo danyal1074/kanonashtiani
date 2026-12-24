@@ -396,4 +396,39 @@ export default function register(r) {
       answers: JSON.parse(row.answers_json || '[]')
     };
   });
+
+  // ---------- پشتیبانی آنلاین (همه نقش‌ها) ----------
+  r.post('/api/support/tickets', { allowLocked: true }, (ctx) => {
+    const title = String(ctx.body?.title || '').trim();
+    const description = String(ctx.body?.description || '').trim();
+    if (!title || title.length < 3) fail(400, 'عنوان مشکل را حداقل با ۳ کاراکتر وارد کنید');
+    if (!description || description.length < 5) fail(400, 'توضیحات مشکل را حداقل با ۵ کاراکتر وارد کنید');
+    const allowedCats = new Set(['bug', 'ui', 'access', 'question', 'other']);
+    const category = allowedCats.has(ctx.body?.category) ? ctx.body.category : 'bug';
+    const pageUrl = String(ctx.body?.page_url || '').slice(0, 300);
+    const pageTitle = String(ctx.body?.page_title || '').slice(0, 200);
+    const res = run(
+      `INSERT INTO support_tickets (user_id, center_id, user_name, user_role, page_url, page_title, category, title, description)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ctx.user.id,
+      ctx.user.center_id || null,
+      ctx.user.full_name || ctx.user.username || '',
+      ctx.user.role || '',
+      pageUrl,
+      pageTitle,
+      category,
+      title.slice(0, 160),
+      description.slice(0, 2000)
+    );
+    const ticket = get('SELECT * FROM support_tickets WHERE id=?', res.lastInsertRowid);
+    return { ok: true, ticket };
+  });
+
+  r.get('/api/support/my-tickets', { allowLocked: true }, (ctx) => {
+    const items = all(
+      'SELECT id, title, description, category, status, admin_note, page_url, page_title, created_at, updated_at FROM support_tickets WHERE user_id=? ORDER BY id DESC LIMIT 30',
+      ctx.user.id
+    );
+    return { items };
+  });
 }

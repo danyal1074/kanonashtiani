@@ -14,6 +14,7 @@ import * as admin from './admin.js';
 import * as counselor from './counselor.js';
 import { leaveMessages } from './messenger.js';
 import { mountManagerActivity } from './manager-activity.js';
+import { initSupportWidget } from './support-widget.js';
 
 const PANELS = { student, teacher, counselor, manager, admin };
 document.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.contact, tr[data-href], tr.click, .feature-tile[onclick]')) { e.preventDefault(); e.target.click(); } });
@@ -184,6 +185,7 @@ async function render() {
     mountManagerActivity();
   }
   if (me.user.role === 'counselor') counselor.prepareCounselor(me, path);
+  initSupportWidget();
   // عنصر تازه برای هر نما تا شنونده‌های نمای قبلی باقی نمانند
   const view = $('#view').cloneNode(false);
   $('#view').replaceWith(view);

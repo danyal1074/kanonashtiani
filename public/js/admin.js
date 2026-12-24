@@ -12,6 +12,7 @@ export const nav = () => [
   { path: '/messages', icon: 'message', label: 'پیام‌رسان کانون' },
   { path: '/online', icon: 'video', label: 'کلاس‌های آنلاین' },
   { path: '/monitor', icon: 'chart', label: 'مانیتورینگ و لاگ' },
+  { path: '/support', icon: 'message', label: 'پشتیبانی آنلاین' },
   { path: '/comms', icon: 'megaphone', label: 'اعلان و پیامک' },
   { path: '/settings', icon: 'settings', label: 'تنظیمات و فایل‌ها' },
   { path: '/backup', icon: 'database', label: 'پشتیبان‌گیری' },
@@ -987,6 +988,84 @@ async function onlineClasses(el) {
   });
 }
 
+async function supportTicketsView(el) {
+  document.title = 'پشتیبانی آنلاین | پنل مدیریت کل سامانه';
+  el.innerHTML = `<div class="card" style="padding:20px;">در حال بارگذاری تیکت‌های پشتیبانی...</div>`;
+  let currentStatus = '';
+
+  async function load() {
+    const q = currentStatus ? `?status=${encodeURIComponent(currentStatus)}` : '';
+    const data = await api(`/api/admin/support/tickets${q}`);
+    const c = data.counts || {};
+    const items = data.items || [];
+    const statusBadge = (s) => {
+      if (s === 'open') return '<span style="background:#fef3c7;color:#92400e;padding:2px 8px;border-radius:999px;font-size:11px;">در انتظار بررسی</span>';
+      if (s === 'in_progress') return '<span style="background:#dbeafe;color:#1e40af;padding:2px 8px;border-radius:999px;font-size:11px;">در حال پیگیری</span>';
+      return '<span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:999px;font-size:11px;">حل‌شده</span>';
+    };
+
+    el.innerHTML = `
+      <div class="card" style="padding:20px;margin-bottom:16px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+          <div>
+            <h2 style="margin:0;font-size:18px;">پشتیبانی آنلاین و گزارش خطاهای کاربران</h2>
+            <div style="font-size:12.5px;color:#64748b;margin-top:4px;">کل: ${c.total || 0} | در انتظار: ${c.open_count || 0} | در حال پیگیری: ${c.in_progress_count || 0} | حل‌شده: ${c.resolved_count || 0}</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn ${currentStatus === '' ? 'primary' : ''}" data-st="">همه</button>
+            <button class="btn ${currentStatus === 'open' ? 'primary' : ''}" data-st="open">در انتظار (${c.open_count || 0})</button>
+            <button class="btn ${currentStatus === 'in_progress' ? 'primary' : ''}" data-st="in_progress">در حال پیگیری (${c.in_progress_count || 0})</button>
+            <button class="btn ${currentStatus === 'resolved' ? 'primary' : ''}" data-st="resolved">حل‌شده (${c.resolved_count || 0})</button>
+          </div>
+        </div>
+      </div>
+      <div style="display:grid;gap:12px;">
+        ${items.length ? items.map((t) => `
+          <div class="card" style="padding:16px;">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px;">
+              <div style="font-weight:700;font-size:14.5px;">#${t.id} — ${esc(t.title)}</div>
+              <div>${statusBadge(t.status)}</div>
+            </div>
+            <div style="font-size:12px;color:#475569;margin-bottom:8px;">
+              <strong>کاربر:</strong> ${esc(t.user_name || t.user_username || '-')} (${esc(ROLE_NAMES[t.user_role] || t.user_role)})
+              ${t.center_name ? ` • <strong>کانون:</strong> ${esc(t.center_name)}` : ''}
+              ${t.page_url ? ` • <strong>صفحه:</strong> <code dir="ltr">${esc(t.page_url)}</code>` : ''}
+            </div>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:13px;white-space:pre-wrap;margin-bottom:10px;">${esc(t.description)}</div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <input type="text" id="note-${t.id}" value="${esc(t.admin_note || '')}" placeholder="پاسخ یا یادداشت پشتیبانی..." style="flex:1;min-width:220px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;">
+              <button class="btn" data-act="in_progress" data-id="${t.id}">در حال پیگیری</button>
+              <button class="btn primary" data-act="resolved" data-id="${t.id}">ثبت پاسخ و حل‌شده</button>
+            </div>
+          </div>
+        `).join('') : '<div class="card" style="padding:24px;text-align:center;color:#64748b;">موردی یافت نشد.</div>'}
+      </div>
+    `;
+
+    el.querySelectorAll('button[data-st]').forEach((b) => {
+      b.addEventListener('click', () => {
+        currentStatus = b.dataset.st;
+        load();
+      });
+    });
+
+    el.querySelectorAll('button[data-act]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const id = b.dataset.id;
+        const note = el.querySelector(`#note-${id}`)?.value || '';
+        await api(`/api/admin/support/tickets/${id}`, {
+          method: 'PATCH',
+          body: { status: b.dataset.act, admin_note: note }
+        });
+        toast('وضعیت تیکت به‌روزرسانی شد', 'success');
+        load();
+      });
+    });
+  }
+
+  await load();
+}
+
 export const routes = [
   { path: '/home', view: home },
   { path: '/managers', view: (el, p) => { location.hash = '#/users?role=manager'; return users(el, p); } },
@@ -995,6 +1074,7 @@ export const routes = [
   { path: '/messages/:id', view: messagesView },
   { path: '/online', view: onlineClasses },
   { path: '/monitor', view: monitor },
+  { path: '/support', view: supportTicketsView },
   { path: '/comms', view: comms },
   { path: '/settings', view: settings },
   { path: '/backup', view: backup },

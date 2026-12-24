@@ -906,4 +906,47 @@ export default function register(r) {
     logAudit(ctx, 'backup.restore', 'backup', null, ctx.body.name || 'uploaded.db');
     return { ok: true };
   });
+
+  // ---------- پشتیبانی آنلاین (مشاهده و پیگیری تیکت‌های همه کاربران) ----------
+  r.get('/api/admin/support/tickets', { roles: ['superadmin'] }, (ctx) => {
+    const status = String(ctx.query?.status || '').trim();
+    const validStatuses = ['open', 'in_progress', 'resolved'];
+    const where = validStatuses.includes(status) ? 'WHERE st.status=?' : '';
+    const params = validStatuses.includes(status) ? [status] : [];
+    const items = all(
+      `SELECT st.*, c.name AS center_name, u.username AS user_username
+       FROM support_tickets st
+       LEFT JOIN centers c ON c.id = st.center_id
+       LEFT JOIN users u ON u.id = st.user_id
+       ${where}
+       ORDER BY CASE st.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END, st.id DESC
+       LIMIT 200`,
+      ...params
+    );
+    const counts = get(
+      `SELECT
+        COUNT(*) AS total,
+        SUM(CASE WHEN status='open' THEN 1 ELSE 0 END) AS open_count,
+        SUM(CASE WHEN status='in_progress' THEN 1 ELSE 0 END) AS in_progress_count,
+        SUM(CASE WHEN status='resolved' THEN 1 ELSE 0 END) AS resolved_count
+       FROM support_tickets`
+    ) || { total: 0, open_count: 0, in_progress_count: 0, resolved_count: 0 };
+    return { items, counts };
+  });
+
+  r.patch('/api/admin/support/tickets/:id', { roles: ['superadmin'] }, (ctx) => {
+    const id = Number(ctx.params.id);
+    const existing = get('SELECT * FROM support_tickets WHERE id=?', id);
+    if (!existing) fail(404, 'تیکت پشتیبانی یافت نشد');
+    const allowed = new Set(['open', 'in_progress', 'resolved']);
+    const status = allowed.has(ctx.body?.status) ? ctx.body.status : existing.status;
+    const adminNote = ctx.body?.admin_note !== undefined ? String(ctx.body.admin_note || '').slice(0, 2000) : existing.admin_note;
+    const resolvedBy = status === 'resolved' ? ctx.user.id : (status === 'open' ? null : existing.resolved_by);
+    run(
+      `UPDATE support_tickets SET status=?, admin_note=?, resolved_by=?, updated_at=datetime('now') WHERE id=?`,
+      status, adminNote, resolvedBy, id
+    );
+    logAudit(ctx, 'support.update', 'support_ticket', id, `${status}`);
+    return { ok: true, ticket: get('SELECT * FROM support_tickets WHERE id=?', id) };
+  });
 }

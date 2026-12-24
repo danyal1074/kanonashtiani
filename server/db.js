@@ -1329,6 +1329,29 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
       CREATE INDEX IF NOT EXISTS ix_sdv_center_date ON student_daily_visits(center_id, visit_date);
     `);
   },
+  (database) => {
+    database.exec(`
+      CREATE TABLE IF NOT EXISTS support_tickets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        center_id INTEGER,
+        user_name TEXT NOT NULL DEFAULT '',
+        user_role TEXT NOT NULL DEFAULT '',
+        page_url TEXT NOT NULL DEFAULT '',
+        page_title TEXT NOT NULL DEFAULT '',
+        category TEXT NOT NULL DEFAULT 'bug',
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        admin_note TEXT NOT NULL DEFAULT '',
+        resolved_by INTEGER,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS ix_support_status ON support_tickets(status, id DESC);
+      CREATE INDEX IF NOT EXISTS ix_support_user ON support_tickets(user_id, id DESC);
+    `);
+  },
 ];
 
 export function migrate(database = db) {
