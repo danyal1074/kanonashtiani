@@ -397,7 +397,7 @@ export default function register(r) {
     };
   });
 
-  // ---------- پشتیبانی آنلاین (همه نقش‌ها) ----------
+  // ---------- پشتیبانی آنلاین (چت زنده و اسکرین‌شات برای همه نقش‌ها) ----------
   try {
     run(`CREATE TABLE IF NOT EXISTS support_tickets (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -405,49 +405,162 @@ export default function register(r) {
       center_id INTEGER,
       user_name TEXT NOT NULL DEFAULT '',
       user_role TEXT NOT NULL DEFAULT '',
+      user_grade INTEGER,
+      user_class TEXT NOT NULL DEFAULT '',
       page_url TEXT NOT NULL DEFAULT '',
       page_title TEXT NOT NULL DEFAULT '',
       category TEXT NOT NULL DEFAULT 'bug',
       title TEXT NOT NULL,
       description TEXT NOT NULL,
+      attachment_url TEXT NOT NULL DEFAULT '',
+      attachment_name TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'open',
       admin_note TEXT NOT NULL DEFAULT '',
       resolved_by INTEGER,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`);
+    for (const col of [
+      'ALTER TABLE support_tickets ADD COLUMN user_grade INTEGER',
+      "ALTER TABLE support_tickets ADD COLUMN user_class TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE support_tickets ADD COLUMN attachment_url TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE support_tickets ADD COLUMN attachment_name TEXT NOT NULL DEFAULT ''",
+    ]) { try { run(col); } catch {} }
+    run(`CREATE TABLE IF NOT EXISTS support_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ticket_id INTEGER NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+      sender_id INTEGER NOT NULL,
+      sender_name TEXT NOT NULL DEFAULT '',
+      sender_role TEXT NOT NULL DEFAULT '',
+      is_staff INTEGER NOT NULL DEFAULT 0,
+      body TEXT NOT NULL DEFAULT '',
+      attachment_url TEXT NOT NULL DEFAULT '',
+      attachment_name TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`);
+    run('CREATE INDEX IF NOT EXISTS ix_support_msg_ticket ON support_messages(ticket_id, id ASC)');
   } catch {}
+
   r.post('/api/support/tickets', { allowLocked: true }, (ctx) => {
     const title = String(ctx.body?.title || '').trim();
     const description = String(ctx.body?.description || '').trim();
     if (!title || title.length < 3) fail(400, 'عنوان مشکل را حداقل با ۳ کاراکتر وارد کنید');
-    if (!description || description.length < 5) fail(400, 'توضیحات مشکل را حداقل با ۵ کاراکتر وارد کنید');
+    if (!description || description.length < 3) fail(400, 'توضیحات مشکل را حداقل با ۳ کاراکتر وارد کنید');
     const allowedCats = new Set(['bug', 'ui', 'access', 'question', 'other']);
     const category = allowedCats.has(ctx.body?.category) ? ctx.body.category : 'bug';
     const pageUrl = String(ctx.body?.page_url || '').slice(0, 300);
     const pageTitle = String(ctx.body?.page_title || '').slice(0, 200);
+    let attachmentUrl = '';
+    let attachmentName = '';
+    if (ctx.body?.file?.data) {
+      const saved = saveUpload(ctx.body.file, 8);
+      if (saved) {
+        attachmentUrl = `/uploads/${saved}`;
+        attachmentName = String(ctx.body.file.name || 'screenshot.png').slice(0, 120);
+      }
+    }
+    let userGrade = null;
+    let userClass = '';
+    if (ctx.user.role === 'student') {
+      const st = get('SELECT s.grade, c.name AS class_name FROM students s LEFT JOIN classes c ON c.id=s.class_id WHERE s.user_id=?', ctx.user.id);
+      if (st) {
+        userGrade = st.grade ?? null;
+        userClass = st.class_name || '';
+      }
+    }
+    const userName = ctx.user.full_name || ctx.user.username || '';
     const res = run(
-      `INSERT INTO support_tickets (user_id, center_id, user_name, user_role, page_url, page_title, category, title, description)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO support_tickets (user_id, center_id, user_name, user_role, user_grade, user_class, page_url, page_title, category, title, description, attachment_url, attachment_name)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ctx.user.id,
       ctx.user.center_id || null,
-      ctx.user.full_name || ctx.user.username || '',
+      userName,
       ctx.user.role || '',
+      userGrade,
+      userClass,
       pageUrl,
       pageTitle,
       category,
       title.slice(0, 160),
-      description.slice(0, 2000)
+      description.slice(0, 2000),
+      attachmentUrl,
+      attachmentName
     );
-    const ticket = get('SELECT * FROM support_tickets WHERE id=?', res.lastInsertRowid);
+    const ticketId = res.lastInsertRowid;
+    run(
+      `INSERT INTO support_messages (ticket_id, sender_id, sender_name, sender_role, is_staff, body, attachment_url, attachment_name)
+       VALUES (?, ?, ?, ?, 0, ?, ?, ?)`,
+      ticketId, ctx.user.id, userName, ctx.user.role || '', description.slice(0, 2000), attachmentUrl, attachmentName
+    );
+    const ticket = get('SELECT * FROM support_tickets WHERE id=?', ticketId);
     return { ok: true, ticket };
   });
 
   r.get('/api/support/my-tickets', { allowLocked: true }, (ctx) => {
     const items = all(
-      'SELECT id, title, description, category, status, admin_note, page_url, page_title, created_at, updated_at FROM support_tickets WHERE user_id=? ORDER BY id DESC LIMIT 30',
+      `SELECT st.id, st.title, st.description, st.category, st.status, st.admin_note,
+              st.page_url, st.page_title, st.attachment_url, st.attachment_name, st.created_at, st.updated_at,
+              (SELECT COUNT(*) FROM support_messages m WHERE m.ticket_id = st.id) AS messages_count,
+              (SELECT m.body FROM support_messages m WHERE m.ticket_id = st.id ORDER BY m.id DESC LIMIT 1) AS last_message,
+              (SELECT m.is_staff FROM support_messages m WHERE m.ticket_id = st.id ORDER BY m.id DESC LIMIT 1) AS last_sender_is_staff
+       FROM support_tickets st
+       WHERE st.user_id=?
+       ORDER BY st.updated_at DESC, st.id DESC
+       LIMIT 40`,
       ctx.user.id
     );
     return { items };
+  });
+
+  r.get('/api/support/tickets/:id/messages', { allowLocked: true }, (ctx) => {
+    const id = Number(ctx.params.id);
+    const ticket = get('SELECT * FROM support_tickets WHERE id=?', id);
+    if (!ticket) fail(404, 'گفتگوی پشتیبانی یافت نشد');
+    if (ticket.user_id !== ctx.user.id && ctx.user.role !== 'admin') fail(403, 'دسترسی غیرمجاز');
+    let messages = all('SELECT * FROM support_messages WHERE ticket_id=? ORDER BY id ASC', id);
+    if (!messages.length) {
+      messages = [{
+        id: 0, ticket_id: id, sender_id: ticket.user_id, sender_name: ticket.user_name,
+        sender_role: ticket.user_role, is_staff: 0, body: ticket.description,
+        attachment_url: ticket.attachment_url || '', attachment_name: ticket.attachment_name || '',
+        created_at: ticket.created_at
+      }];
+      if (ticket.admin_note) {
+        messages.push({
+          id: 1, ticket_id: id, sender_id: 0, sender_name: 'پشتیبانی سامانه',
+          sender_role: 'admin', is_staff: 1, body: ticket.admin_note,
+          attachment_url: '', attachment_name: '', created_at: ticket.updated_at
+        });
+      }
+    }
+    return { ticket, messages };
+  });
+
+  r.post('/api/support/tickets/:id/messages', { allowLocked: true }, (ctx) => {
+    const id = Number(ctx.params.id);
+    const ticket = get('SELECT * FROM support_tickets WHERE id=?', id);
+    if (!ticket) fail(404, 'گفتگوی پشتیبانی یافت نشد');
+    if (ticket.user_id !== ctx.user.id && ctx.user.role !== 'admin') fail(403, 'دسترسی غیرمجاز');
+    const body = String(ctx.body?.body || '').trim();
+    let attachmentUrl = '';
+    let attachmentName = '';
+    if (ctx.body?.file?.data) {
+      const saved = saveUpload(ctx.body.file, 8);
+      if (saved) {
+        attachmentUrl = `/uploads/${saved}`;
+        attachmentName = String(ctx.body.file.name || 'screenshot.png').slice(0, 120);
+      }
+    }
+    if (!body && !attachmentUrl) fail(400, 'متن پیام یا اسکرین‌شات را وارد کنید');
+    const isStaff = ctx.user.role === 'admin' ? 1 : 0;
+    const senderName = isStaff ? (ctx.user.full_name || 'پشتیبانی سامانه') : (ctx.user.full_name || ctx.user.username || '');
+    const res = run(
+      `INSERT INTO support_messages (ticket_id, sender_id, sender_name, sender_role, is_staff, body, attachment_url, attachment_name)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, ctx.user.id, senderName, ctx.user.role || '', isStaff, body.slice(0, 2000), attachmentUrl, attachmentName
+    );
+    const nextStatus = (!isStaff && ticket.status === 'resolved') ? 'open' : ticket.status;
+    run("UPDATE support_tickets SET status=?, updated_at=datetime('now') WHERE id=?", nextStatus, id);
+    return { ok: true, message: get('SELECT * FROM support_messages WHERE id=?', res.lastInsertRowid) };
   });
 }

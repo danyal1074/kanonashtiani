@@ -121,7 +121,7 @@ async function handle(req, res) {
       }
       const ctx = {
         req, res, user, impersonator, params, query: Object.fromEntries(url.searchParams),
-        body: route.rawBody ? {} : (method !== 'GET' ? await readBody(req, pathname === '/api/admin/restore' ? 300 * 1024 * 1024 : (pathname.includes('/barpa-exams/upload') ? 50 * 1024 * 1024 : (pathname === '/api/qb/import/validate' ? 30 * 1024 * 1024 : (pathname.startsWith('/api/groups/') || pathname.startsWith('/api/pv/') ? 16 * 1024 * 1024 : undefined)))) : {}),
+        body: route.rawBody ? {} : (method !== 'GET' ? await readBody(req, pathname === '/api/admin/restore' ? 300 * 1024 * 1024 : (pathname.includes('/barpa-exams/upload') ? 50 * 1024 * 1024 : (pathname === '/api/qb/import/validate' ? 30 * 1024 * 1024 : (pathname.startsWith('/api/groups/') || pathname.startsWith('/api/pv/') || pathname.startsWith('/api/support/') || pathname.startsWith('/api/admin/support/') ? 16 * 1024 * 1024 : undefined)))) : {}),
         ip, handled: false,
       };
       if (user && !impersonator && pathname !== '/api/me/ping' && !pathname.startsWith('/api/admin/monitor')) {

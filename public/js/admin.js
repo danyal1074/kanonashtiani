@@ -1009,103 +1009,221 @@ async function onlineClasses(el) {
 }
 
 async function supportTicketsView(el) {
-  document.title = 'پشتیبانی آنلاین | پنل مدیریت کل سامانه';
-  el.innerHTML = `<div class="card" style="padding:20px;">در حال بارگذاری تیکت‌های پشتیبانی...</div>`;
+  setHead('پشتیبانی آنلاین و چت زنده', 'پاسخگویی مستقیم به دانش‌آموزان، معلمان و کاربران به همراه اسکرین‌شات و مشخصات پایه و کلاس');
   let currentStatus = '';
+  let searchQuery = '';
+  let selectedId = null;
+  let adminFileObj = null;
+  let pollId = null;
 
-  async function load() {
+  const stopPoll = () => { if (pollId) { clearInterval(pollId); pollId = null; } };
+  const GRADE_NAMES = { 1: 'اول', 2: 'دوم', 3: 'سوم', 4: 'چهارم', 5: 'پنجم', 6: 'ششم', 7: 'هفتم', 8: 'هشتم', 9: 'نهم', 10: 'دهم', 11: 'یازدهم', 12: 'دوازدهم' };
+  const CAT_LABELS = { bug: 'خطای فنی / باگ', ui: 'مشکل ظاهری', access: 'ورود و دسترسی', question: 'سؤال', other: 'سایر' };
+  const routeName = (url) => {
+    const base = String(url || '').split('?')[0];
+    const map = {
+      '#/home': 'خانه / داشبورد', '#/assignments': 'تکالیف', '#/exams': 'آزمون‌ها',
+      '#/messages': 'پیام‌رسان کانون', '#/online': 'کلاس آنلاین', '#/lessons': 'درس‌ها',
+      '#/progress': 'مسیر پیشرفت', '#/study': 'مطالعه و پومودورو', '#/challenges': 'چالش‌ها',
+      '#/games': 'بازی آموزشی', '#/profile': 'پروفایل من', '#/students': 'دانش‌آموزان',
+      '#/staff': 'معلمان و کلاس‌ها', '#/more': 'موارد بیشتر', '#/exam-center': 'مرکز آزمون',
+      '#/barpa': 'کارنامه برپا', '#/users': 'کاربران', '#/monitor': 'مانیتورینگ', '#/support': 'پشتیبانی آنلاین'
+    };
+    return map[base] || '';
+  };
+  const statusBadge = (s) => {
+    if (s === 'open') return '<span style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;">در انتظار پاسخ</span>';
+    if (s === 'in_progress') return '<span style="background:#dbeafe;color:#1e40af;border:1px solid #bfdbfe;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;">در حال گفتگو</span>';
+    return '<span style="background:#dcfce7;color:#166534;border:1px solid #bbf7d0;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;">حل‌شده</span>';
+  };
+  const studentTag = (t) => {
+    const g = t.resolved_grade ? `پایه ${GRADE_NAMES[t.resolved_grade] || fa(t.resolved_grade)}` : '';
+    const c = t.resolved_class ? `کلاس ${t.resolved_class}` : '';
+    return [g, c].filter(Boolean).join(' • ');
+  };
+
+  async function renderThread(ticketId, scrollToBottom = true) {
+    const pane = el.querySelector('#admSupThread');
+    if (!pane) return;
+    if (!ticketId) {
+      pane.innerHTML = '<div style="padding:48px 20px;text-align:center;color:#64748b;">یک گفتگو را از فهرست انتخاب کنید تا پیام‌ها، اسکرین‌شات‌ها و مشخصات کامل کاربر نمایش داده شود.</div>';
+      return;
+    }
+    const data = await api(`/api/admin/support/tickets/${ticketId}/messages`);
+    const t = data.ticket;
+    const msgs = data.messages || [];
+    const stuInfo = studentTag(t);
+    const locFa = routeName(t.page_url) || t.page_title || 'نامشخص';
+
+    pane.innerHTML = `
+      <div style="padding:14px 16px;border-bottom:1px solid #e2e8f0;background:#f8fafc;">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+          <div style="font-size:15px;font-weight:800;color:#0f172a;">#${t.id} — ${esc(t.title)}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            ${statusBadge(t.status)}
+            <button class="btn sm ${t.status === 'open' ? '' : 'soft'}" data-stset="open">در انتظار</button>
+            <button class="btn sm ${t.status === 'in_progress' ? '' : 'soft'}" data-stset="in_progress">در حال گفتگو</button>
+            <button class="btn sm primary" data-stset="resolved">حل‌شده ✓</button>
+          </div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px 14px;font-size:12px;color:#334155;">
+          <span>👤 <strong>${esc(t.user_name || t.user_username || '-')}</strong> (${esc(ROLE_NAMES[t.user_role] || t.user_role)})</span>
+          ${t.user_username ? `<span>🆔 <code dir="ltr">${esc(t.user_username)}</code></span>` : ''}
+          ${stuInfo ? `<span style="background:#eff6ff;color:#1d4ed8;padding:1px 8px;border-radius:999px;font-weight:700;">🎓 ${esc(stuInfo)}</span>` : ''}
+          ${t.center_name ? `<span>🏫 ${esc(t.center_name)}</span>` : ''}
+          <span>🏷️ ${esc(CAT_LABELS[t.category] || t.category)}</span>
+          <span>📍 <strong>محل ثبت مشکل:</strong> ${esc(locFa)}${t.page_url ? ` (<code dir="ltr">${esc(t.page_url)}</code>)` : ''}</span>
+        </div>
+      </div>
+      <div id="admSupMsgs" style="flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px;background:#f1f5f9;min-height:280px;max-height:460px;">
+        ${msgs.map((m) => `
+          <div style="max-width:82%;align-self:${m.is_staff ? 'flex-start' : 'flex-end'};background:${m.is_staff ? '#2563eb' : '#fff'};color:${m.is_staff ? '#fff' : '#0f172a'};border:${m.is_staff ? 'none' : '1px solid #e2e8f0'};padding:10px 13px;border-radius:14px;font-size:13px;line-height:1.65;box-shadow:0 1px 3px rgba(15,23,42,0.06);">
+            <div style="font-size:11px;opacity:0.8;margin-bottom:3px;font-weight:700;">${esc(m.sender_name || (m.is_staff ? 'پشتیبانی' : 'کاربر'))} • ${esc(m.created_at || '')}</div>
+            ${m.body ? `<div style="white-space:pre-wrap;">${esc(m.body)}</div>` : ''}
+            ${m.attachment_url ? `<a href="${esc(m.attachment_url)}" target="_blank" rel="noopener" style="display:block;margin-top:8px;"><img src="${esc(m.attachment_url)}" alt="اسکرین‌شات" style="max-width:100%;max-height:240px;border-radius:10px;border:1px solid rgba(0,0,0,0.12);display:block;"></a>` : ''}
+          </div>
+        `).join('')}
+      </div>
+      <div style="padding:12px;border-top:1px solid #e2e8f0;background:#fff;">
+        <div id="admSupImgPrev" style="margin-bottom:6px;"></div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input type="file" id="admSupFile" accept="image/*" style="display:none;">
+          <button type="button" class="btn soft" id="admSupAttach" title="ارسال تصویر / اسکرین‌شات">📷</button>
+          <input type="text" id="admSupInput" class="input" placeholder="پاسخ به کاربر را بنویسید..." style="flex:1;margin:0;">
+          <button type="button" class="btn primary" id="admSupSend">ارسال پاسخ</button>
+        </div>
+      </div>
+    `;
+
+    const msgsEl = pane.querySelector('#admSupMsgs');
+    if (scrollToBottom && msgsEl) msgsEl.scrollTop = msgsEl.scrollHeight;
+
+    pane.querySelectorAll('button[data-stset]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        await api(`/api/admin/support/tickets/${ticketId}`, { method: 'PUT', body: { status: b.dataset.stset } });
+        toast('وضعیت گفتگو تغییر کرد', 'ok');
+        await load(true);
+      });
+    });
+
+    const fileInput = pane.querySelector('#admSupFile');
+    const prevBox = pane.querySelector('#admSupImgPrev');
+    const renderPrev = () => {
+      if (!adminFileObj) { prevBox.innerHTML = ''; return; }
+      prevBox.innerHTML = `<div style="display:inline-flex;align-items:center;gap:8px;background:#eff6ff;padding:4px 8px;border-radius:8px;font-size:12px;"><img src="${adminFileObj.data}" style="height:36px;border-radius:6px;"><span>${esc(adminFileObj.name)}</span><button type="button" id="admSupClrImg" style="border:none;background:#ef4444;color:#fff;border-radius:6px;padding:2px 6px;cursor:pointer;">✕</button></div>`;
+      prevBox.querySelector('#admSupClrImg').addEventListener('click', () => { adminFileObj = null; fileInput.value = ''; renderPrev(); });
+    };
+    pane.querySelector('#admSupAttach').addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', () => {
+      const f = fileInput.files[0];
+      if (!f) return;
+      if (!f.type.startsWith('image/')) return toast('فقط فایل تصویر مجاز است', 'err');
+      const r = new FileReader();
+      r.onload = () => { adminFileObj = { data: r.result, name: f.name }; renderPrev(); };
+      r.readAsDataURL(f);
+    });
+
+    const sendReply = async () => {
+      const inp = pane.querySelector('#admSupInput');
+      const body = inp.value.trim();
+      if (!body && !adminFileObj) return;
+      const sendBtn = pane.querySelector('#admSupSend');
+      sendBtn.disabled = true;
+      try {
+        await api(`/api/admin/support/tickets/${ticketId}/messages`, {
+          method: 'POST',
+          body: { body, file: adminFileObj }
+        });
+        inp.value = '';
+        adminFileObj = null;
+        renderPrev();
+        await renderThread(ticketId, true);
+        await load(false);
+      } catch (e) {
+        toast(e.message || 'خطا در ارسال پاسخ', 'err');
+      } finally {
+        sendBtn.disabled = false;
+      }
+    };
+    pane.querySelector('#admSupSend').addEventListener('click', sendReply);
+    pane.querySelector('#admSupInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendReply(); }
+    });
+  }
+
+  async function load(alsoReloadThread = true) {
     const q = currentStatus ? `?status=${encodeURIComponent(currentStatus)}` : '';
     const data = await api(`/api/admin/support/tickets${q}`);
     const c = data.counts || {};
-    const items = data.items || [];
-    const routeName = (url) => {
-      const base = String(url || '').split('?')[0];
-      const map = {
-        '#/home': 'خانه / داشبورد',
-        '#/assignments': 'تکالیف',
-        '#/exams': 'آزمون‌ها',
-        '#/messages': 'پیام‌رسان کانون',
-        '#/online': 'کلاس آنلاین',
-        '#/lessons': 'درس‌ها',
-        '#/progress': 'مسیر پیشرفت',
-        '#/challenges': 'چالش‌ها',
-        '#/games': 'بازی آموزشی',
-        '#/profile': 'پروفایل من',
-        '#/students': 'دانش‌آموزان',
-        '#/staff': 'معلمان و کلاس‌ها',
-        '#/more': 'موارد بیشتر',
-        '#/users': 'کاربران و ورود به پنل',
-        '#/monitor': 'مانیتورینگ و لاگ',
-        '#/support': 'پشتیبانی آنلاین'
-      };
-      return map[base] || '';
-    };
-    const statusBadge = (s) => {
-      if (s === 'open') return '<span style="background:#fef3c7;color:#92400e;padding:2px 8px;border-radius:999px;font-size:11px;">در انتظار بررسی</span>';
-      if (s === 'in_progress') return '<span style="background:#dbeafe;color:#1e40af;padding:2px 8px;border-radius:999px;font-size:11px;">در حال پیگیری</span>';
-      return '<span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:999px;font-size:11px;">حل‌شده</span>';
-    };
+    let items = data.items || [];
+    if (searchQuery) {
+      const sq = searchQuery.toLowerCase();
+      items = items.filter((t) =>
+        `${t.title} ${t.user_name} ${t.user_username} ${t.resolved_class} ${t.description}`.toLowerCase().includes(sq)
+      );
+    }
+    if (!selectedId && items.length) selectedId = items[0].id;
 
     el.innerHTML = `
-      <div class="card" style="padding:20px;margin-bottom:16px;">
-        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
-          <div>
-            <h2 style="margin:0;font-size:18px;">پشتیبانی آنلاین و گزارش خطاهای کاربران</h2>
-            <div style="font-size:12.5px;color:#64748b;margin-top:4px;">کل: ${c.total || 0} | در انتظار: ${c.open_count || 0} | در حال پیگیری: ${c.in_progress_count || 0} | حل‌شده: ${c.resolved_count || 0}</div>
-          </div>
+      <div class="card" style="padding:16px;margin-bottom:14px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button class="btn ${currentStatus === '' ? 'primary' : ''}" data-st="">همه</button>
-            <button class="btn ${currentStatus === 'open' ? 'primary' : ''}" data-st="open">در انتظار (${c.open_count || 0})</button>
-            <button class="btn ${currentStatus === 'in_progress' ? 'primary' : ''}" data-st="in_progress">در حال پیگیری (${c.in_progress_count || 0})</button>
-            <button class="btn ${currentStatus === 'resolved' ? 'primary' : ''}" data-st="resolved">حل‌شده (${c.resolved_count || 0})</button>
+            <button class="btn sm ${currentStatus === '' ? 'primary' : 'soft'}" data-st="">همه (${fa(c.total || 0)})</button>
+            <button class="btn sm ${currentStatus === 'open' ? 'primary' : 'soft'}" data-st="open">در انتظار (${fa(c.open_count || 0)})</button>
+            <button class="btn sm ${currentStatus === 'in_progress' ? 'primary' : 'soft'}" data-st="in_progress">در حال گفتگو (${fa(c.in_progress_count || 0)})</button>
+            <button class="btn sm ${currentStatus === 'resolved' ? 'primary' : 'soft'}" data-st="resolved">حل‌شده (${fa(c.resolved_count || 0)})</button>
           </div>
+          <input type="text" id="admSupSearch" class="input" value="${esc(searchQuery)}" placeholder="جستجو نام، کلاس یا موضوع..." style="max-width:260px;margin:0;">
         </div>
       </div>
-      <div style="display:grid;gap:12px;">
-        ${items.length ? items.map((t) => `
-          <div class="card" style="padding:16px;">
-            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px;">
-              <div style="font-weight:700;font-size:14.5px;">#${t.id} — ${esc(t.title)}</div>
-              <div>${statusBadge(t.status)}</div>
-            </div>
-            <div style="font-size:12px;color:#475569;margin-bottom:8px;">
-              <strong>کاربر:</strong> ${esc(t.user_name || t.user_username || '-')} (${esc(ROLE_NAMES[t.user_role] || t.user_role)})
-              ${t.center_name ? ` • <strong>کانون:</strong> ${esc(t.center_name)}` : ''}
-              ${(t.page_title || t.page_url) ? `<br><strong>محل ثبت مشکل:</strong> ${esc(routeName(t.page_url) || t.page_title || 'نامشخص')}${t.page_title && routeName(t.page_url) ? ` (${esc(t.page_title)})` : ''}${t.page_url ? ` — <code dir="ltr">${esc(t.page_url)}</code>` : ''}` : ''}
-            </div>
-            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;font-size:13px;white-space:pre-wrap;margin-bottom:10px;">${esc(t.description)}</div>
-            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-              <input type="text" id="note-${t.id}" value="${esc(t.admin_note || '')}" placeholder="پاسخ یا یادداشت پشتیبانی..." style="flex:1;min-width:220px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;">
-              <button class="btn" data-act="in_progress" data-id="${t.id}">در حال پیگیری</button>
-              <button class="btn primary" data-act="resolved" data-id="${t.id}">ثبت پاسخ و حل‌شده</button>
-            </div>
-          </div>
-        `).join('') : '<div class="card" style="padding:24px;text-align:center;color:#64748b;">موردی یافت نشد.</div>'}
+      <div style="display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:14px;align-items:start;">
+        <div class="card" style="padding:10px;max-height:620px;overflow-y:auto;">
+          ${items.length ? items.map((t) => {
+            const stu = studentTag(t);
+            const active = t.id === selectedId;
+            return `
+              <div data-pick="${t.id}" style="padding:11px;border-radius:12px;margin-bottom:8px;cursor:pointer;border:1px solid ${active ? '#2563eb' : '#e2e8f0'};background:${active ? '#eff6ff' : '#fff'};">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+                  <strong style="font-size:13px;color:#0f172a;">#${t.id} ${esc(t.title)}</strong>
+                  ${statusBadge(t.status)}
+                </div>
+                <div style="font-size:11.5px;color:#334155;margin-bottom:3px;">
+                  ${esc(t.user_name || t.user_username || '-')} (${esc(ROLE_NAMES[t.user_role] || t.user_role)})
+                  ${stu ? ` • <strong style="color:#1d4ed8;">${esc(stu)}</strong>` : ''}
+                </div>
+                <div style="font-size:11px;color:#64748b;display:flex;justify-content:space-between;">
+                  <span>${t.attachment_url ? '📷 اسکرین‌شات دارد • ' : ''}${esc(routeName(t.page_url) || t.page_title || '')}</span>
+                  <span>💬 ${fa(t.messages_count || 1)}</span>
+                </div>
+              </div>
+            `;
+          }).join('') : '<div style="padding:24px;text-align:center;color:#64748b;font-size:13px;">تیکتی یافت نشد.</div>'}
+        </div>
+        <div class="card" id="admSupThread" style="padding:0;overflow:hidden;display:flex;flex-direction:column;min-height:540px;"></div>
       </div>
     `;
 
     el.querySelectorAll('button[data-st]').forEach((b) => {
-      b.addEventListener('click', () => {
-        currentStatus = b.dataset.st;
-        load();
+      b.addEventListener('click', () => { currentStatus = b.dataset.st; selectedId = null; load(true); });
+    });
+    const sInp = el.querySelector('#admSupSearch');
+    sInp.addEventListener('input', () => { searchQuery = sInp.value.trim(); load(false); });
+    el.querySelectorAll('[data-pick]').forEach((card) => {
+      card.addEventListener('click', () => {
+        selectedId = Number(card.dataset.pick);
+        load(true);
       });
     });
 
-    el.querySelectorAll('button[data-act]').forEach((b) => {
-      b.addEventListener('click', async () => {
-        const id = b.dataset.id;
-        const note = el.querySelector(`#note-${id}`)?.value || '';
-        await api(`/api/admin/support/tickets/${id}`, {
-          method: 'PUT',
-          body: { status: b.dataset.act, admin_note: note }
-        });
-        toast('وضعیت تیکت به‌روزرسانی شد', 'success');
-        load();
-      });
-    });
+    if (alsoReloadThread) await renderThread(selectedId, true);
+    stopPoll();
+    pollId = setInterval(() => {
+      if (!document.body.contains(el)) { stopPoll(); return; }
+      if (selectedId) renderThread(selectedId, false).catch(() => {});
+    }, 6000);
   }
 
-  await load();
+  await load(true);
 }
 
 export const routes = [
