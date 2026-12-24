@@ -1165,7 +1165,16 @@ async function supportTicketsView(el) {
     if (!selectedId && items.length) selectedId = items[0].id;
 
     el.innerHTML = `
-      <div class="card" style="padding:16px;margin-bottom:14px;">
+      <style>
+        .adm-sup-grid { display:grid; grid-template-columns:minmax(260px,340px) 1fr; gap:14px; align-items:start; }
+        .adm-sup-list { padding:10px; max-height:620px; overflow-y:auto; }
+        @media (max-width: 820px) {
+          .adm-sup-grid { grid-template-columns:1fr; }
+          .adm-sup-list { max-height:280px; }
+          #admSupThread { min-height:420px !important; }
+        }
+      </style>
+      <div class="card" style="padding:14px;margin-bottom:14px;">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button class="btn sm ${currentStatus === '' ? 'primary' : 'soft'}" data-st="">همه (${fa(c.total || 0)})</button>
@@ -1173,11 +1182,11 @@ async function supportTicketsView(el) {
             <button class="btn sm ${currentStatus === 'in_progress' ? 'primary' : 'soft'}" data-st="in_progress">در حال گفتگو (${fa(c.in_progress_count || 0)})</button>
             <button class="btn sm ${currentStatus === 'resolved' ? 'primary' : 'soft'}" data-st="resolved">حل‌شده (${fa(c.resolved_count || 0)})</button>
           </div>
-          <input type="text" id="admSupSearch" class="input" value="${esc(searchQuery)}" placeholder="جستجو نام، کلاس یا موضوع..." style="max-width:260px;margin:0;">
+          <input type="text" id="admSupSearch" class="input" value="${esc(searchQuery)}" placeholder="جستجو نام، کلاس یا موضوع..." style="width:100%;max-width:260px;margin:0;">
         </div>
       </div>
-      <div style="display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:14px;align-items:start;">
-        <div class="card" style="padding:10px;max-height:620px;overflow-y:auto;">
+      <div class="adm-sup-grid">
+        <div class="card adm-sup-list">
           ${items.length ? items.map((t) => {
             const stu = studentTag(t);
             const active = t.id === selectedId;

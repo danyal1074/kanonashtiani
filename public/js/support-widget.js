@@ -126,11 +126,14 @@ function injectStyles() {
     }
     #roshd-support-panel {
       position: fixed;
-      right: 12px;
-      bottom: 12px;
-      width: calc(100vw - 24px);
+      right: 10px;
+      left: 10px;
+      bottom: 10px;
+      width: auto;
       max-width: 410px;
-      height: min(620px, calc(100vh - 24px));
+      height: min(600px, calc(100dvh - 20px));
+      margin-right: 0;
+      margin-left: auto;
       background: #ffffff;
       color: #0f172a;
       border-radius: 22px;
