@@ -398,6 +398,25 @@ export default function register(r) {
   });
 
   // ---------- پشتیبانی آنلاین (همه نقش‌ها) ----------
+  try {
+    run(`CREATE TABLE IF NOT EXISTS support_tickets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      center_id INTEGER,
+      user_name TEXT NOT NULL DEFAULT '',
+      user_role TEXT NOT NULL DEFAULT '',
+      page_url TEXT NOT NULL DEFAULT '',
+      page_title TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT 'bug',
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open',
+      admin_note TEXT NOT NULL DEFAULT '',
+      resolved_by INTEGER,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`);
+  } catch {}
   r.post('/api/support/tickets', { allowLocked: true }, (ctx) => {
     const title = String(ctx.body?.title || '').trim();
     const description = String(ctx.body?.description || '').trim();
