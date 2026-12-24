@@ -208,8 +208,15 @@ export function recalcInvoice(invoiceId) {
 }
 
 // ---------- اطلاعیه‌ها ----------
-function parseTarget(a) {
-  try { return JSON.parse(a.target_value || '[]'); } catch { return []; }
+// Older system-admin announcements stored a single grade (e.g. 7) instead
+// of an array. Never let an invalid audience break /api/me or widen access.
+export function parseTarget(a) {
+  if (!['grade', 'classes'].includes(a.target_type)) return [];
+  let raw;
+  try { raw = JSON.parse(a.target_value || '[]'); } catch { return []; }
+  const list = Array.isArray(raw) ? raw : [raw];
+  return [...new Set(list.filter(v => typeof v === 'number' || (typeof v === 'string' && /^\d+$/.test(v))).map(Number)
+    .filter(v => Number.isSafeInteger(v) && v > 0 && (a.target_type !== 'grade' || (v >= 4 && v <= 9))))];
 }
 export function audienceMatcher(user) {
   if (user.role === 'student') {
@@ -235,6 +242,7 @@ export function announcementsFor(user) {
 // مخاطبان یک اطلاعیه: دانش‌آموزان هدف + والدینشان (+ معلمان در حالت کل کانون)
 export function announcementAudience(a) {
   const t = parseTarget(a);
+  if (a.target_type !== 'all' && !t.length) return [];
   let students;
   if (a.target_type === 'all') students = all(`SELECT u.id FROM users u WHERE u.center_id=? AND u.role='student' AND u.active=1`, a.center_id);
   else if (a.target_type === 'grade') students = all(`SELECT u.id FROM users u JOIN students s ON s.user_id=u.id WHERE u.center_id=? AND u.active=1 AND s.grade IN (${t.map(() => '?').join(',') || 'NULL'})`, a.center_id, ...t);

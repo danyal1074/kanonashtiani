@@ -129,7 +129,7 @@ export async function api(path, { method = 'GET', body, headers = {}, onUploadPr
   try { data = await res.json(); } catch { /* بدون بدنه */ }
   if (res.status === 401 && !path.startsWith('/api/auth') && path !== '/api/me') { state.me = null; location.hash = '#/login'; throw new Error(data?.error || 'لطفاً دوباره وارد شوید'); }
   if (res.status === 423) { window.dispatchEvent(new Event('roshd:locked')); }
-  if (!res.ok) throw new Error(data?.error || 'خطا در ارتباط با سرور');
+  if (!res.ok) { const error = new Error(data?.error || 'خطا در ارتباط با سرور'); error.status = res.status; throw error; }
   return data;
 }
 export const post = (p, body) => api(p, { method: 'POST', body: body || {} });

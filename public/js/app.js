@@ -3,7 +3,7 @@ import { decoratePageArt } from './artwork.js';
 import { decorateDashboard } from './reference-ui.js';
 // راه‌انداز برنامه: پوسته، منو، مسیر‌یابی نقش‌ها، اطلاعیه تمام‌صفحه، تبریک تولد و قفل پنل
 import { state, api, post, put, modal, esc, fa, $, $$, on, toast, confetti, logoHtml, ROLE_NAMES, avatar, nameAvatar, jdate, loading, empty, gradeName, icon, labelControls, dateField, readDate } from './core.js';
-import { loginView } from './login.js';
+import { loginView } from './login.js?v=20261224-login';
 import { publicRoutes } from './shop.js';
 import * as student from './student.js?v=20261224-pdf';
 import * as teacher from './teacher.js?v=20261224-exam-edit';
@@ -160,7 +160,7 @@ async function render() {
     if (state.me) { location.hash = '#/home'; return; }
     shellEvents?.abort();
     const box = document.createElement('div'); root.replaceChildren(box);
-    return loginView(box, () => boot());
+    return loginView(box, completeLogin);
   }
 
   const me = state.me;
@@ -306,6 +306,39 @@ async function showAnnouncements(me) {
 export async function refreshMe() {
   await loadMe();
   if (state.me) { root.innerHTML = ''; render(); }
+}
+
+// احراز هویت و بارگذاری نشست دو مرحله متفاوت‌اند. دیگر خطای /api/me
+// نباید به پیام موفقیت و بازگشت بی‌صدا به فرم ورود تبدیل شود.
+async function completeLogin(role) {
+  let me;
+  try { me = await api('/api/me'); }
+  catch (err) {
+    if (err.status === 401) throw new Error('رمز پذیرفته شد ولی نشست ورود برقرار نشد؛ کوکی‌های سایت را بررسی کنید و دوباره تلاش کنید.');
+    throw new Error('رمز پذیرفته شد ولی اطلاعات پنل بارگذاری نشد؛ دوباره تلاش کنید. اگر مشکل ادامه داشت به پشتیبان اطلاع دهید.');
+  }
+  if (!me?.user || me.user.role !== role) throw new Error('نشست ورود معتبر نیست؛ دوباره تلاش کنید.');
+  const oldHash = location.hash;
+  state.me = me;
+  let after = null;
+  try { after = sessionStorage.getItem('roshd-after-login'); sessionStorage.removeItem('roshd-after-login'); } catch { /* */ }
+  history.replaceState(history.state, '', after?.startsWith('#/') && after !== '#/login' ? after : '#/home');
+  try {
+    await render();
+    if (!$('#view') || !state.me) throw new Error('panel not ready');
+  } catch {
+    state.me = null;
+    history.replaceState(history.state, '', oldHash || '#/login');
+    await render();
+    throw new Error('ورود انجام شد اما نمایش پنل با خطا مواجه شد؛ صفحه را تازه‌سازی کنید و دوباره تلاش کنید.');
+  }
+  // اطلاعیه‌ها و تبریک تولد پس از نمایش داشبورد؛ نباید فرم ورود را معطل کنند.
+  (async () => {
+    await showBirthday(me);
+    if (state.me !== me) return;
+    await showAnnouncements(me);
+    if (state.me === me) me.unseen = [];
+  })().catch(() => {});
 }
 
 export async function boot() {

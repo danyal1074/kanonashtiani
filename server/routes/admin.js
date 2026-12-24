@@ -690,7 +690,12 @@ export default function register(r) {
     const body = clampStr(ctx.body.body, 2000);
     if (!title || !body) fail(400, 'عنوان و متن اعلان لازم است');
     const target_type = ['all', 'role', 'grade'].includes(ctx.body.target_type) ? ctx.body.target_type : 'all';
-    const target_value = target_type === 'all' ? null : clampStr(String(ctx.body.target_value || ''), 40);
+    let target_value = target_type === 'all' ? null : clampStr(String(ctx.body.target_value || ''), 40);
+    if (target_type === 'grade') {
+      const grade = Number(toEnDigits(target_value));
+      if (!Number.isInteger(grade) || grade < 4 || grade > 9) fail(400, 'پایه معتبر را انتخاب کنید');
+      target_value = JSON.stringify([grade]);
+    }
     const emoji = clampStr(ctx.body.emoji || '📢', 8) || '📢';
     const res = run(
       'INSERT INTO announcements (center_id, title, body, emoji, target_type, target_value, author_id) VALUES (?,?,?,?,?,?,?)',
