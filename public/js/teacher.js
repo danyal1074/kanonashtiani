@@ -1,3 +1,5 @@
+import {examSubjectsHtml} from './exam-subjects.js';
+import { examFilesHtml } from './exam-builder-utils.js';
 // پنل معلم
 import { teacherTimetable } from './timetable.js';
 import { textbooksView, textbookView } from './textbooks.js';
@@ -9,7 +11,7 @@ import { api, post, put, del, esc, fa, num, pct, $, $$, on, toast, busy, modal, 
   timeAgo, subjIcon, gradeName, dateField, readDate, tehranIso, fileToData, barChart, lineChart, WEEKDAYS, addDays, formData, state, en, icon, kpiCard, nameAvatar, JMONTHS, jparts, printOverlay } from './core.js';
 import { messagesView, announcementsView, accountView } from './common.js';
 import { progressReportHtml } from './progress-ui.js';
-import { openScanner, printSheet, MAX_Q } from './omr.js';
+import { openScanner, printSheet } from './omr.js';
 import * as UI from './teacher-ui.js?v=20261220f';
 import { lookModules } from './look.js';
 import { questionBankView, qbBookDetailView } from './qb-teacher.js';
@@ -20,7 +22,7 @@ import { teacherInsightsView } from './teacher-insights.js';
 export const { nav, bottomNav } = UI;
 
 let classesCache = null;
-const myClasses = async () => (classesCache ??= (await api('/api/teacher/overview')).classes);
+const myClasses = async () => (await api('/api/teacher/overview')).classes;
 const clsLabel = (c) => `${gradeName(c.grade)} ${c.name}`;
 const filterBar = (classes, q = {}) => `<div class="row wrap" style="margin-bottom:16px"><select class="input" id="fGrade" style="width:auto"><option value="">همه پایه‌ها</option>${[...new Set(classes.map((c) => c.grade))].map((g) => `<option value="${g}" ${Number(q.grade) === g ? 'selected' : ''}>پایه ${gradeName(g)}</option>`).join('')}</select>
   <select class="input" id="fClass" style="width:auto"><option value="">همه کلاس‌ها</option>${classes.filter((c) => !q.grade || c.grade === Number(q.grade)).map((c) => `<option value="${c.id}" ${Number(q.class_id) === c.id ? 'selected' : ''}>کلاس ${clsLabel(c)}</option>`).join('')}</select></div>`;
@@ -270,7 +272,7 @@ function examEditor(classes) {
             <div class="form-grid">${q.options.map((o, j) => `<label class="row" style="gap:6px"><input type="radio" name="ans${i}" data-qa="${i}" value="${j}" ${q.answer === j ? 'checked' : ''} title="پاسخ درست"><input class="input" data-qo="${i},${j}" value="${esc(o)}" placeholder="گزینه ${fa(j + 1)}"></label>`).join('')}</div></div>`).join('') + '<button class="btn soft" id="addQ" type="button"> افزودن سؤال</button> <span class="tiny muted">دکمه رادیویی کنار هر گزینه = پاسخ درست</span>';
         } else {
           area.innerHTML = `${kind === 'pdf' ? `<div class="card flat" style="margin-bottom:12px;padding:12px;border:1px dashed var(--brand)"><div class="field"><label class="bold">انتخاب فایل PDF سؤالات آزمون (حداکثر ۵۰ مگابایت)</label><input class="input" type="file" id="exPdfFile" accept=".pdf,application/pdf"></div><div class="tiny muted">دانش‌آموز فایل PDF را در صفحه آزمون می‌بیند و پاسخ‌ها را روی پاسخ‌برگ آنلاین ثبت می‌کند.</div></div>` : ''}
-            <div class="row wrap" style="gap:10px"><label class="small bold">تعداد سؤال‌ها</label><input class="input" type="number" id="keyN" value="${keyCount}" min="1" max="${MAX_Q}" style="width:100px">
+            <div class="row wrap" style="gap:10px"><label class="small bold">تعداد سؤال‌ها</label><input class="input" type="number" id="keyN" value="${keyCount}" min="1" style="width:100px">
             <input class="input ltr" id="bulkKey" placeholder="ورود سریع کلید: مثلاً 132412" style="width:210px"><button type="button" class="btn ghost sm" id="applyBulkKey">اعمال کلید</button></div>
             <div class="small muted" style="margin:8px 0">کلید پاسخ را با لمس گزینه درست هر سؤال مشخص کنید:</div><div class="ans-grid">${key.map((a, q) => `<div class="ans-row"><span class="qn">${fa(q + 1)}</span>${[0, 1, 2, 3].map((o) => `<button type="button" class="${a === o ? 'on' : ''}" data-key="${q},${o}">${fa(o + 1)}</button>`).join('')}</div>`).join('')}</div>`;
         }
@@ -307,8 +309,8 @@ function examEditor(classes) {
       on(m, 'click', '#applyBulkKey', () => {
         const digits = en($('#bulkKey', m).value).replace(/[^1-4]/g, '');
         if (!digits) return toast('اعداد ۱ تا ۴ را وارد کنید', 'err');
-        keyCount = Math.min(MAX_Q, digits.length);
-        key = digits.slice(0, MAX_Q).split('').map((d) => Number(d) - 1);
+        keyCount = digits.length;
+        key = digits.split('').map((d) => Number(d) - 1);
         drawQ();
       });
       on(m, 'input', '[data-qt]', (e, t) => { questions[t.dataset.qt].text = t.value; });
@@ -317,7 +319,7 @@ function examEditor(classes) {
       on(m, 'click', '#addQ', () => { questions.push({ text: '', options: ['', '', '', ''], answer: 0 }); drawQ(); });
       on(m, 'click', '[data-rmq]', (e, b) => { questions.splice(Number(b.dataset.rmq), 1); drawQ(); });
       on(m, 'click', '[data-key]', (e, b) => { const [q, o] = b.dataset.key.split(',').map(Number); key[q] = o; drawQ(); });
-      on(m, 'change', '#keyN', (e, t) => { keyCount = Math.max(1, Math.min(MAX_Q, Number(en(t.value)) || 1)); key = Array.from({ length: keyCount }, (_, i) => key[i] ?? null); drawQ(); });
+      on(m, 'change', '#keyN', (e, t) => { keyCount = Math.max(1, Math.trunc(Number(en(t.value)) || 1)); key = Array.from({ length: keyCount }, (_, i) => key[i] ?? null); drawQ(); });
     },
     actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
       label: ' ذخیره آزمون', onClick: async (m) => {
@@ -365,7 +367,7 @@ async function examDetail(el, { id }) {
       (qs.option_counts || []).forEach((cnt, oi) => { if (oi !== qs.answer && cnt > trapCnt) { trapCnt = cnt; trap = `گزینه ${fa(oi + 1)} (${fa(cnt)} نفر)`; } });
       return `<tr><td><b>سؤال ${fa(qs.index + 1)}</b></td><td style="min-width:150px"><div class="row" style="gap:8px"><span class="badge ${qs.pct_correct >= 70 ? 'green' : qs.pct_correct >= 40 ? 'yellow' : 'red'}">${fa(qs.pct_correct)}٪</span>${progress(qs.pct_correct, qs.pct_correct >= 70 ? 'green' : qs.pct_correct >= 40 ? 'orange' : 'red')}</div></td><td><span class="pos">${fa(qs.correct)}</span> / <span class="neg">${fa(qs.wrong)}</span> / ${fa(qs.blank)}</td><td class="small muted">${trap}</td></tr>`;
     }).join('')}</tbody></table></div></div>` : '';
-  el.innerHTML = `<div class="grid c3"><div class="card center tint-violet">${ring(e.avg || 0, { size: 140, label: e.avg == null ? '—' : pct(e.avg), sub: 'میانگین' })}<div class="small" style="margin-top:8px">${fa(e.results.length)} از ${fa(e.students.length)} نفر شرکت کرده‌اند</div>${e.center_avg != null ? `<div class="tiny muted" style="margin-top:4px">میانگین کانون: ${pct(e.center_avg)}</div>` : ''}${e.negative_marking ? '<div class="tiny" style="color:#b91c1c;margin-top:4px">نمرهٔ منفی فعال است</div>' : ''}</div>
+  el.innerHTML = `${examSubjectsHtml(e.questions,esc,fa)}${examFilesHtml(e.pdf_urls,esc)}<div class="grid c3"><div class="card center tint-violet">${ring(e.avg || 0, { size: 140, label: e.avg == null ? '—' : pct(e.avg), sub: 'میانگین' })}<div class="small" style="margin-top:8px">${fa(e.results.length)} از ${fa(e.students.length)} نفر شرکت کرده‌اند</div>${e.center_avg != null ? `<div class="tiny muted" style="margin-top:4px">میانگین کانون: ${pct(e.center_avg)}</div>` : ''}${e.negative_marking ? '<div class="tiny" style="color:#b91c1c;margin-top:4px">نمرهٔ منفی فعال است</div>' : ''}</div>
     <div class="card span2"><div class="card-title"><span class="ib">${icon('chart', { size: 18 })}</span>توزیع درصدها</div>${barChart(['۰-۲۰', '۲۰-۴۰', '۴۰-۶۰', '۶۰-۸۰', '۸۰-۱۰۰'].map((l, i) => ({ label: l, values: [dist[i]] })), [{ name: 'تعداد دانش‌آموز', color: '#0B5F66' }], { height: 180, fmt: (v) => fa(Math.round(v)) })}</div></div>
     <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('award', { size: 18 })}</span>رتبه‌بندی و نتایج</div><div class="table-wrap"><table class="table"><thead><tr><th>رتبه</th><th>دانش‌آموز</th><th>کلاس</th><th>درست/غلط/نزده</th><th>درصد</th><th>روش</th><th>نظارت</th><th></th></tr></thead><tbody>
     ${e.results.map((r) => `<tr><td><b><span class="badge ${r.rank <= 3 ? 'yellow' : 'gray'}" style="min-width:28px;justify-content:center">${fa(r.rank)}</span></b></td><td>${esc(r.full_name)}</td><td>${esc(r.class_name || '')}</td><td><span class="pos">${fa(r.correct)}</span> / <span class="neg">${fa(r.wrong)}</span> / ${fa(r.blank)}</td><td><b>${pct(r.percent)}</b></td><td><span class="badge ${r.source === 'online' ? 'blue' : 'orange'}">${r.source === 'online' ? 'آنلاین' : 'اسکن'}</span></td><td>${evMap.get(r.student_id) ? `<span class="badge red">${fa(evMap.get(r.student_id))} خروج</span>` : '—'}</td><td><button class="btn sm ghost" type="button" data-report="${r.student_id}">کارنامه</button></td></tr>`).join('') || `<tr><td colspan="6">${empty('clock', 'هنوز نتیجه‌ای ثبت نشده')}</td></tr>`}</tbody></table></div></div>
@@ -555,7 +557,7 @@ async function descriptiveDetail(el, e, id) {
     </tr>`;
   }).join('');
   const notAnswered = (e.students || []).filter((s) => !done.has(s.id));
-  el.innerHTML = `<div class="card"><div class="card-title">${icon('file-text', { size: 18 })} پاسخ‌های تشریحی</div>
+  el.innerHTML = `${examFilesHtml(e.pdf_urls,esc)}<div class="card"><div class="card-title">${icon('file-text', { size: 18 })} پاسخ‌های تشریحی</div>
     ${rows ? `<div class="table-wrap"><table class="table"><thead><tr><th>دانش‌آموز</th><th>پاسخ‌ها</th><th>نمره (از ۲۰)</th><th>بازخورد</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : empty('clock', 'هنوز پاسخی ثبت نشده است')}
     ${notAnswered.length ? `<p class="tiny muted" style="margin-top:10px">پاسخ نداده‌اند: ${notAnswered.map((s) => esc(s.full_name)).join('، ')}</p>` : ''}</div>`;
   $('#shareBtn').onclick = () => { location.hash = '#/exams'; };
@@ -1126,9 +1128,9 @@ async function plans(el) {
 
 // بارگذاری تکه‌ای فایل‌های حجیم (چند اتصال موازی + ادامه پس از قطعی)
 async function uploadLargeMaterial(file, meta, onProgress) {
-  const key = `roshd-upload:${file.name}:${file.size}:${file.lastModified}`;
+  const key = 'roshd-upload:v2:' + JSON.stringify([state.me?.user?.id, meta.title, meta.kind, meta.grade, meta.class_id, meta.subject, file.name, file.size, file.lastModified]);
   let uploadId = null, chunkSize = 4 * 1024 * 1024, total = Math.ceil(file.size / chunkSize), received = new Set(), bytes = 0;
-  const saved = localStorage.getItem(key);
+  let saved=null;try{saved=localStorage.getItem(key);}catch{}
   if (saved) {
     try {
       const st = await api(`/api/teacher/materials/upload/status?uploadId=${encodeURIComponent(saved)}`);
@@ -1141,29 +1143,37 @@ async function uploadLargeMaterial(file, meta, onProgress) {
   if (!uploadId) {
     const init = await post('/api/teacher/materials/upload/init', {
       title: meta.title, kind: meta.kind, grade: meta.grade, class_id: meta.class_id,
-      subject: meta.subject, filename: file.name, size: file.size,
+      subject: meta.subject, filename: encodeURIComponent(file.name), size: file.size,
     });
     uploadId = init.uploadId; chunkSize = init.chunkSize || chunkSize; total = init.total || total;
-    localStorage.setItem(key, uploadId);
+    try{localStorage.setItem(key, uploadId);}catch{}
   }
   const missing = [];
   for (let i = 0; i < total; i++) if (!received.has(i)) missing.push(i);
   let done = bytes, cursor = 0, failed = null;
   onProgress(Math.min(file.size, done));
+  const inFlight = new Map();
+  const progress = () => onProgress(Math.min(file.size,done+[...inFlight.values()].reduce((sum,n)=>sum+n,0)));
   const sendChunk = (index, attempt = 0) => new Promise((resolve, reject) => {
     const start = index * chunkSize, end = Math.min(file.size, start + chunkSize);
     const chunk = file.slice(start, end);
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api/teacher/materials/upload/chunk?uploadId=${encodeURIComponent(uploadId)}&index=${index}`);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-    xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) onProgress(Math.min(file.size, done + ev.loaded)); };
+    xhr.timeout=180000;
+    xhr.upload.onprogress = (ev) => {if(ev.lengthComputable){inFlight.set(index,ev.loaded);progress();}};
     xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) { done += chunk.size; onProgress(Math.min(file.size, done)); resolve(); }
-      else retry();
+      if (xhr.status >= 200 && xhr.status < 300) {inFlight.delete(index);done += chunk.size;progress();resolve();}
+      else {
+        let message='';try{message=JSON.parse(xhr.responseText).error||'';}catch{}
+        if(xhr.status>=400&&xhr.status<500&&xhr.status!==408&&xhr.status!==429){inFlight.delete(index);reject(new Error(message||'بارگذاری فایل پذیرفته نشد'));}
+        else retry();
+      }
     };
     xhr.onerror = retry;
     xhr.ontimeout = retry;
     function retry() {
+      inFlight.delete(index);
       if (attempt < 3) setTimeout(() => sendChunk(index, attempt + 1).then(resolve, reject), 600 * (attempt + 1));
       else reject(new Error('ارسال تکهٔ ' + (index + 1) + ' ناموفق بود؛ دوباره تلاش کنید — بارگذاری از همان‌جا ادامه می‌یابد'));
     }
@@ -1176,10 +1186,10 @@ async function uploadLargeMaterial(file, meta, onProgress) {
       try { await sendChunk(i); } catch (err) { failed = failed || err; return; }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(4, Math.max(1, missing.length)) }, () => worker()));
+  await Promise.all(Array.from({ length: Math.min(2, Math.max(1, missing.length)) }, () => worker()));
   if (failed) throw failed;
   const res = await post('/api/teacher/materials/upload/complete', { uploadId });
-  localStorage.removeItem(key);
+  try{localStorage.removeItem(key);}catch{}
   return res;
 }
 
@@ -1236,35 +1246,10 @@ async function materials(el) {
         const wrap = $('#matProgWrap', m), txt = $('#matProgTxt', m), pctEl = $('#matProgPct', m), bar = $('#matProgBar', m);
         wrap.style.display = '';
         try {
-          await new Promise((resolve, reject) => {
-            const xhr = new XMLHttpRequest();
-            const qsParams = new URLSearchParams({
-              title: d.title.trim(),
-              kind: d.kind || 'file',
-              grade: d.grade || '',
-              class_id: d.class_id || '',
-              subject: d.subject || '',
-              filename: file.name,
-            });
-            xhr.open('POST', `/api/teacher/materials/upload?${qsParams.toString()}`);
-            xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-            xhr.upload.onprogress = (ev) => {
-              if (!ev.lengthComputable) return;
-              const p = Math.round((ev.loaded / ev.total) * 100);
-              pctEl.textContent = `${fa(p)}٪`;
-              bar.style.width = `${p}%`;
-              txt.textContent = p >= 100 ? 'در حال ثبت فایل...' : 'در حال آپلود فایل...';
-            };
-            xhr.onload = () => {
-              if (xhr.status >= 200 && xhr.status < 300) resolve(JSON.parse(xhr.responseText || '{}'));
-              else {
-                let msg = 'خطا در آپلود فایل';
-                try { msg = JSON.parse(xhr.responseText).error || msg; } catch {}
-                reject(new Error(msg));
-              }
-            };
-            xhr.onerror = () => reject(new Error('ارتباط با سرور قطع شد'));
-            xhr.send(file);
+          await uploadLargeMaterial(file, d, (bytes) => {
+            const p=Math.min(100,Math.round(bytes/file.size*100));
+            pctEl.textContent=`${fa(p)}٪`;bar.style.width=`${p}%`;
+            txt.textContent=p>=100?'در حال ثبت فایل...':'در حال بارگذاری؛ پس از قطعی ارسال قابل ادامه است';
           });
           toast('فایل با موفقیت آپلود شد', 'ok');
           materials(el);

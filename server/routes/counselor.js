@@ -1,3 +1,4 @@
+import { readAttendance, saveAttendance } from '../attendance.js';
 // Independent counselor panel. Every read/write is scoped to an active student
 // in the signed-in counselor's center; meetings and private notes also to their author.
 import { all, get, run, tx } from '../db.js';
@@ -128,6 +129,21 @@ function managementCenter(ctx) {
 }
 
 export default function register(r) {
+  const attendanceClasses = (ctx) => {
+    ensureCounselor(ctx);
+    const scope = counselorScope(ctx.user);
+    return all('SELECT id,grade,name FROM classes WHERE center_id=? ORDER BY grade,name', ctx.user.center_id)
+      .filter((c) => withinCounselorScope(scope, { grade: c.grade, class_id: c.id }));
+  };
+  const attendanceClass = (ctx, id) => {
+    const c = attendanceClasses(ctx).find((item) => item.id === Number(id));
+    if (!c) fail(403, 'این کلاس در محدوده نظارت شما نیست');
+    return c;
+  };
+  r.get('/api/counselor/attendance/classes', C, (ctx) => attendanceClasses(ctx));
+  r.get('/api/counselor/attendance', C, (ctx) => readAttendance(ctx, attendanceClass(ctx, ctx.query.class_id)));
+  r.post('/api/counselor/attendance', C, (ctx) => saveAttendance(ctx, attendanceClass(ctx, ctx.body.class_id), { sms: false }));
+
   r.get('/api/counselor/students', C, (ctx) => {
     ensureCounselor(ctx);
     const grades = counselorGrades(ctx.user);

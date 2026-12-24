@@ -8,7 +8,7 @@ import { all, get, run, tx, ROOT, DATA_DIR } from '../db.js';
 import { COOKIE, isHttps, serveFile, parseCookies } from '../http.js';
 import { fail, hashPasswordAsync, verifyPasswordAsync, needsRehash, signToken, readToken, ymd, jMonthOf, toEnDigits, clampStr, normalizeIranianMobile, normalizeNationalCode, randomCode, saveUpload } from '../util.js';
 import { saveUserPasswordVault } from '../credentials-vault.js';
-import { feeStatus, announcementsFor, contactsOf, levelOf, totalPoints } from '../logic.js';
+import { feeStatus, announcementsFor, contactsOf, studentLevel, totalPoints } from '../logic.js';
 import { notificationCounts, markNotifSeen, NOTIF_KEYS } from '../notifications.js';
 import { counselorCanSee, counselorScope } from '../counselor-access.js';
 import { canReadStudentReport } from '../record-access.js';
@@ -110,7 +110,7 @@ export default function register(r) {
     if (u.role === 'student') {
       const s = studentInfo(u.id);
       const total = totalPoints(u.id);
-      out.student = s ? { grade: s.grade, class_id: s.class_id, class_name: s.class_name, school: s.school, profile_done: true, missing: profileMissing(s), avatar: s.avatar, birthday: isBirthday(s.birth_date), points: total, level: levelOf(total) } : { grade: 7, class_id: null, class_name: null, school: '', avatar: 'sprout', birthday: false, points: total, level: levelOf(total) };
+      out.student = s ? { grade: s.grade, class_id: s.class_id, class_name: s.class_name, school: s.school, profile_done: true, missing: profileMissing(s), avatar: s.avatar, birthday: isBirthday(s.birth_date), points: total, level: studentLevel(u.id, total) } : { grade: 7, class_id: null, class_name: null, school: '', avatar: 'sprout', birthday: false, points: total, level: studentLevel(u.id, total) };
       out.fee = feeStatus(u.id);
     }
     if (u.role === 'parent') out.children = all(`SELECT u.id, u.full_name, s.grade, s.avatar, c.name class_name FROM parent_children pc JOIN users u ON u.id=pc.student_id JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id WHERE pc.parent_id=? ORDER BY s.grade`, u.id);

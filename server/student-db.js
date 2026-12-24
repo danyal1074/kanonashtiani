@@ -1,3 +1,4 @@
+import { ACTIVE_STUDENT_SQL } from './student-roster.js';
 // موتور تحلیل دانش‌آموزان: طبقه‌بندی سه‌گانه با مقایسهٔ فردی و کلاسی
 // «در مسیر»، «نیاز به پیگیری»، «افت فاحش» — بر اساس روند خود دانش‌آموز،
 // میانگین کلاس، حضور، مطالعه، برنامه و تحویل تکلیف.
@@ -15,7 +16,7 @@ export function buildInsights(centerId) {
   const students = all(`SELECT u.id, u.full_name, u.gender, u.national_code, s.grade, s.class_id, c.name class_name,
       s.school, s.avatar, s.parent_phone, s.phone2
     FROM users u JOIN students s ON s.user_id=u.id LEFT JOIN classes c ON c.id=s.class_id
-    WHERE u.center_id=? AND u.role='student' AND u.active=1 AND u.archived_at IS NULL
+    WHERE u.center_id=? AND ${ACTIVE_STUDENT_SQL}
     ORDER BY s.grade, c.name, u.full_name`, centerId);
   const byId = new Map(students.map((s) => [s.id, s]));
   const res = all(`SELECT r.student_id, r.percent, r.created_at FROM exam_results r JOIN users u ON u.id=r.student_id

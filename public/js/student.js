@@ -1,3 +1,6 @@
+import {comprehensiveAnalysisHtml} from './comprehensive-report.js';
+import {examSubjectsHtml} from './exam-subjects.js';
+import { examFilesHtml } from './exam-builder-utils.js';
 import { studentAvatarAsset } from './student-avatars.js';
 import { studentExamCenterView } from './exam-center-student.js';
 import { studentHooshStudioView, studentHooshExamView } from './hoosh-student.js?v=20261211c';
@@ -180,7 +183,7 @@ async function takeExam(el, { id }) {
       return;
     }
     const texts = (ex.questions || []).map(() => '');
-    el.innerHTML = `<div class="card"><div class="card-title">${icon('file-text', { size: 18 })} پاسخ تشریحی</div>
+    el.innerHTML = `${examFilesHtml(ex.pdf_urls,esc)}<div class="card"><div class="card-title">${icon('file-text', { size: 18 })} پاسخ تشریحی</div>
       <p class="small muted" style="margin-top:0">پاسخ هر سؤال را بنویسید؛ نمره‌دهی توسط معلم انجام می‌شود.</p>
       ${(ex.questions || []).map((q, i) => `<div class="field" style="margin-top:14px"><label class="bold">${fa(i + 1)}. ${esc(q.text)}</label>
         <textarea class="input" data-ti="${i}" style="min-height:90px" placeholder="پاسخ خود را بنویسید…"></textarea></div>`).join('')}
@@ -214,13 +217,13 @@ async function takeExam(el, { id }) {
   document.addEventListener('visibilitychange', onVis);
   document.addEventListener('paste', onPaste);
 
-  el.innerHTML = `<div class="exam-head"><div class="timer-pill" id="timer" role="timer" aria-label="زمان باقی‌مانده">--:--</div><div class="grow"><div class="tiny muted" id="answered"></div>${progress(0)}</div><button class="btn green" id="finish">پایان و ارسال ${icon('check-circle', { size: 16 })}</button></div>
-    ${(ex.pdf_urls && ex.pdf_urls.length ? ex.pdf_urls : (ex.pdf_url ? [{ name: 'دفترچهٔ آزمون', url: ex.pdf_url }] : [])).map((b, i) => `<div class="card" style="margin-bottom:14px"><div class="row between" style="margin-bottom:8px"><b>${icon('file-text', { size: 16 })} ${esc(b.name || `دفترچهٔ ${fa(i + 1)}`)}</b><a class="btn ghost sm" href="${esc(b.url)}" target="_blank" rel="noopener">باز کردن در تب جدید</a></div><iframe src="${esc(b.url)}" title="${esc(b.name || 'دفترچهٔ آزمون')}" style="width:100%;height:460px;border:1px solid var(--line);border-radius:10px;background:#fff"></iframe></div>`).join('')}
+  el.innerHTML = `${examSubjectsHtml(ex.questions,esc,fa)}<div class="exam-head"><div class="timer-pill" id="timer" role="timer" aria-label="زمان باقی‌مانده">--:--</div><div class="grow"><div class="tiny muted" id="answered"></div>${progress(0)}</div><button class="btn green" id="finish">پایان و ارسال ${icon('check-circle', { size: 16 })}</button></div>
+    ${examFilesHtml(ex.pdf_urls?.length?ex.pdf_urls:(ex.pdf_url?[{name:'دفترچهٔ آزمون',url:ex.pdf_url}]:[]),esc)}
     <div class="card q-card" id="qcard"></div><div class="row between" style="margin-top:14px"><button class="btn ghost" id="prev">→ قبلی</button><button class="btn" id="next">بعدی ←</button></div>
     <div class="card" style="margin-top:16px"><div class="small bold" style="margin-bottom:8px">نقشه سؤال‌ها</div><div class="q-dots" id="dots"></div></div>`;
   const draw = () => {
     const q = ex.questions[cur];
-    $('#qcard', el).innerHTML = `<div class="row between"><span class="badge" id="examQuestion" tabindex="-1">سؤال ${fa(cur + 1)} از ${fa(ex.questions.length)}</span>${q.subject ? `<span class="badge gray">${subjIcon(q.subject)} ${esc(q.subject)}</span>` : ''}</div>
+    $('#qcard', el).innerHTML = `<div class="row between"><span class="badge" id="examQuestion" tabindex="-1">سؤال ${fa(cur + 1)} از ${fa(ex.questions.length)}</span>${q.subject ? `<span class="badge gray">${subjIcon(q.subject)} ${esc(q.subject)}${q.coefficient!=null?` · ضریب ${fa(q.coefficient)}`:''}</span>` : ''}</div>
       ${q.image ? `<div style="margin-top:12px;text-align:center"><img src="${esc(q.image)}" alt="تصویر سؤال" style="max-width:100%;max-height:420px;border-radius:10px;border:1px solid var(--line)"></div>` : ''}
       <div style="margin-top:14px;line-height:2">${esc(q.text)}</div><div class="options">${q.options.map((o, i) => `<button class="option ${answers[cur] === i ? 'sel' : ''}" data-opt="${i}" aria-pressed="${answers[cur] === i}"><span class="k">${fa(i + 1)}</span><span>${esc(o)}</span></button>`).join('')}</div>`;
     $('#dots', el).innerHTML = ex.questions.map((_, i) => `<button class="${i === cur ? 'cur' : answers[i] != null ? 'ans' : ''}" data-go="${i}" ${i === cur ? 'aria-current="step"' : ''} aria-label="سؤال ${fa(i + 1)}، ${answers[i] != null ? 'پاسخ داده شده' : 'بی‌پاسخ'}">${fa(i + 1)}</button>`).join('');
@@ -338,8 +341,8 @@ async function resultDetail(el, { id }) {
       <div class="list-item">${icon('check-circle', { size: 16 })} پاسخ درست<b class="pos" style="margin-inline-start:auto">${fa(r.correct)}</b></div><div class="list-item">${icon('x', { size: 16 })} پاسخ غلط<b class="neg" style="margin-inline-start:auto">${fa(r.wrong)}</b></div>
       <div class="list-item">${icon('info', { size: 16 })} بدون پاسخ<b style="margin-inline-start:auto">${fa(r.blank)}</b></div><div class="list-item">${icon('award', { size: 16 })} رتبه<b style="margin-inline-start:auto">${fa(r.rank)} از ${fa(r.of)}</b></div>
       <div class="list-item">${icon('users', { size: 16 })} میانگین شرکت‌کنندگان<b style="margin-inline-start:auto">${pct(r.avg)}</b></div>${r.class_avg == null ? '' : `<div class="list-item">${icon('users', { size: 16 })} میانگین کلاس<b style="margin-inline-start:auto">${pct(r.class_avg)}</b></div><div class="list-item">${icon('award', { size: 16 })} رتبه در کلاس<b style="margin-inline-start:auto">${fa(r.class_rank)} از ${fa(r.class_of)}</b></div>`}${(r.trend || []).length ? `<div class="list-item">${icon('trend', { size: 16 })} روند اخیر<b style="margin-inline-start:auto">${r.trend.map((p) => fa(p) + '٪').join(' · ')}</b></div>` : ''}<div class="list-item">${icon('star', { size: 16 })} امتیاز دریافتی<b class="pos" style="margin-inline-start:auto">${sgn(r.points)}</b></div></div></div>
-    <div class="card"><div class="card-title"><span class="ib">${icon('book', { size: 18 })}</span>به تفکیک درس</div>${Object.entries(r.bySubject).map(([s, v]) => `<div style="margin-bottom:12px"><div class="row between small"><b>${subjIcon(s)} ${esc(s)}</b><span>${fa(v.correct)} از ${fa(v.total)}</span></div>${progress((v.correct / v.total) * 100)}</div>`).join('')}</div></div>
-    ${r.hide_detail ? `<div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('clock', { size: 18 })}</span>مرور پاسخ‌ها</div><p class="small muted" style="margin:0">مرور پاسخ‌ها بر اساس تنظیم معلم، بعد از پایان مهلت آزمون نمایش داده می‌شود.</p></div>` : r.questions[0]?.text ? `<div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('search', { size: 18 })}</span>مرور پاسخ‌ها</div><div class="stack">${r.questions.map((q, i) => `<div class="card flat"><div class="bold">${fa(i + 1)}. ${esc(q.text)}</div><div class="options" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">${q.options.map((o, j) => `<div class="option ${j === q.answer ? 'right' : r.answers[i] === j ? 'wrong' : ''}" style="cursor:default"><span class="k">${fa(j + 1)}</span>${esc(o)}${j === q.answer ? ' ' : r.answers[i] === j ? ' ' : ''}</div>`).join('')}</div></div>`).join('')}</div></div>` : ''}`;
+    <div class="card"><div class="card-title"><span class="ib">${icon('book', { size: 18 })}</span>به تفکیک درس</div>${Object.entries(r.bySubject).map(([s, v]) => `<div style="margin-bottom:12px"><div class="row between small"><b>${subjIcon(s)} ${esc(s)}</b><span>${fa(v.correct)} از ${fa(v.total)}${r.comprehensive?` · ${fa(v.percent)}٪ · ضریب ${fa(v.coefficient)}`:''}</span></div>${progress(Math.max(0,v.percent??(v.correct / v.total)*100))}</div>`).join('')}</div></div>
+    ${comprehensiveAnalysisHtml(r,esc,fa)}${r.hide_detail ? `<div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('clock', { size: 18 })}</span>مرور پاسخ‌ها</div><p class="small muted" style="margin:0">مرور پاسخ‌ها بر اساس تنظیم معلم، بعد از پایان مهلت آزمون نمایش داده می‌شود.</p></div>` : r.questions[0]?.text ? `<div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('search', { size: 18 })}</span>مرور پاسخ‌ها</div><div class="stack">${r.questions.map((q, i) => `<div class="card flat"><div class="bold">${fa(i + 1)}. ${esc(q.text)}</div><div class="options" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">${q.options.map((o, j) => `<div class="option ${j === q.answer ? 'right' : r.answers[i] === j ? 'wrong' : ''}" style="cursor:default"><span class="k">${fa(j + 1)}</span>${esc(o)}${j === q.answer ? ' ' : r.answers[i] === j ? ' ' : ''}</div>`).join('')}</div></div>`).join('')}</div></div>` : ''}`;
 }
 const jdatetime_ = (s) => `${jdate(s)} - ساعت ${jtime(s)}`;
 
@@ -407,7 +410,7 @@ function printStudentReport(r) {
       <div><b>درصد:</b> ${pct(r.percent)}</div><div><b>رتبه:</b> ${fa(r.rank)} از ${fa(r.of)}</div><div><b>میانگین آزمون:</b> ${pct(r.avg)}</div>
       <div><b>میانگین کلاس:</b> ${r.class_avg == null ? '—' : pct(r.class_avg)}</div><div><b>رتبه در کلاس:</b> ${r.class_rank ? `${fa(r.class_rank)} از ${fa(r.class_of)}` : '—'}</div><div><b>امتیاز:</b> ${fa(r.points)}</div>
       <div><b>درست:</b> ${fa(r.correct)}</div><div><b>غلط:</b> ${fa(r.wrong)}</div><div><b>بی‌پاسخ:</b> ${fa(r.blank)}</div></div>
-    <div style="margin-top:12px;font-size:12px"><b>تحلیل درسی:</b> ${Object.entries(r.bySubject || {}).map(([s, v]) => `${esc(s)} ${fa(v.correct)}/${fa(v.total)}`).join(' · ') || '—'}</div>
+    ${comprehensiveAnalysisHtml(r,esc,fa)}<div style="margin-top:12px;font-size:12px"><b>تحلیل درسی:</b> ${Object.entries(r.bySubject || {}).map(([s, v]) => `${esc(s)} ${fa(v.correct)}/${fa(v.total)}${r.comprehensive?`؛ ${fa(v.percent)}٪ با ضریب ${fa(v.coefficient)}`:''}`).join(' · ') || '—'}</div>
     <div style="margin-top:10px;font-size:11px;color:#64748b">امضای معلم: .................... &nbsp;&nbsp; امضای اولیا: ....................</div></div>`, 'کارنامهٔ چاپی');
 }
 
@@ -459,7 +462,7 @@ setInterval(async () => {
   beep(t.phase === 'focus' ? 4 : 2);
   if (t.phase === 'focus') {
     if (!t.demo) {
-      try { const r = await post('/api/student/pomodoro', { subject: t.subject, minutes: 25 }); toast(`یک پومودورو ${t.subject} ثبت شد! +۲ امتیاز (امروز: ${fa(r.today)} دقیقه)`, 'ok'); } catch (e) { toast(e.message, 'err'); }
+      try { const r = await post('/api/student/pomodoro', { subject: t.subject, minutes: 25, tests: t.tests ?? null }); toast(`یک پومودورو ${t.subject} ثبت شد! ${r.points_awarded > 0 ? '+' + fa(r.points_awarded) + ' امتیاز' : 'امتیاز مطالعه بدون تکرار محاسبه شد'} (امروز: ${fa(r.today)} دقیقه)`, 'ok'); } catch (e) { toast(e.message, 'err'); }
     } else toast(' دوره تمرکز (حالت تست) تمام شد — در حالت تست، زمان ثبت نمی‌شود', 'ok');
     if (document.hidden && 'Notification' in window && Notification.permission === 'granted') new Notification('پایان پومودورو ', { body: 'آفرین! حالا ۵ دقیقه استراحت کن.' });
     timer.set({ ...t, phase: 'break', finishing: false, endAt: Date.now() + (t.demo ? POMO.demoBreak : POMO.brk) * 1000, total: t.demo ? POMO.demoBreak : POMO.brk, count: (t.count || 0) + 1 });
@@ -484,6 +487,7 @@ async function study(el) {
     <button type="button" class="chip on" data-smode="pomo">${icon('timer', { size: 16 })} مدل ۱: مطالعه با پومودورو</button>
     <button type="button" class="chip" data-smode="manual">${icon('file-text', { size: 16 })} مدل ۲: گزارش دستی به مشاور (${fa(manualReports.length)})</button>
   </div>
+  <p class="small muted" role="note">گزارش دستی را مجموع مطالعهٔ روز بنویس؛ زمان پومودورو را هم در آن حساب کن. امتیاز نهایی مطالعهٔ روز برابر با مقدار بیشترِ امتیاز پومودورو یا گزارش دستی است و دوباره جمع نمی‌شود.</p>
   <div id="studyPomoSection">${counselorPlans.length ? `<section class="card" style="margin-bottom:18px"><div class="card-title">${icon('calendar')} برنامه شخصی مشاور</div>${counselorPlans.map(plan => `<div style="margin-bottom:12px"><div class="row between wrap"><b>${esc(plan.counselor)}</b><span class="tiny muted">هفته ${jdate(plan.week_start)}</span></div><div class="list">${plan.tasks.map((t,i) => `<label class="list-item" style="cursor:pointer"><input type="checkbox" data-counselor-plan="${plan.id}" data-task-index="${i}" ${t.done ? 'checked' : ''}><span class="grow"><b class="small">${WEEKDAYS[t.weekday]} · ${esc(t.title)}</b><span class="tiny muted" style="display:block">${esc(t.subject)} · هدف ${fa(t.target)} پومودورو</span></span></label>`).join('')}</div></div>`).join('')}</section>` : ''}<div class="grid c3">
     <div class="card span2"><div class="pomo" id="pomo"></div></div>
     <div class="stack" style="gap:18px">
@@ -500,7 +504,7 @@ async function study(el) {
       ${barChart(d.days.map((x) => ({ label: WEEKDAYS[faWeekday(x.date)], values: [x.minutes] })), [{ name: 'دقیقه مطالعه', color: '#0E9157' }], { height: 200, fmt: (v) => fa(Math.round(v)) })}
     </div>
     <div class="card"><div class="card-title"><span class="ib">${icon('receipt', { size: 18 })}</span>جلسه‌های امروز</div>
-      <div class="list">${d.sessions.map((s) => `<div class="list-item"><span class="ib">${icon('timer', { size: 18 })}</span><div class="grow"><b class="small">${esc(s.subject)}</b><div class="tiny muted">${fa(s.minutes)} دقیقه • ساعت ${jtime(s.created_at)}</div></div><span class="badge green">${sgn(2)}</span></div>`).join('') || empty('sprout', 'هنوز پومودورویی ثبت نشده')}</div></div>
+      <div class="list">${d.sessions.map((s) => `<div class="list-item"><span class="ib">${icon('timer', { size: 18 })}</span><div class="grow"><b class="small">${esc(s.subject)}</b><div class="tiny muted">${fa(s.minutes)} دقیقه • ساعت ${jtime(s.created_at)}${s.tests != null ? ` • ${fa(s.tests)} تست` : ''}</div><button type="button" class="btn ghost sm" data-pomo-tests="${s.id}">${s.tests == null ? 'ثبت تعداد تست' : 'ویرایش تعداد تست'}</button></div><span class="badge green">${sgn(2)}</span></div>`).join('') || empty('sprout', 'هنوز پومودورویی ثبت نشده')}</div></div>
   </div></div>
   <div id="studyManualSection" hidden>
     <div class="grid c3">
@@ -525,6 +529,22 @@ async function study(el) {
     $$('#studyModeTabs [data-smode]', el).forEach((x) => x.classList.toggle('on', x.dataset.smode === mode));
     $('#studyPomoSection', el).hidden = mode !== 'pomo';
     $('#studyManualSection', el).hidden = mode !== 'manual';
+  });
+
+  on(el, 'click', '[data-pomo-tests]', (_e, button) => {
+    const session = d.sessions.find((item) => item.id === Number(button.dataset.pomoTests));
+    if (!session) return;
+    modal({
+      title: 'تعداد تست این جلسه',
+      body: `<div class="field"><label for="pomoTestsEdit">تعداد تست حل‌شده — ${esc(session.subject)}</label><input class="input" id="pomoTestsEdit" type="text" inputmode="numeric" value="${session.tests ?? ''}" placeholder="مثلاً ۲۰"></div>`,
+      actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
+        label: 'ذخیره', onClick: async (m) => {
+          await put(`/api/student/pomodoro/${session.id}/tests`, { tests: $('#pomoTestsEdit', m).value });
+          toast('تعداد تست ذخیره شد', 'ok');
+          study(el);
+        },
+      }],
+    });
   });
 
   const srRowsBox = $('#srRows', el);
@@ -650,7 +670,16 @@ async function study(el) {
       <circle cx="145" cy="145" r="${R}" fill="none" stroke="#F0ECE2" stroke-width="16"/><circle cx="145" cy="145" r="${R}" fill="none" stroke="url(#pg)" stroke-width="16" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - frac)}"/></svg>
       <div class="inner"><div><div style="color:${t.phase === 'break' ? 'var(--green-600)' : 'var(--sun-600)'}">${icon(t.phase === 'break' ? 'clock' : 'target', { size: 34 })}</div><div class="time" id="pTime">${fa(`${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`)}</div>
       <div class="phase">${t.phase === 'break' ? 'وقت استراحت' : `تمرکز روی ${esc(t.subject)}`}${t.demo ? ' • تست' : ''}</div></div></div></div>
+      ${t.phase === 'focus' && !t.demo ? `<div class="field" style="width:min(340px,100%)"><label for="pTests">تعداد تست حل‌شده (اختیاری)</label><input class="input" id="pTests" type="number" min="0" step="1" inputmode="numeric" value="${t.tests ?? ''}" placeholder="مثلاً ۲۰" ${t.finishing ? 'disabled' : ''}></div>` : ''}
       <div class="row"><button class="btn ${t.paused ? 'green' : 'ghost'}" id="pPause">${t.paused ? ' ادامه' : ' توقف موقت'}</button><button class="btn red" id="pStop">${icon('stop', { size: 16 })} پایان</button>${t.phase === 'break' ? '<button class="btn" id="pSkip"> رد کردن استراحت</button>' : ''}</div>`;
+    $('#pTests', pomoEl)?.addEventListener('input', (event) => {
+      const input = event.target;
+      if (!input.validity.valid) return;
+      const tests = input.value === '' ? null : Number(input.value);
+      if (tests != null && (!Number.isSafeInteger(tests) || tests < 0)) return;
+      const current = timer.get();
+      if (current?.phase === 'focus' && !current.finishing) timer.set({ ...current, tests });
+    });
     $('#pPause', pomoEl).onclick = () => {
       const x = timer.get();
       if (x.paused) timer.set({ ...x, paused: false, endAt: Date.now() + x.left });

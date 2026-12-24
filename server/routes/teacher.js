@@ -1,10 +1,14 @@
+import {assignExamSections} from '../exam-scoring.js';
+import registerExamAttachments, { resolveExamAttachments } from '../exam-attachments.js';
+import { ACTIVE_STUDENT_SQL } from '../student-roster.js';
+import { readAttendance, saveAttendance } from '../attendance.js';
 // پنل معلم
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { all, get, run, tx, UPLOAD_DIR } from '../db.js';
 import { fail, ymd, addDays, weekStart, faWeekday, clampStr, saveUpload, hashPassword, isValidNationalCode, normalizeNationalCode, normalizeIranianMobile, parseBirthDate, toEnDigits } from '../util.js';
-import { addPoints, totalPoints, levelOf, gradeRanking, saveExamResult, ensureLearningPath, generateLearningPath, subjectScores, markExamAbsence, examPoints, announcementAudience } from '../logic.js';
+import { addPoints, totalPoints, studentLevel, gradeRanking, saveExamResult, ensureLearningPath, generateLearningPath, subjectScores, markExamAbsence, examPoints, announcementAudience } from '../logic.js';
 import { studentResults, studyWeek } from './student.js';
 import { syncStudentsLater } from '../classroom.js';
 import { progressAnalysis } from '../progress.js';
@@ -35,7 +39,7 @@ export const teacherClasses = (tid) => {
     grade: c.grade,
     name: c.name,
     subjects: [...c.subjectsSet].join('، '),
-    students: get('SELECT COUNT(*) n FROM students s JOIN users u ON u.id=s.user_id WHERE s.class_id=? AND u.active=1', c.id)?.n || 0,
+    students: get(`SELECT COUNT(*) n FROM students s JOIN users u ON u.id=s.user_id WHERE s.class_id=? AND ${ACTIVE_STUDENT_SQL}`, c.id)?.n || 0,
   })).sort((a, b) => a.grade - b.grade || a.name.localeCompare(b.name, 'fa'));
 };
 
@@ -73,7 +77,7 @@ export function performanceList(centerId, classIds) {
     (SELECT AVG(percent) FROM exam_results WHERE student_id=u.id) avg_percent,
     (SELECT COUNT(*) FROM attendance WHERE student_id=u.id AND status='absent' AND date>=?) absences,
     COALESCE((SELECT SUM(minutes) FROM pomodoros WHERE student_id=u.id AND date>=?),0) week_minutes
-    FROM students s JOIN users u ON u.id=s.user_id JOIN classes c ON c.id=s.class_id WHERE s.class_id IN (${ph}) AND u.active=1`, from30, ws, ...classIds);
+    FROM students s JOIN users u ON u.id=s.user_id JOIN classes c ON c.id=s.class_id WHERE s.class_id IN (${ph}) AND u.center_id=? AND c.center_id=u.center_id AND ${ACTIVE_STUDENT_SQL}`, from30, ws, ...classIds, centerId);
   const ranks = {};
   for (const g of [...new Set(rows.map((r) => r.grade))]) {
     const list = gradeRanking(centerId, g);
@@ -88,7 +92,7 @@ export function performanceList(centerId, classIds) {
       ...r,
       points: pts,
       rank: ranks[r.id] || 1,
-      level: levelOf(pts),
+      level: studentLevel(r.id, pts),
       avg_percent: r.avg_percent == null ? null : Math.round(r.avg_percent),
     };
   }).sort((a, b) => b.points - a.points || a.rank - b.rank || a.full_name.localeCompare(b.full_name, 'fa'));
@@ -103,7 +107,7 @@ export function studentDetail(s) {
     (months[k] ??= []).push(r.percent);
   }
   return {
-    info: s, points: totalPoints(s.id), level: levelOf(totalPoints(s.id)),
+    info: s, points: totalPoints(s.id), level: studentLevel(s.id),
     results: studentResults(s.id).slice(0, 10),
     attendance: Object.fromEntries(att.map((a) => [a.status, a.n])),
     week: studyWeek(s.id, s.class_id),
@@ -114,16 +118,17 @@ export function studentDetail(s) {
 }
 
 export function parseQuestions(raw, needText) {
-  if (!Array.isArray(raw) || !raw.length || raw.length > 60) fail(400, 'تعداد سؤال‌ها باید بین ۱ تا ۶۰ باشد');
+  if (!Array.isArray(raw) || !raw.length) fail(400, 'حداقل یک سؤال لازم است');
   return raw.map((q, i) => {
-    const answer = Number(q.answer);
-    if (!(answer >= 0 && answer <= 3)) fail(400, `کلید پاسخ سؤال ${i + 1} مشخص نیست`);
+    if (!q || typeof q !== 'object') fail(400, `سؤال ${i + 1} معتبر نیست`);
+    const answer = q.answer == null || q.answer === '' ? NaN : Number(q.answer);
+    if (!Number.isInteger(answer) || !(answer >= 0 && answer <= 3)) fail(400, `کلید پاسخ سؤال ${i + 1} مشخص نیست`);
     const out = { answer, subject: clampStr(q.subject, 40) || undefined };
     const img = typeof q.image === 'string' && /^\/(api\/exam-books|uploads)\//.test(q.image) ? q.image.slice(0, 300) : undefined;
     if (img) out.image = img;
     if (needText) {
       out.text = clampStr(q.text, 1000) || (img ? `سؤال تصویری شماره ${i + 1}` : '');
-      out.options = (q.options || []).slice(0, 4).map((o) => clampStr(o, 300));
+      out.options = (Array.isArray(q.options) ? q.options : []).map((o) => clampStr(o, 300));
       if (!out.text || out.options.length !== 4 || out.options.some((o) => !o)) fail(400, `متن سؤال ${i + 1} و هر چهار گزینه را کامل کنید`);
       if (new Set(out.options.map((o) => o.trim())).size < 4) fail(400, `گزینه‌های سؤال ${i + 1} نباید تکراری باشند`);
     }
@@ -236,7 +241,7 @@ export function examWithResults(e) {
   const pdf_urls = (() => {
     try {
       const list = JSON.parse(e.pdf_paths || '[]');
-      if (Array.isArray(list) && list.length) return list.map((p) => ({ name: p.name || 'دفترچه', url: String(p.path).startsWith('/') ? p.path : `/uploads/${p.path}` }));
+      if (Array.isArray(list) && list.length) return list.map((p) => ({ name: p.name || 'دفترچه', type: p.type, url: String(p.path).startsWith('/') ? p.path : `/uploads/${p.path}` }));
     } catch { /* */ }
     return pdf_url ? [{ name: 'دفترچهٔ آزمون', url: pdf_url }] : [];
   })();
@@ -256,6 +261,7 @@ export function examWithResults(e) {
 }
 
 export default function register(r) {
+  registerExamAttachments(r);
   // کلاس‌های آنلاینی که مدیر برای این معلم تعریف کرده (از سامانهٔ کلاس مجازی)
   // ارسال پیامک غیبت از سوی معلم برای کلاس خودش
   r.post('/api/teacher/attendance/sms', T, async (ctx) => {
@@ -351,7 +357,7 @@ export default function register(r) {
   });
   r.get('/api/teacher/overview', EXAM, (ctx) => {
     const t = ctx.user, today = ymd();
-    const classes = t.role === 'counselor' ? examClasses(t) : teacherClasses(t.id);
+    const classes = examClasses(t);
     const ids = classes.map((c) => c.id);
     const ph = ids.map(() => '?').join(',') || 'NULL';
     const subjects = [...new Set(classes.flatMap((c) => String(c.subjects || '').split('،').map((s) => s.trim())).filter(Boolean))];
@@ -417,37 +423,8 @@ export default function register(r) {
   });
 
   // ---------- حضور و غیاب ----------
-  r.get('/api/teacher/attendance', T, (ctx) => {
-    const c = ownClass(ctx.user.id, ctx.query.class_id);
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.date || '') ? ctx.query.date : ymd();
-    const rows = all(`SELECT u.id, u.full_name, s.avatar, a.status, a.sms_sent, (SELECT MAX(0, COALESCE(SUM(amount),0)) FROM points p WHERE p.student_id=u.id) points FROM students s JOIN users u ON u.id=s.user_id
-      LEFT JOIN attendance a ON a.student_id=u.id AND a.class_id=? AND a.date=? WHERE s.class_id=? AND u.active=1 ORDER BY u.full_name`, c.id, date, c.id);
-    return { class: c, date, students: rows, saved: rows.some((x) => x.status) };
-  });
-  r.post('/api/teacher/attendance', T, (ctx) => {
-    const c = ownClass(ctx.user.id, ctx.body.class_id);
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(ctx.body.date || '') ? ctx.body.date : ymd();
-    if (date > ymd()) fail(400, 'ثبت حضور برای روزهای آینده ممکن نیست');
-    const valid = new Set(all('SELECT user_id FROM students WHERE class_id=?', c.id).map((x) => x.user_id));
-    let absent = 0, excused = 0, present = 0, late = 0;
-    tx(() => {
-      for (const rec of ctx.body.records || []) {
-        if (!valid.has(rec.student_id) || !['present', 'late', 'absent', 'excused'].includes(rec.status)) continue;
-        const prev = get('SELECT status FROM attendance WHERE class_id=? AND student_id=? AND date=?', c.id, rec.student_id, date);
-        if (prev && prev.status !== rec.status) {
-          run('INSERT INTO attendance_changes (session_id, student_id, old_status, new_status, actor_id, date) VALUES (?,?,?,?,?,?)',
-            c.id, rec.student_id, prev.status, rec.status, ctx.user.id, date);
-        }
-        run(`INSERT INTO attendance (class_id, student_id, date, status, teacher_id) VALUES (?,?,?,?,?)
-          ON CONFLICT(class_id, student_id, date) DO UPDATE SET status=excluded.status, teacher_id=excluded.teacher_id`, c.id, rec.student_id, date, rec.status, ctx.user.id);
-        const ref = `abs:${c.id}:${date}`;
-        if (rec.status === 'absent') { absent++; addPoints(rec.student_id, -5, 'غیبت', `غیبت بدون اطلاع در کلاس ${c.name} (${date})`, ref); }
-        else { run('DELETE FROM points WHERE student_id=? AND ref=?', rec.student_id, ref); if (rec.status === 'excused') excused++; else if (rec.status === 'late') late++; else present++; }
-      }
-    });
-    const smsPending = get(`SELECT COUNT(*) n FROM attendance WHERE class_id=? AND date=? AND status='absent' AND sms_sent=0`, c.id, date).n;
-    return { ok: true, present, late, absent, excused, sms: smsPending };
-  });
+  r.get('/api/teacher/attendance', T, (ctx) => readAttendance(ctx, ownClass(ctx.user.id, ctx.query.class_id)));
+  r.post('/api/teacher/attendance', T, (ctx) => saveAttendance(ctx, ownClass(ctx.user.id, ctx.body.class_id)));
 
   // بایگانی دانش‌آموز توسط معلم (از فهرست فعال خارج می‌شود و در بایگانی قابل مشاهده/بازیابی است)
   r.post('/api/teacher/students/:id/unassign', T, (ctx) => {
@@ -853,106 +830,77 @@ export default function register(r) {
       : all(sql + 'e.created_by=? ORDER BY e.id DESC', ctx.user.id);
   });
   r.post('/api/teacher/exams', EXAM, (ctx) => {
-    const b = ctx.body;
-    const isPdfMode = b.kind === 'pdf' || !!b.pdf_file;
-    const kind = b.kind === 'paper' ? 'paper' : 'online';
-    const title = clampStr(b.title, 150);
-    if (!title) fail(400, 'عنوان آزمون را وارد کنید');
-    const myClasses = ['manager', 'admin'].includes(ctx.user.role)
-      ? all('SELECT id, grade FROM classes WHERE center_id=?', ctx.user.center_id || 1)
-      : ctx.user.role === 'counselor' ? examClasses(ctx.user) : teacherClasses(ctx.user.id);
-    const cls = myClasses;
-    const qs = b.descriptive ? [] : parseQuestions(b.questions, kind === 'online' && !isPdfMode);
-    const durationMin = Math.max(1, Math.min(180, Number(b.duration_min) || 15));
-    const startsAt = b.starts_at ? String(b.starts_at).trim().slice(0, 32) : null;
-    const deadline = b.deadline ? String(b.deadline).trim().slice(0, 32) : null;
-    const subject = clampStr(b.subject, 40);
-    const shuffleQ = !isPdfMode && b.shuffle_questions ? 1 : 0;
-    const singleAttempt = b.single_attempt ? 1 : 0;
-    const resumeAllowed = b.resume_allowed === false || Number(b.resume_allowed) === 0 ? 0 : 1;
-    const lateEntryMin = Math.max(0, Math.min(180, Number(b.late_entry_min) || 0));
-    const descriptive = b.descriptive ? 1 : 0;
-    const reportMode = ['full', 'score', 'after_deadline'].includes(b.report_mode) ? b.report_mode : 'full';
-    if (descriptive) {
-      const rawQs = Array.isArray(b.questions) ? b.questions : [];
-      if (!rawQs.length || rawQs.length > 30) fail(400, 'آزمون تشریحی بین ۱ تا ۳۰ سؤال دارد');
-      const list = rawQs.map((q, i) => {
-        const text = clampStr(q.text, 1000);
-        if (!text) fail(400, `متن سؤال تشریحی ${i + 1} خالی است`);
-        return { text };
-      });
-      const cls2 = myClasses;
-      const classIds2 = Array.isArray(b.class_ids) ? b.class_ids.map(Number).filter(Boolean) : [];
-      const rows = classIds2.length
-        ? classIds2.map((cid) => classForStaff(ctx.user, cid))
-        : [{ id: b.class_id ? classForStaff(ctx.user, b.class_id).id : null, grade: (() => { const g = Number(b.grade); if (!b.class_id && !cls2.some((c) => c.grade === g)) fail(403, 'این پایه را تدریس نمی‌کنید'); return g; })() }];
-      const ids = [];
-      tx(() => {
-        for (const row of rows) {
-          const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, pdf_paths, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-            ctx.user.center_id, title, 'online', subject, row.grade, row.id, durationMin, startsAt, deadline, null, '[]', 0, JSON.stringify(list), ctx.user.id, 0, singleAttempt, resumeAllowed, lateEntryMin, 1, reportMode);
-          ids.push(Number(res.lastInsertRowid));
-        }
-      });
-      return { ok: true, id: ids[0], ids };
+    const b = ctx.body || {};
+    const title = clampStr(b.title,150), subject=clampStr(b.subject,40);
+    if(!title)fail(400,'عنوان آزمون را وارد کنید');
+    if(!['online','pdf','paper','descriptive'].includes(b.kind||'online'))fail(400,'نوع آزمون معتبر نیست');
+    const descriptive=b.kind==='descriptive'||b.descriptive===true||b.descriptive===1;
+    const isPdf=b.kind==='pdf';
+    const kind=b.kind==='paper'&&!descriptive?'paper':'online';
+    const duration=Number(b.duration_min??15),late=Number(b.late_entry_min??0);
+    if(!Number.isInteger(duration)||duration<1||duration>180)fail(400,'مدت آزمون باید بین ۱ تا ۱۸۰ دقیقه باشد');
+    if(!Number.isInteger(late)||late<0||late>180)fail(400,'مهلت ورود معتبر نیست');
+    const parseDate=(value)=>{
+      if(value==null||value==='')return null;
+      if(typeof value!=='string'||value.length>40||!Number.isFinite(Date.parse(value)))fail(400,'تاریخ آزمون معتبر نیست');
+      return new Date(value).toISOString();
+    };
+    const starts=parseDate(b.starts_at),deadline=parseDate(b.deadline);
+    if(starts&&deadline&&Date.parse(deadline)<=Date.parse(starts))fail(400,'مهلت آزمون باید پس از زمان شروع باشد');
+    const reportMode=['full','score','after_deadline'].includes(b.report_mode)?b.report_mode:'full';
+    if(reportMode==='after_deadline'&&!deadline)fail(400,'برای نمایش پاسخ‌نامه پس از مهلت، زمان پایان را مشخص کنید');
+    const raw=Array.isArray(b.questions)?b.questions:[];
+    if(!raw.length)fail(400,'حداقل یک سؤال لازم است');
+    let qs=descriptive?raw.map((q,i)=>{
+      const text=clampStr(q?.text,1000);if(!text)fail(400,`متن سؤال تشریحی ${i+1} خالی است`);
+      return {text,subject:clampStr(q.subject,40)||subject};
+    }):parseQuestions(raw,kind==='online'&&!isPdf);
+    if(isPdf&&!descriptive)qs=qs.map((q,i)=>({...q,text:clampStr(raw[i].text,1000)||`سؤال ${i+1} مطابق دفترچهٔ پیوست`,options:['گزینه ۱','گزینه ۲','گزینه ۳','گزینه ۴']}));
+    if(b.sections!=null){if(descriptive)fail(400,'ضرایب آزمون جامع برای آزمون تستی است');qs=assignExamSections(qs,b.sections);}
+    const idsOf=(value,label)=>{
+      if(value==null)return [];
+      if(!Array.isArray(value)||value.some(x=>!Number.isSafeInteger(Number(x))||Number(x)<1))fail(400,label+' معتبر نیست');
+      return [...new Set(value.map(Number))];
+    };
+    const classIds=idsOf(b.class_ids,'فهرست کلاس‌ها');
+    const targetIds=idsOf(b.student_ids,'فهرست دانش‌آموزان');
+    const targets=[];
+    if(targetIds.length){
+      const byClass=new Map();
+      for(const sid of targetIds){
+        const st=get("SELECT s.*,u.center_id FROM students s JOIN users u ON u.id=s.user_id WHERE s.user_id=? AND u.active=1 AND u.role='student' AND u.center_id=?",sid,ctx.user.center_id);
+        if(!st)fail(400,'یکی از دانش‌آموزان انتخابی در دسترس نیست');
+        const cls=classForStaff(ctx.user,st.class_id);
+        if(!byClass.has(cls.id))byClass.set(cls.id,{id:cls.id,grade:cls.grade,students:[]});
+        byClass.get(cls.id).students.push(sid);
+      }
+      targets.push(...byClass.values());
+    }else if(classIds.length){targets.push(...classIds.map(id=>classForStaff(ctx.user,id)));}
+    else if(b.class_id){targets.push(classForStaff(ctx.user,b.class_id));}
+    else{
+      const grade=Number(b.grade),classes=examClasses(ctx.user).filter(c=>c.grade===grade);
+      if(!classes.length)fail(403,'این پایه در محدودهٔ شما نیست');
+      // Publish one record per authorized class, never to other teachers' classes of the grade.
+      targets.push(...classes);
     }
-    const negMark = b.negative_marking ? 1 : 0;
-    let pdfPath = null;
-    if (b.pdf_file) {
-      pdfPath = saveUpload(b.pdf_file, 50);
+    let files=resolveExamAttachments(ctx.user,b.file_upload_ids);
+    const legacy=Array.isArray(b.pdf_files)&&b.pdf_files.length?b.pdf_files:(b.pdf_file?[b.pdf_file]:[]);
+    if(legacy.length+files.length>8)fail(400,'برای هر آزمون حداکثر ۸ فایل انتخاب کنید');
+    for(const f of legacy){
+      const input=typeof f==='string'?{data:f}:f;
+      const saved=saveUpload(input,50);if(!saved)fail(400,'فایل پیوست معتبر نیست');
+      files.push({path:saved,name:clampStr(input.name,120)||'دفترچه',type:String(input.data).match(/^data:([^;]+)/)?.[1]||'application/octet-stream'});
     }
-    let pdfPaths = [];
-    if (Array.isArray(b.pdf_files) && b.pdf_files.length) {
-      pdfPaths = b.pdf_files.slice(0, 8).map((f) => {
-        const p = saveUpload(f, 50);
-        return p ? { path: p, name: clampStr(f.name, 120) || 'دفترچه' } : null;
-      }).filter(Boolean);
-      if (pdfPaths.length && !pdfPath) pdfPath = pdfPaths[0].path;
-    }
-
-    // هدف‌گیری فردی: آزمون فقط برای دانش‌آموزان انتخاب‌شده باز می‌شود
-    const targetIds = Array.isArray(b.student_ids) ? b.student_ids.map(Number).filter(Boolean) : [];
-    if (targetIds.length) {
-      if (descriptive) fail(400, 'آزمون تشریحی فعلاً فقط برای کلاس است');
-      const targets = all(`SELECT u.id, s.class_id, s.grade FROM users u JOIN students s ON s.user_id=u.id WHERE u.id IN (${targetIds.map(() => '?').join(',')}) AND u.center_id=? AND u.active=1`, ...targetIds, ctx.user.center_id);
-      if (!targets.length) fail(400, 'دانش‌آموز انتخابی در دسترس نیست');
-      const byClass = new Map();
-      for (const t of targets) { const cls2 = classForStaff(ctx.user, t.class_id); if (!byClass.has(cls2.id)) byClass.set(cls2.id, { grade: cls2.grade, ids: [] }); byClass.get(cls2.id).ids.push(t.id); }
-      const ids = [];
-      tx(() => {
-        for (const [cid, grp] of byClass) {
-          const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, pdf_paths, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode, makeup_students) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-            ctx.user.center_id, title, kind, subject, grp.grade, cid, durationMin, startsAt, deadline, pdfPath, JSON.stringify(pdfPaths), shuffleQ, JSON.stringify(qs), ctx.user.id, negMark, singleAttempt, resumeAllowed, lateEntryMin, 0, reportMode, JSON.stringify(grp.ids));
-          ids.push(Number(res.lastInsertRowid));
-        }
-      });
-      return { ok: true, id: ids[0], ids, individual: targets.length };
-    }
-    // پشتیبانی از انتخاب چند کلاس یا یک کلاس مشخص یا همهٔ کلاس‌های پایه
-    const rawClassIds = Array.isArray(b.class_ids) ? b.class_ids.map(Number).filter(Boolean) : [];
-    if (rawClassIds.length) {
-      const ids = [];
-      tx(() => {
-        for (const cid of rawClassIds) {
-          const targetClass = classForStaff(ctx.user, cid);
-          const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, pdf_paths, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-            ctx.user.center_id, title, kind, subject, targetClass.grade, targetClass.id, durationMin, startsAt, deadline, pdfPath, JSON.stringify(pdfPaths), shuffleQ, JSON.stringify(qs), ctx.user.id, negMark, singleAttempt, resumeAllowed, lateEntryMin, 0, reportMode);
-          ids.push(Number(res.lastInsertRowid));
-        }
-      });
-      return { ok: true, id: ids[0], ids };
-    }
-
-    let grade = Number(b.grade);
-    const classId = b.class_id ? classForStaff(ctx.user, b.class_id).id : null;
-    if (classId) {
-      grade = classForStaff(ctx.user, classId).grade;
-    } else if (!cls.some((c) => Number(c.grade) === Number(grade))) {
-      fail(403, 'این پایه را تدریس نمی‌کنید');
-    }
-    const res = run('INSERT INTO exams (center_id, title, kind, subject, grade, class_id, duration_min, starts_at, deadline, pdf_path, pdf_paths, shuffle_questions, questions, created_by, negative_marking, single_attempt, resume_allowed, late_entry_min, descriptive, report_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      ctx.user.center_id, title, kind, subject, grade, classId, durationMin, startsAt, deadline, pdfPath, JSON.stringify(pdfPaths), shuffleQ, JSON.stringify(qs), ctx.user.id, negMark, singleAttempt, resumeAllowed, lateEntryMin, 0, reportMode);
-    return { ok: true, id: Number(res.lastInsertRowid) };
+    if(isPdf&&!files.length)fail(400,'فایل دفترچهٔ آزمون را انتخاب کنید');
+    const ids=tx(()=>targets.map(target=>Number(run(
+      `INSERT INTO exams (center_id,title,kind,subject,grade,class_id,duration_min,starts_at,deadline,pdf_path,pdf_paths,shuffle_questions,questions,created_by,negative_marking,single_attempt,resume_allowed,late_entry_min,descriptive,report_mode,makeup_students)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      ctx.user.center_id,title,kind,b.sections?'جامع':subject,target.grade,target.id,duration,starts,deadline,files[0]?.path||null,JSON.stringify(files),
+      kind==='online'&&!isPdf&&!descriptive&&!b.sections&&b.shuffle_questions?1:0,JSON.stringify(qs),ctx.user.id,
+      !descriptive&&b.negative_marking?1:0,b.single_attempt?1:0,b.resume_allowed===false||Number(b.resume_allowed)===0?0:1,late,
+      descriptive?1:0,reportMode,targetIds.length?JSON.stringify(target.students):null
+    ).lastInsertRowid)));
+    return {ok:true,id:ids[0],ids,...(targetIds.length?{individual:targetIds.length}:{})};
   });
   // انتخاب سؤال از بانک سؤال (برای سازندهٔ آزمون)
   r.get('/api/teacher/exam-bank/questions', EXAM, (ctx) => {
@@ -960,19 +908,23 @@ export default function register(r) {
     const term = clampStr(ctx.query.q, 60);
     const limit = Math.min(50, Math.max(1, Number(ctx.query.limit) || 20));
     const hasDiff = Number.isInteger(diff) && diff >= 1 && diff <= 5;
+    const grade=Number(ctx.query.grade);
+    const allowedGrades=examClasses(ctx.user).map(c=>c.grade);
+    if(grade&&!allowedGrades.includes(grade))fail(403,'پایه در محدودهٔ شما نیست');
+    const selectedGrade=grade||allowedGrades[0]||0;
     const rows = all(`SELECT q.id, q.stem, q.options_json, q.answer_json, q.difficulty, q.topic, b.title book_title
       FROM questions q JOIN textbooks b ON b.id=q.book_id
-      WHERE q.type='single_choice' AND (q.center_id IS NULL OR q.center_id=?)
+      WHERE q.type='single_choice' AND q.status='published' AND b.grade=? AND (q.center_id IS NULL OR q.center_id=?)
       ${hasDiff ? 'AND q.difficulty=?' : ''}
       ${term ? 'AND (q.stem LIKE ? OR q.topic LIKE ?)' : ''}
       ORDER BY q.id DESC LIMIT ${limit}`,
-      ...[ctx.user.center_id, ...(hasDiff ? [diff] : []), ...(term ? [`%${term}%`, `%${term}%`] : [])]);
+      ...[selectedGrade, ctx.user.center_id, ...(hasDiff ? [diff] : []), ...(term ? [`%${term}%`, `%${term}%`] : [])]);
     return rows.map((r) => {
       let opts = [];
       try { opts = JSON.parse(r.options_json || '[]'); } catch { opts = []; }
       const texts = Array.isArray(opts) ? opts.map((o) => (typeof o === 'string' ? o : (o && o.text) || '')).filter(Boolean) : [];
       let answer = null;
-      try { const a = JSON.parse(r.answer_json); answer = Number(Array.isArray(a) ? a[0] : a); } catch { answer = null; }
+      try { const a = JSON.parse(r.answer_json); answer = Array.isArray(a?.correct_option_ids) ? opts.findIndex(o=>o.id===a.correct_option_ids[0]) : (a==null?null:Number(Array.isArray(a)?a[0]:a)); } catch { answer = null; }
       return { id: r.id, text: r.stem, options: texts.slice(0, 4), answer: Number.isInteger(answer) && answer >= 0 && answer <= 3 ? answer : null, difficulty: r.difficulty, topic: r.topic || '', book: r.book_title };
     }).filter((x) => x.text && x.options.length === 4 && x.answer !== null);
   });

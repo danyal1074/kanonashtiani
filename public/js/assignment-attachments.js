@@ -1,9 +1,10 @@
+import {uploadAssignmentFiles} from './assignment-resume.js';
 import { $, api, post, toast } from './core.js';
 
 export function assignmentAttachments(assignmentId) {
   const pendingFiles = [];
   const html = `
-    <div class="field"><label for="assignmentFiles">افزودن عکس یا فایل تکلیف</label><small>تا ۱۰ فایل. می‌توانی عکس‌ها را یک‌جا یا چند نوبت انتخاب کنی.</small><input id="assignmentFiles" class="input" type="file" name="file" accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.avif,.pdf,.doc,.docx,.zip,.txt" multiple><ul class="stack" id="assignmentFileList"></ul></div>
+    <div class="field"><label for="assignmentFiles">افزودن عکس یا فایل تکلیف</label><small>تا ۱۰ فایل. می‌توانی عکس‌ها را یک‌جا یا چند نوبت انتخاب کنی. پس از قطع اینترنت، با انتخاب دوبارهٔ همان فایل‌ها ارسال ادامه پیدا می‌کند.</small><input id="assignmentFiles" class="input" type="file" name="file" accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.avif,.pdf,.doc,.docx,.zip,.txt" multiple><ul class="stack" id="assignmentFileList"></ul></div>
     <div id="assignmentUploadStatus" class="small" hidden><label for="assignmentUploadProgress">در حال بارگذاری تکلیف</label> <progress id="assignmentUploadProgress" max="100" value="0"></progress></div>`;
 
   function bind(m) {
@@ -33,22 +34,13 @@ export function assignmentAttachments(assignmentId) {
     const files = [...pendingFiles];
     const endpoint = `/api/student/assignments/${assignmentId}/submit`;
     if (!files.length) return post(endpoint, { note });
-    const metadata = new TextEncoder().encode(JSON.stringify({
-      note: note.slice(0, 2000),
-      files: files.map(({ name, size, type }) => ({ name: name.slice(0, 120), size, type })),
-    }));
     const status = $('#assignmentUploadStatus', m);
     const progress = $('#assignmentUploadProgress', m);
     progress.value = 0;
     status.hidden = false;
     try {
-      return await api(`${endpoint}-files`, {
-        method: 'POST',
-        headers: { 'X-Assignment-Metadata-Length': String(metadata.byteLength) },
-        body: new Blob([metadata, ...files], { type: 'application/octet-stream' }),
-        onUploadProgress: (event) => {
-          if (event.lengthComputable) progress.value = 100 * event.loaded / event.total;
-        },
+      return await uploadAssignmentFiles(assignmentId,note.slice(0,2000),files,(loaded,total)=>{
+        progress.value=total?100*loaded/total:0;
       });
     } finally {
       status.hidden = true;

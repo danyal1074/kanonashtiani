@@ -1,3 +1,4 @@
+import {scoreExam} from './exam-scoring.js';
 // منطق دامنه: امتیاز، سطح، رتبه، قفل پنل، اطلاعیه‌ها، مسیر یادگیری، جریمه‌های خودکار
 import { all, get, run, tx } from './db.js';
 import { ymd, addDays, weekStart, faWeekday, nowIso, jMonthOf, JMONTHS, j2g } from './util.js';
@@ -11,15 +12,30 @@ export const LEVELS = [
   { min: 700, name: 'ستاره', icon: '⭐' },
   { min: 1000, name: 'شهاب', icon: '☄️' },
   { min: 1400, name: 'کهکشان', icon: '🌌' },
-  { min: 1900, name: 'نخبه', icon: '🏆' },
+  { min: 6000, min_active_days: 90, name: 'نخبه', icon: '🏆' },
 ];
 
-export function levelOf(total) {
+export function levelOf(total, activeDays = 0) {
+  total = Math.max(0, Number(total) || 0);
+  activeDays = Math.max(0, Math.floor(Number(activeDays) || 0));
   let i = 0;
-  while (i + 1 < LEVELS.length && total >= LEVELS[i + 1].min) i++;
+  while (i + 1 < LEVELS.length && total >= LEVELS[i + 1].min && activeDays >= (LEVELS[i + 1].min_active_days || 0)) i++;
   const cur = LEVELS[i], next = LEVELS[i + 1];
-  const progress = next ? Math.round(((total - cur.min) / (next.min - cur.min)) * 100) : 100;
-  return { index: i + 1, ...cur, next: next ? { ...next, need: next.min - total } : null, progress: Math.max(0, progress) };
+  const pointsProgress = next ? Math.min(100, Math.round(((total - cur.min) / (next.min - cur.min)) * 100)) : 100;
+  const daysProgress = next?.min_active_days ? Math.min(100, Math.floor(activeDays / next.min_active_days * 100)) : 100;
+  const elite = LEVELS[LEVELS.length - 1];
+  return { index: i + 1, ...cur, active_days: activeDays,
+    elite: { min_points: elite.min, required_days: elite.min_active_days, days_remaining: Math.max(0, elite.min_active_days - activeDays), points_remaining: Math.max(0, elite.min - total) },
+    next: next ? { ...next, need: Math.max(0, next.min - total), days_remaining: Math.max(0, (next.min_active_days || 0) - activeDays) } : null,
+    progress: Math.max(0, Math.min(pointsProgress, daysProgress)) };
+}
+
+// Count actual award dates, not editable study-report dates. Several awards on
+// one day count once; penalties, redemptions and future-dated rows add no days.
+export function studentLevel(studentId, total = totalPoints(studentId)) {
+  const days = get(`SELECT COUNT(DISTINCT date(created_at)) n FROM points
+    WHERE student_id=? AND amount>0 AND date(created_at)<=?`, studentId, ymd()).n;
+  return levelOf(total, days);
 }
 
 export function addPoints(studentId, amount, category, reason, ref = null) {
@@ -236,31 +252,15 @@ export function announcementAudience(a) {
 }
 
 // ---------- آزمون ----------
-export function gradeExam(questions, answers) {
-  let correct = 0, wrong = 0, blank = 0;
-  const bySubject = {};
-  questions.forEach((q, i) => {
-    const a = answers[i];
-    const subj = q.subject || 'عمومی';
-    bySubject[subj] ??= { total: 0, correct: 0 };
-    bySubject[subj].total++;
-    if (a === null || a === undefined || a < 0) blank++;
-    else if (a === q.answer) { correct++; bySubject[subj].correct++; }
-    else wrong++;
-  });
-  const percent = questions.length ? Math.round((correct / questions.length) * 1000) / 10 : 0;
-  return { correct, wrong, blank, percent, bySubject };
+export function gradeExam(questions, answers, options) {
+  return scoreExam(questions, answers, options);
 }
 export const examPoints = (percent) => Math.round(percent / 10) + (percent >= 100 ? 5 : 0);
 
 export function saveExamResult(exam, studentId, answers, source) {
   const questions = JSON.parse(exam.questions);
-  const g = gradeExam(questions, answers);
-  // نمرهٔ منفی: هر پاسخ غلط یک‌سوم نمرهٔ سؤال را کم می‌کند (مثل آزمون‌های تستی)
-  let percent = g.percent;
-  if (exam.negative_marking && questions.length) {
-    percent = Math.max(0, Math.round(((g.correct - g.wrong / 3) / questions.length) * 1000) / 10);
-  }
+  const g = gradeExam(questions, answers, {negativeMarking:!!exam.negative_marking});
+  const percent = g.percent;
   const pts = examPoints(percent);
   tx(() => {
     run(`INSERT INTO exam_results (exam_id, student_id, answers, correct, wrong, blank, percent, points, source) VALUES (?,?,?,?,?,?,?,?,?)
@@ -270,7 +270,7 @@ export function saveExamResult(exam, studentId, answers, source) {
     // اگر قبلاً غیبت ثبت شده بود، با شرکت در آزمون پاک می‌شود
     run('DELETE FROM exam_absences WHERE exam_id=? AND student_id=?', exam.id, studentId);
     run('DELETE FROM points WHERE student_id=? AND ref=?', studentId, `exam_absent:${exam.id}`);
-    if (pts > 0) addPoints(studentId, pts, 'آزمون', `نتیجه آزمون «${exam.title}» (${g.percent}٪)`, `exam:${exam.id}`);
+    if (pts > 0) addPoints(studentId, pts, 'آزمون', `نتیجه آزمون «${exam.title}» (${percent}٪)`, `exam:${exam.id}`);
   });
   const rank = get('SELECT COUNT(*)+1 r FROM exam_results WHERE exam_id=? AND percent>?', exam.id, percent).r;
   const of = get('SELECT COUNT(*) n FROM exam_results WHERE exam_id=?', exam.id).n;

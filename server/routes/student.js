@@ -1,15 +1,18 @@
+import registerAssignmentResume from '../assignment-resume.js';
+import { syncStudyPoints } from '../study-points.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { counselorSessionStart } from './counselor.js';
 import { buildSelfExamQuestions, sanitizeQuestionsForStudent, evaluateSelfExam } from '../self_exam.js';
 import { LEVELS } from '../logic.js';
+import { studySubjectsForGrade } from '../study-subjects.js';
 // پنل دانش‌آموز
 import { all, get, run, tx, UPLOAD_DIR } from '../db.js';
 import { fail, saveUpload, ymd, addDays, weekStart, faWeekday, nowIso, clampStr, parseBirthDate, normalizeIranianMobile, isValidNationalCode, normalizeNationalCode, toEnDigits } from '../util.js';
 import { recordStudentCredentials } from '../student-credentials.js';
 import { counselorCanSee } from '../counselor-access.js';
-import { totalPoints, levelOf, rankOf, studentRankings, addPoints, feeStatus, ensureLearningPath, saveExamResult, gradeExam } from '../logic.js';
+import { totalPoints, studentLevel, rankOf, studentRankings, addPoints, feeStatus, ensureLearningPath, saveExamResult, gradeExam } from '../logic.js';
 import { studentInfo, centerOf } from './common.js';
 import { classroomEnabled, listClasses, joinTicket, ClassroomError } from '../classroom.js';
 import { loadHooshTopics, buildHooshPdfForPages, generateHooshQuestions } from '../hoosh-studio.js';
@@ -160,7 +163,8 @@ export default function register(r) {
   r.post('/api/student/exams/:id/draft', S, (ctx) => {
     const e = examFor(ctx);
     if (get('SELECT 1 FROM exam_results WHERE exam_id=? AND student_id=?', e.id, ctx.user.id)) fail(400, 'این آزمون ثبت نهایی شده است');
-    const answers = Array.isArray(ctx.body?.answers) ? ctx.body.answers.slice(0, 200) : [];
+    const count=JSON.parse(e.questions).length;
+    const answers=Array.from({length:count},(_,i)=>{const value=ctx.body?.answers?.[i];return Number.isInteger(value)&&value>=0&&value<=3?value:null;});
     run(`INSERT INTO exam_drafts (exam_id, student_id, answers_json, updated_at) VALUES (?,?,?,datetime('now'))
       ON CONFLICT(exam_id, student_id) DO UPDATE SET answers_json=excluded.answers_json, updated_at=datetime('now')`, e.id, ctx.user.id, JSON.stringify(answers));
     return { ok: true };
@@ -318,7 +322,7 @@ export default function register(r) {
     const studyToday = get('SELECT COALESCE(SUM(minutes),0) m FROM pomodoros WHERE student_id=? AND date=?', u.id, today).m;
     const lp = ensureLearningPath(u.id);
     return {
-      points: total, level: levelOf(total), rank: rankOf(u.center_id, s.grade, u.id), rankings: studentRankings(u.center_id, s.class_id, u.id), grade: s.grade,
+      points: total, level: studentLevel(u.id, total), rank: rankOf(u.center_id, s.grade, u.id), rankings: studentRankings(u.center_id, s.class_id, u.id), grade: s.grade,
       upcoming, todayClasses,
       top: { today: topStudiers(u.center_id, s.grade, today, today), week: topStudiers(u.center_id, s.grade, weekStart(today), today) },
       weeklyTopGrades: weeklyTopByGrade(u.center_id, today),
@@ -335,7 +339,7 @@ export default function register(r) {
     const from = addDays(ymd(), -90);
     const rows = all(`SELECT a.date, a.status, c.name class_name FROM attendance a
       JOIN classes c ON c.id=a.class_id WHERE a.student_id=? AND a.date>=? ORDER BY a.date DESC, a.id DESC`, ctx.user.id, from);
-    const counts = { present: 0, absent: 0, excused: 0 };
+    const counts = { present: 0, late: 0, absent: 0, excused: 0 };
     for (const row of rows) counts[row.status]++;
     return { ...counts, total: rows.length, from, rows };
   });
@@ -397,6 +401,7 @@ export default function register(r) {
     }
     return { ok: true, late: !!late, reward: late ? 0 : a.reward_points };
   }
+  registerAssignmentResume(r, submitAssignment);
   r.post('/api/student/assignments/:id/submit', S, (ctx) => submitAssignment(ctx));
   r.post('/api/student/assignments/:id/submit-files', { ...S, rawBody: true }, (ctx) => submitAssignment(ctx, true));
 
@@ -453,7 +458,7 @@ export default function register(r) {
     return e;
   }
   const releasedQuestions = (exam,qs) => exam.deadline && Date.now()<Date.parse(exam.deadline)
-    ? qs.map(({text,options,subject,image})=>({text,options,subject,...(image?{image}:{})})) : qs;
+    ? qs.map(({text,options,subject,image,coefficient})=>({text,options,subject,...(coefficient?{coefficient}:{}),...(image?{image}:{})})) : qs;
   r.post('/api/student/exams/:id/start', S, (ctx) => {
     const e = examFor(ctx);
     if (get('SELECT 1 FROM exam_results WHERE exam_id=? AND student_id=?', e.id, ctx.user.id)) fail(400, 'این آزمون را قبلاً داده‌ای');
@@ -469,7 +474,7 @@ export default function register(r) {
     }
     run('INSERT OR IGNORE INTO exam_attempts (exam_id, student_id, started_at) VALUES (?,?,?)', e.id, ctx.user.id, nowIso());
     const at = get('SELECT started_at FROM exam_attempts WHERE exam_id=? AND student_id=?', e.id, ctx.user.id);
-    const rawQs = JSON.parse(e.questions).map((q, idx) => ({ idx, text: q.text, options: q.options, subject: q.subject, ...(q.image ? { image: q.image } : {}) }));
+    const rawQs = JSON.parse(e.questions).map((q, idx) => ({ idx, text: q.text, options: q.options, subject: q.subject, ...(q.coefficient?{coefficient:q.coefficient}:{}), ...(q.image ? { image: q.image } : {}) }));
     let order = rawQs.map((q) => q.idx);
     if (e.shuffle_questions && !e.pdf_path && rawQs.length > 1) {
       let seed = (e.id * 9301 + ctx.user.id * 49297) % 233280;
@@ -484,7 +489,7 @@ export default function register(r) {
     const pdf_urls = (() => {
       try {
         const list = JSON.parse(e.pdf_paths || '[]');
-        if (Array.isArray(list) && list.length) return list.map((p) => ({ name: p.name || 'دفترچه', url: String(p.path).startsWith('/') ? p.path : `/uploads/${p.path}` }));
+        if (Array.isArray(list) && list.length) return list.map((p) => ({ name: p.name || 'دفترچه', type: p.type, url: String(p.path).startsWith('/') ? p.path : `/uploads/${p.path}` }));
       } catch { /* */ }
       return pdf_url ? [{ name: 'دفترچهٔ آزمون', url: pdf_url }] : [];
     })();
@@ -541,7 +546,7 @@ export default function register(r) {
 
   r.get('/api/student/results', S, (ctx) => studentResults(ctx.user.id));
   r.get('/api/student/results/:id', S, (ctx) => {
-    const row = get('SELECT r.*, e.title, e.kind, e.questions, e.subject, e.deadline, e.report_mode, e.descriptive FROM exam_results r JOIN exams e ON e.id=r.exam_id WHERE r.exam_id=? AND r.student_id=?', Number(ctx.params.id), ctx.user.id);
+    const row = get('SELECT r.*, e.title, e.kind, e.questions, e.subject, e.deadline, e.report_mode, e.descriptive, e.negative_marking FROM exam_results r JOIN exams e ON e.id=r.exam_id WHERE r.exam_id=? AND r.student_id=?', Number(ctx.params.id), ctx.user.id);
     if (!row) fail(404, 'کارنامه یافت نشد');
     const qs = JSON.parse(row.questions).map((q) => ({ ...q, subject: q.subject || row.subject || 'عمومی' }));
     const answers = JSON.parse(row.answers);
@@ -553,9 +558,9 @@ export default function register(r) {
     const class_avg = classRows.length ? Math.round((classRows.reduce((a, x) => a + (Number(x.percent) || 0), 0) / classRows.length) * 10) / 10 : null;
     const class_rank = classRows.length ? classRows.filter((x) => (Number(x.percent) || 0) > (Number(row.percent) || 0)).length + 1 : null;
     const trend = all('SELECT percent FROM exam_results WHERE student_id=? AND percent IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 6', ctx.user.id).map((x) => Math.round(Number(x.percent) * 10) / 10).reverse();
-    return { title: row.title, kind: row.kind, percent: row.percent, correct: row.correct, wrong: row.wrong, blank: row.blank, points: row.points, created_at: row.created_at,
-      descriptive: Number(row.descriptive) === 1,
-      rank, of, avg: Math.round(avg * 10) / 10, class_avg, class_rank, class_of: classRows.length, trend, bySubject: Number(row.descriptive) === 1 ? {} : gradeExam(qs, answers).bySubject, questions: releasedQuestions(row,qs), answers,
+    return { id: row.exam_id, title: row.title, kind: row.kind, percent: row.percent, correct: row.correct, wrong: row.wrong, blank: row.blank, points: row.points, created_at: row.created_at,
+      descriptive: Number(row.descriptive) === 1, negative_marking:!!row.negative_marking,
+      rank, of, avg: Math.round(avg * 10) / 10, class_avg, class_rank, class_of: classRows.length, trend, bySubject: Number(row.descriptive) === 1 ? {} : gradeExam(qs, answers,{negativeMarking:!!row.negative_marking}).bySubject, comprehensive:qs.some(q=>q.coefficient!=null), questions: releasedQuestions(row,qs), answers,
       hide_detail: (() => {
         const mode = row.report_mode || 'full';
         if (row.percent == null) return true;
@@ -564,6 +569,14 @@ export default function register(r) {
         return false;
       })() };
   });
+
+  const pomodoroTests = (value) => {
+    if (value == null || (typeof value === 'string' && !value.trim())) return null;
+    if (!['number', 'string'].includes(typeof value)) fail(400, 'تعداد تست باید عدد صحیح نامنفی باشد');
+    const tests = Number(toEnDigits(String(value)));
+    if (!Number.isSafeInteger(tests) || tests < 0) fail(400, 'تعداد تست باید عدد صحیح نامنفی باشد');
+    return tests;
+  };
 
   // ---------- مطالعه و پومودورو ----------
   r.get('/api/student/study', S, (ctx) => {
@@ -574,15 +587,17 @@ export default function register(r) {
       const d = addDays(today, -i);
       days.push({ date: d, minutes: get('SELECT COALESCE(SUM(minutes),0) m FROM pomodoros WHERE student_id=? AND date=?', u.id, d).m });
     }
-    const subjects = all('SELECT DISTINCT subject FROM teacher_classes WHERE class_id=? UNION SELECT DISTINCT subject FROM schedule WHERE class_id=?', s.class_id, s.class_id).map((x) => x.subject);
+    const classSubjects = all('SELECT DISTINCT subject FROM teacher_classes WHERE class_id=? UNION SELECT DISTINCT subject FROM schedule WHERE class_id=?', s.class_id, s.class_id).map((x) => x.subject);
+    const subjects = studySubjectsForGrade(s.grade, classSubjects);
     return {
       goal: center.min_daily_study, today: days[6].minutes, days,
-      sessions: all('SELECT subject, minutes, created_at FROM pomodoros WHERE student_id=? AND date=? ORDER BY id DESC', u.id, today),
+      sessions: all('SELECT id, subject, minutes, tests, created_at FROM pomodoros WHERE student_id=? AND date=? ORDER BY id DESC', u.id, today),
       week: studyWeek(u.id, s.class_id), subjects,
     };
   });
   r.post('/api/student/pomodoro', S, (ctx) => {
     const reqMin = ctx.body.minutes == null ? 25 : Math.round(Number(ctx.body.minutes));
+    const tests = pomodoroTests(ctx.body.tests);
     const subject = clampStr(ctx.body.subject, 40);
     if (!subject) fail(400, 'درس را انتخاب کن');
     if (reqMin !== 25) fail(400, 'مدت هر پومودورو باید دقیقاً ۲۵ دقیقه باشد');
@@ -590,11 +605,23 @@ export default function register(r) {
     const last = get('SELECT created_at FROM pomodoros WHERE student_id=? ORDER BY id DESC LIMIT 1', ctx.user.id);
     if (last && Date.now() - new Date(last.created_at.replace(' ', 'T') + 'Z').getTime() < (minutes - 1) * 60e3) fail(429, 'پومودوروی قبلی تازه ثبت شده است');
     const today = ymd();
+    let pointsAwarded = 0;
     tx(() => {
-      run('INSERT INTO pomodoros (student_id, subject, minutes, date) VALUES (?,?,?,?)', ctx.user.id, subject, minutes, today);
+      const before = get('SELECT COALESCE(SUM(amount),0) n FROM points WHERE student_id=?', ctx.user.id).n;
+      run('INSERT INTO pomodoros (student_id, subject, minutes, tests, date) VALUES (?,?,?,?,?)', ctx.user.id, subject, minutes, tests, today);
       addPoints(ctx.user.id, 2, 'ساعت مطالعه', `یک پومودوروی ${minutes} دقیقه‌ای ${subject}`);
+      syncStudyPoints(ctx.user.id, today);
+      pointsAwarded = get('SELECT COALESCE(SUM(amount),0) n FROM points WHERE student_id=?', ctx.user.id).n - before;
     });
-    return { ok: true, today: get('SELECT COALESCE(SUM(minutes),0) m FROM pomodoros WHERE student_id=? AND date=?', ctx.user.id, today).m, points: totalPoints(ctx.user.id) };
+    return { ok: true, today: get('SELECT COALESCE(SUM(minutes),0) m FROM pomodoros WHERE student_id=? AND date=?', ctx.user.id, today).m, points: totalPoints(ctx.user.id), points_awarded: pointsAwarded };
+  });
+
+  r.put('/api/student/pomodoro/:id/tests', S, (ctx) => {
+    const tests = pomodoroTests(ctx.body.tests);
+    const session = get('SELECT id FROM pomodoros WHERE id=? AND student_id=?', Number(ctx.params.id), ctx.user.id);
+    if (!session) fail(404, 'جلسه مطالعه یافت نشد');
+    run('UPDATE pomodoros SET tests=? WHERE id=? AND student_id=?', tests, session.id, ctx.user.id);
+    return { ok: true, tests };
   });
 
   // ---------- گزارش دستی مطالعه روزانه به مشاور ----------
@@ -626,8 +653,7 @@ export default function register(r) {
     if (!items.length) fail(400, 'حداقل یک درس با مدت مطالعه وارد کنید');
     if (totalMinutes > 1440) fail(400, 'مجموع مطالعه یک روز نمی‌تواند بیشتر از ۱۴۴۰ دقیقه باشد');
     const note = clampStr(ctx.body.note || '', 1000);
-    const awardRef = `manual_study:${reportDate}`;
-    const pointsAwarded = Math.min(20, Math.floor(totalMinutes / 25) * 2);
+    let credit;
     tx(() => {
       run(
         `INSERT INTO study_reports (center_id, student_id, report_date, items_json, total_minutes, note, updated_at)
@@ -639,18 +665,19 @@ export default function register(r) {
            updated_at = datetime('now')`,
         ctx.user.center_id, ctx.user.id, reportDate, JSON.stringify(items), totalMinutes, note
       );
-      run('DELETE FROM points WHERE student_id=? AND ref=?', ctx.user.id, awardRef);
-      if (pointsAwarded > 0) addPoints(ctx.user.id, pointsAwarded, 'ساعت مطالعه', `گزارش دستی مطالعه ${reportDate} (${totalMinutes} دقیقه)`, awardRef);
+      credit = syncStudyPoints(ctx.user.id, reportDate);
     });
     const saved = get('SELECT id, report_date, items_json, total_minutes, note, updated_at FROM study_reports WHERE student_id=? AND report_date=?', ctx.user.id, reportDate);
-    return { ok: true, report: { ...saved, items }, points_awarded: pointsAwarded, points_total: totalPoints(ctx.user.id) };
+    return { ok: true, report: { ...saved, items }, points_awarded: credit.topup, daily_study_points: credit.daily_points, points_total: totalPoints(ctx.user.id) };
   });
 
   r.del('/api/student/study-reports/:id', S, (ctx) => {
     const row = get('SELECT id, report_date FROM study_reports WHERE id=? AND student_id=?', Number(ctx.params.id), ctx.user.id);
     if (!row) fail(404, 'گزارش یافت نشد');
-    run('DELETE FROM study_reports WHERE id=?', row.id);
-    run('DELETE FROM points WHERE student_id=? AND ref=?', ctx.user.id, `manual_study:${row.report_date}`);
+    tx(() => {
+      run('DELETE FROM study_reports WHERE id=?', row.id);
+      syncStudyPoints(ctx.user.id, row.report_date);
+    });
     return { ok: true };
   });
 
@@ -874,16 +901,16 @@ export default function register(r) {
   // ---------- نقشه راه گرافیکی سطوح رشد (Option 5) ----------
   r.get('/api/student/roadmap', S, (ctx) => {
     const total = totalPoints(ctx.user.id);
-    const curLevel = levelOf(total);
+    const curLevel = studentLevel(ctx.user.id, total);
     const badges = [
       { id: 'first_step', title: 'گام نخست', desc: 'اولین مطالعه ثبت‌شده', unlocked: total >= 10, icon: '🎯' },
-      { id: 'consistency', title: 'مداومت در یادگیری', desc: 'رسیدن به سطح نهال', unlocked: total >= 100, icon: '🌱' },
-      { id: 'sharp_mind', title: 'ذهن پویا', desc: 'رسیدن به سطح شکوفه', unlocked: total >= 250, icon: '💡' },
-      { id: 'scholar', title: 'پژوهشگر جوان', desc: 'رسیدن به سطح درخت', unlocked: total >= 450, icon: '📚' },
-      { id: 'shining_star', title: 'ستاره برتر کانون', desc: 'رسیدن به سطح ستاره', unlocked: total >= 700, icon: '⭐' },
-      { id: 'meteor', title: 'شهاب پرفروغ', desc: 'رسیدن به سطح شهاب', unlocked: total >= 1000, icon: '☄️' },
-      { id: 'galaxy', title: 'قهرمان کهکشان', desc: 'رسیدن به سطح کهکشان', unlocked: total >= 1400, icon: '🌌' },
-      { id: 'elite', title: 'نخبه کشوری', desc: 'بالاترین تراز و سطح نخبگی کانون', unlocked: total >= 1900, icon: '🏆' }
+      { id: 'consistency', title: 'مداومت در یادگیری', desc: 'رسیدن به سطح نهال', unlocked: curLevel.index >= 2, icon: '🌱' },
+      { id: 'sharp_mind', title: 'ذهن پویا', desc: 'رسیدن به سطح شکوفه', unlocked: curLevel.index >= 3, icon: '💡' },
+      { id: 'scholar', title: 'پژوهشگر جوان', desc: 'رسیدن به سطح درخت', unlocked: curLevel.index >= 4, icon: '📚' },
+      { id: 'shining_star', title: 'ستاره برتر کانون', desc: 'رسیدن به سطح ستاره', unlocked: curLevel.index >= 5, icon: '⭐' },
+      { id: 'meteor', title: 'شهاب پرفروغ', desc: 'رسیدن به سطح شهاب', unlocked: curLevel.index >= 6, icon: '☄️' },
+      { id: 'galaxy', title: 'قهرمان کهکشان', desc: 'رسیدن به سطح کهکشان', unlocked: curLevel.index >= 7, icon: '🌌' },
+      { id: 'elite', title: 'نخبه کشوری', desc: 'بالاترین تراز و سطح نخبگی کانون', unlocked: curLevel.index >= 8, icon: '🏆' }
     ];
 
     const milestones = LEVELS.map((l, idx) => ({
@@ -891,7 +918,9 @@ export default function register(r) {
       name: l.name,
       min_points: l.min,
       icon: l.icon,
-      is_unlocked: total >= l.min,
+      min_active_days: l.min_active_days || 0,
+      days_remaining: Math.max(0, (l.min_active_days || 0) - curLevel.active_days),
+      is_unlocked: curLevel.index >= idx + 1,
       is_current: curLevel.index === idx + 1,
       privilege: idx === 0 ? 'ورود به باشگاه دانش‌آموزی' :
                  idx === 1 ? 'نشان ویژه دانش‌آموز کوشا' :

@@ -154,7 +154,7 @@ export function allocateUploadName(type) {
   return `${crypto.randomUUID()}.${ALLOWED[type]}`;
 }
 
-export function saveUpload(file, maxMb = 8) {
+export function saveUpload(file, maxMb = 500) {
   if (!file || !file.data) return null;
   const m = /^data:([\w/.+-]+);base64,(.+)$/s.exec(file.data);
   if (!m) fail(400, 'فرمت فایل نامعتبر است');

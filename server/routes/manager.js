@@ -1,3 +1,4 @@
+import { ACTIVE_STUDENT_SQL } from '../student-roster.js';
 // پنل مدیر کانون
 import fs from 'node:fs';
 import path from 'node:path';
@@ -361,7 +362,7 @@ export default function register(r) {
   });
 
   r.get('/api/manager/students', M, (ctx) => {
-    const q = ctx.query, where = [`u.center_id=?`, `u.role='student'`], p = [ctx.user.center_id];
+    const q = ctx.query, where = [`u.center_id=?`, ACTIVE_STUDENT_SQL], p = [ctx.user.center_id];
     if (q.q) { where.push('(u.full_name LIKE ? OR u.national_code LIKE ?)'); const s = `%${toEnDigits(q.q).trim()}%`; p.push(s, s); }
     if (q.grade) { where.push('s.grade=?'); p.push(Number(q.grade)); }
     if (q.class_id) { where.push('s.class_id=?'); p.push(Number(q.class_id)); }
@@ -845,7 +846,7 @@ export default function register(r) {
   // ---------- معلمان و برنامه کلاسی ----------
   r.post('/api/manager/teachers', M, (ctx) => {
     const b = ctx.body, username = toEnDigits(clampStr(b.username, 40)).toLowerCase(), full_name = clampStr(b.full_name, 80);
-    if (!full_name || !/^[a-z0-9_.]{3,40}$/.test(username)) fail(400, 'نام و نام کاربری لاتین (حداقل ۳ حرف) لازم است');
+    if (!full_name || !/^[\p{L}\p{M}\p{N}_.\u200c]{3,40}$/u.test(username)) fail(400, 'نام و نام کاربری (۳ تا ۴۰ کاراکتر، حروف فارسی یا لاتین، عدد، نقطه و زیرخط، بدون فاصله) لازم است');
     if (!b.password || String(b.password).length < 6) fail(400, 'رمز عبور حداقل ۶ کاراکتر');
     if (get(`SELECT 1 FROM users WHERE role='teacher' AND username=?`, username)) fail(400, 'این نام کاربری تکراری است');
     const isCounselor = b.is_counselor ? 1 : 0;

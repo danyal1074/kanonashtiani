@@ -771,7 +771,7 @@ async function staff(el) {
     modal({
       title: t ? `${icon('edit', { size: 16 })} ${esc(t.full_name)}` : ' معلم جدید', wide: true,
       body: `<form class="stack" id="tForm"><div class="form-grid"><div class="field"><label>نام و نام خانوادگی</label><input class="input" name="full_name" value="${esc(t?.full_name || '')}" required></div>
-        <div class="field"><label>نام کاربری (لاتین)</label><input class="input ltr" name="username" value="${esc(t?.username || '')}" ${t ? 'disabled' : 'required'}></div>
+        <div class="field"><label>نام کاربری (فارسی یا لاتین)</label><input class="input" dir="auto" name="username" value="${esc(t?.username || '')}" ${t ? 'disabled' : 'required'}></div>
         <div class="field"><label>${t ? 'رمز جدید (اختیاری)' : 'رمز عبور'}</label><input class="input ltr" name="password" type="password" ${t ? '' : 'required'} minlength="6"></div>
         ${t ? `<div class="field"><label>وضعیت</label><select class="input" name="active"><option value="1" ${t.active ? 'selected' : ''}>فعال</option><option value="0" ${t.active ? '' : 'selected'}>غیرفعال</option></select></div>` : ''}</div>
         <div class="card flat" style="padding:10px 12px"><label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" id="tIsCo" ${td?.is_counselor ? 'checked' : ''}><b>دسترسی مشاور تحصیلی هم داشته باشد</b></label>

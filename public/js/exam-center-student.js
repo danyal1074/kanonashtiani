@@ -45,7 +45,7 @@ async function renderStudentHome(body) {
 
     <div class="grid c4" style="margin-bottom:16px">
       <a class="card ad-exam-card" href="#/exam-center?tab=my-exams" style="color:inherit"><div class="row"><span class="ib">${icon('file-check', { size: 20 })}</span><div><b>آزمون‌های من</b><div class="tiny muted">معلم، جامع و تمرینی</div></div></div></a>
-      <button type="button" class="card ad-exam-card" id="ecQuickBtn" style="text-align:start;cursor:pointer;font:inherit"><div class="row"><span class="ib sun">${icon('zap', { size: 20 })}</span><div><b>تمرین سریع</b><div class="tiny muted">۵ سؤال پیشنهادی فوری</div></div></div></button>
+      <button type="button" class="card ad-exam-card" id="ecQuickBtn" style="text-align:start;cursor:pointer;font:inherit"><div class="row"><span class="ib sun">${icon('zap', { size: 20 })}</span><div><b>تمرین سریع</b><div class="tiny muted">انتخاب کتاب و فصل برای ۵ سؤال دشوار</div></div></div></button>
       <a class="card ad-exam-card" href="#/exam-center?tab=mistakes" style="color:inherit"><div class="row"><span class="ib red">${icon('alert', { size: 20 })}</span><div><b>مرور اشتباهات</b><div class="tiny muted">دفترچه اشتباهات من</div></div></div></a>
       <a class="card ad-exam-card" href="#/exam-center?tab=reports" style="color:inherit"><div class="row"><span class="ib green">${icon('award', { size: 20 })}</span><div><b>کارنامه و پیشرفت</b><div class="tiny muted">تحلیل فصل‌ها و صفحات</div></div></div></a>
     </div>
@@ -73,10 +73,7 @@ async function renderStudentHome(body) {
       </section>
     </div>`;
 
-  $('#ecQuickBtn', body).onclick = (e) => busy(e.currentTarget, async () => {
-    const res = await post('/api/exam-center/student/quick-practice', {});
-    location.hash = `#/qb-exam/${res.exam_id}`;
-  });
+  $('#ecQuickBtn', body).onclick = () => { location.hash = '#/exam-center?tab=builder'; };
 }
 
 async function renderChapterBuilder(body, qParams) {
@@ -92,6 +89,7 @@ async function renderChapterBuilder(body, qParams) {
   body.innerHTML = `
     <form id="ecBuildForm" class="card stack" style="gap:14px;max-width:760px">
       <div class="card-title">آزمونساز ساده فصل‌به‌فصل</div>
+      <p class="tiny muted">سؤال‌های تألیفیِ مفهومی و چالشی، متناسب با کتاب و فصل انتخابی. در آزمون تازه، سؤال‌های قبلی تکرار نمی‌شوند؛ برای مرور آن‌ها از کارنامه استفاده کن.</p>
       <div class="field"><label>۱) انتخاب کتاب درسی پایهٔ شما</label>
         <select class="input" name="book_id" id="ecBook">${books.map((b) => `<option value="${esc(b.id)}" ${b.id === preBook ? 'selected' : ''}>${esc(b.title)} (${fa(b.published_count)} سؤال)</option>`).join('')}</select>
       </div>
@@ -111,15 +109,12 @@ async function renderChapterBuilder(body, qParams) {
         <div class="field"><label>۴) نوع آزمون</label>
           <select class="input" name="exam_kind" id="ecKind">
             <option value="test" selected>تستی (صدور کارنامه فوری)</option>
-            <option value="descriptive">تشریحی (پاسخ‌نامه تشریحی)</option>
+            <option value="descriptive" ${books.find(b => b.id === preBook)?.descriptive_count ? '' : 'disabled'}>تشریحی ${books.find(b => b.id === preBook)?.descriptive_count ? '(پاسخ‌نامه تشریحی)' : '(هنوز سؤال پیشرفته ندارد)'}</option>
           </select>
         </div>
         <div class="field"><label>۵) سطح سؤالات</label>
           <select class="input" name="difficulty_mode" id="ecDiff">
-            <option value="mixed" selected>ترکیبی (همه سطوح)</option>
-            <option value="easy">آسان</option>
-            <option value="medium">متوسط</option>
-            <option value="hard">سخت</option>
+            <option value="hard" selected>ترکیب سؤال‌های دشوارِ مفهومی و چالشی</option>
           </select>
         </div>
       </div>
@@ -151,6 +146,10 @@ async function renderChapterBuilder(body, qParams) {
   paintScope();
 
   $('#ecBook', body).onchange = async (e) => {
+    const desc = $('#ecKind', body).querySelector('option[value="descriptive"]');
+    desc.disabled = !books.find(b => b.id === e.target.value)?.descriptive_count;
+    desc.textContent = desc.disabled ? 'تشریحی (هنوز سؤال پیشرفته ندارد)' : 'تشریحی (پاسخ‌نامه تشریحی)';
+    if (desc.disabled) $('#ecKind', body).value = 'test';
     detail = await api(`/api/qb/books/${encodeURIComponent(e.target.value)}`);
     paintScope();
   };
@@ -207,7 +206,7 @@ async function renderMyExams(body) {
     const f = $('#myExFilter', body).value;
     const rows = [
       ...d.qb_exams.map((e) => ({ kind: e.mode, title: e.title, sub: `${e.book_title} · ${fa(e.question_count)} سؤال`, href: e.attempt_status === 'graded' ? `#/qb-report/${e.attempt_id}` : `#/qb-exam/${e.id}`, badge: e.attempt_status === 'graded' ? `${fa(e.percent)}٪` : 'شروع / ادامه', cls: e.attempt_status === 'graded' ? 'green' : 'blue' })),
-      ...d.legacy_exams.map((e) => ({ kind: 'official', title: e.title, sub: `${e.subject || ''} · ${e.kind === 'comprehensive' ? 'آزمون جامع' : 'آزمون کلاسی'}`, href: e.percent == null ? `#/exam/${e.id}` : '#/results', badge: e.percent == null ? 'شروع آزمون' : `${fa(e.percent)}٪`, cls: e.percent == null ? 'orange' : 'green' })),
+      ...d.legacy_exams.map((e) => ({ kind: 'official', title: e.title, sub: `${e.subject || ''} · ${(e.kind === 'comprehensive'||e.subject==='جامع') ? 'آزمون جامع' : 'آزمون کلاسی'}`, href: e.percent == null ? `#/exam/${e.id}` : `#/results/${e.id}`, badge: e.percent == null ? 'شروع آزمون' : `${fa(e.percent)}٪`, cls: e.percent == null ? 'orange' : 'green' })),
     ].filter((x) => f === 'all' || x.kind === f);
     $('#myExList', body).innerHTML = rows.map((r) => `<a class="card flat row between" href="${r.href}" style="padding:12px;color:inherit"><div><b>${esc(r.title)}</b><div class="tiny muted">${esc(r.sub)}</div></div><span class="badge ${r.cls}">${r.badge}</span></a>`).join('') || '<div class="small muted">آزمونی یافت نشد</div>';
   };

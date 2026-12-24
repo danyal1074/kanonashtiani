@@ -65,7 +65,7 @@ export async function readAssignmentUpload(req, savedFiles) {
       for await (const part of take(prefixSize)) initial.push(part);
       const prefix = Buffer.concat(initial);
       const extension = phonePhotoExtension(prefix);
-      const normalizedType = type === 'application/x-zip-compressed' ? 'application/zip' : type;
+      const normalizedType = prefix.subarray(0,5).toString('ascii') === '%PDF-' ? 'application/pdf' : type === 'application/x-zip-compressed' ? 'application/zip' : type;
       const filePath = extension ? `${randomUUID()}.${extension}` : allocateUploadName(normalizedType);
       const destination = path.join(UPLOAD_DIR, filePath);
       const handle = await fs.promises.open(destination, 'wx');

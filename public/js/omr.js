@@ -15,7 +15,7 @@ function bubblePos(q, opt) {
   return [colRight - 70 - opt * 46, TOP + row * ROW_H];
 }
 
-export function sheetSvg({ title = '', subtitle = '', count = 20, studentName = '' } = {}) {
+export function sheetSvg({ title = '', subtitle = '', count = 20, studentName = '', offset = 0 } = {}) {
   const n = Math.min(MAX_Q, count);
   let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" font-family="Vazirmatn, Tahoma" direction="rtl"><rect width="${W}" height="${H}" fill="#fff"/>`;
   for (const [x, y] of MARKERS) s += `<rect x="${x - MARK / 2}" y="${y - MARK / 2}" width="${MARK}" height="${MARK}" fill="#000"/>`;
@@ -26,7 +26,7 @@ export function sheetSvg({ title = '', subtitle = '', count = 20, studentName = 
     <line x1="60" y1="275" x2="940" y2="275" stroke="#ccc" stroke-width="2"/>`;
   for (let q = 0; q < n; q++) {
     const [x0, y] = bubblePos(q, 0);
-    s += `<text x="${x0 + 40}" y="${y + 8}" font-size="22" font-weight="700" text-anchor="middle">${fa(q + 1)}</text>`;
+    s += `<text x="${x0 + 40}" y="${y + 8}" font-size="22" font-weight="700" text-anchor="middle">${fa(q + 1 + offset)}</text>`;
     for (let o = 0; o < 4; o++) {
       const [x] = bubblePos(q, o);
       s += `<circle cx="${x}" cy="${y}" r="${BUBBLE_R}" fill="none" stroke="#0B5F66" stroke-width="2.5"/><text x="${x}" y="${y + 6}" font-size="15" text-anchor="middle" fill="#a78bfa">${fa(o + 1)}</text>`;
@@ -36,7 +36,17 @@ export function sheetSvg({ title = '', subtitle = '', count = 20, studentName = 
 }
 
 export function printSheet(opts) {
-  printOverlay(`<div class="omr-sheet">${sheetSvg(opts)}</div>`, ' پاسخ‌برگ قابل اسکن');
+  printOverlay(sheetPages(opts).map((svg,i,list)=>`<div class="omr-sheet" style="break-after:${i<list.length-1?'page':'auto'};page-break-after:${i<list.length-1?'always':'auto'}">${svg}</div>`).join(''), ' پاسخ‌برگ قابل اسکن');
+}
+
+export function sheetPages(opts) {
+  const count=Number(opts.count)||20,pages=Math.ceil(count/MAX_Q);
+  return Array.from({length:pages},(_,page)=>sheetSvg({...opts,count:Math.min(MAX_Q,count-page*MAX_Q),offset:page*MAX_Q,subtitle:`${opts.subtitle||''} — برگه ${fa(page+1)} از ${fa(pages)}`}));
+}
+export function mergeSheetAnswers(answers,page,scanned) {
+  const merged=answers.slice(),offset=page*MAX_Q;
+  scanned.slice(0,Math.min(MAX_Q,merged.length-offset)).forEach((a,i)=>{merged[offset+i]=a;});
+  return merged;
 }
 
 // ---------- پردازش تصویر ----------
@@ -180,13 +190,15 @@ export async function demoFilledSheet(count, answers) {
 // گزینه‌ها: exam (questions با answer)، students، onSave(studentId, answers)
 export function openScanner({ exam, students, onSave, preselect }) {
   const n = exam.questions.length;
+  const pages=Math.ceil(n/MAX_Q);let page=0;
   let answers = Array(n).fill(null);
   const key = exam.questions.map((q) => q.answer);
   const score = () => answers.filter((a, i) => a === key[i]).length;
   return modal({
     title: ' اسکن پاسخ‌برگ و تصحیح خودکار', wide: true,
     body: `<div class="grid c2"><div class="stack">
-      <div class="field"><label>داوطلب</label><select class="input" id="omrStudent">${students.map((s) => `<option value="${s.id}" ${s.id === preselect ? 'selected' : ''}>${esc(s.full_name)}${s.class_name ? ` (کلاس ${esc(s.class_name)})` : ''}${s.done ? ' ' : ''}</option>`).join('')}</select></div>
+      <div class="field"><label>داوطلب</label><select class="input" id="omrStudent">${students.map((s) => `<option value="${s.id}" data-done="${s.done?'1':'0'}" ${s.id === preselect ? 'selected' : ''}>${esc(s.full_name)}${s.class_name ? ` (کلاس ${esc(s.class_name)})` : ''}${s.done ? ' ✓' : ''}</option>`).join('')}</select></div>
+      <div class="field"><label>برگهٔ پاسخ‌برگ برای اسکن</label><select class="input" id="omrPage">${Array.from({length:pages},(_,p)=>`<option value="${p}">برگه ${fa(p+1)}؛ سؤال ${fa(p*MAX_Q+1)} تا ${fa(Math.min(n,(p+1)*MAX_Q))}</option>`).join('')}</select><span class="tiny muted">هر برگه تا ۶۰ سؤال دارد؛ برای آزمون بلند، تمام برگه‌های هر دانش‌آموز را به‌ترتیب اسکن کنید.</span></div>
       <label class="btn block">${icon('camera', { size: 16 })} گرفتن عکس با دوربین گوشی<input type="file" accept="image/*" capture="environment" id="omrFile" hidden></label>
       <div class="row"><button class="btn soft sm grow" id="omrDemo">${icon('file-check', { size: 16 })} تست با برگه نمونه</button><button class="btn ghost sm grow" id="omrPrint">${icon('printer', { size: 16 })} چاپ پاسخ‌برگ خام</button></div>
       <div class="omr-preview" id="omrPrev"><div class="empty" style="color:#bbb"><span class="big">${icon('receipt', { size: 16 })}</span>عکس پاسخ‌برگ اینجا نمایش داده می‌شود</div></div></div>
@@ -197,22 +209,26 @@ export function openScanner({ exam, students, onSave, preselect }) {
         const r = await onSave(sid, answers);
         toast(`نمره ثبت شد: ${fa(r.percent)}٪ — رتبه ${fa(r.rank)} از ${fa(r.of)}`, 'ok');
         const opt = $(`#omrStudent option[value="${sid}"]`, m);
-        if (opt && !opt.textContent.endsWith('')) opt.textContent += ' ';
+        if (opt) {opt.dataset.done='1';if(!opt.textContent.endsWith(' ✓'))opt.textContent+=' ✓';}
         let next = opt?.nextElementSibling;
-        while (next && next.textContent.endsWith('')) next = next.nextElementSibling;
+        while (next && next.dataset.done==='1') next = next.nextElementSibling;
         if (next) $('#omrStudent', m).value = next.value;
-        answers = Array(n).fill(null); drawAns(m);
+        page=0;$('#omrPage',m).value='0';answers = Array(n).fill(null); drawAns(m);
         $('#omrPrev', m).innerHTML = '<div class="empty" style="color:#bbb"><span class="big"></span>ثبت شد؛ پاسخ‌برگ بعدی را اسکن کنید</div>';
         return false;
       },
     }],
     onOpen: (m) => {
       drawAns(m);
+      $('#omrStudent',m).onchange=()=>{answers=Array(n).fill(null);page=0;$('#omrPage',m).value='0';drawAns(m);$('#omrPrev',m).textContent='پاسخ‌برگ دانش‌آموز انتخاب‌شده را اسکن کنید';};
+      $('#omrPage',m).onchange=e=>{page=Number(e.target.value);};
       const run = async (src) => {
         $('#omrPrev', m).innerHTML = '<div class="empty" style="color:#ddd"><span class="big" style="animation:wobble 1s infinite"></span>در حال پردازش تصویر…</div>';
         try {
-          const r = await scanImage(src, n);
-          answers = r.answers;
+          const scannedPage=page,scannedStudent=$('#omrStudent',m).value;
+          const r = await scanImage(src, Math.min(MAX_Q,n-scannedPage*MAX_Q));
+          if($('#omrStudent',m).value!==scannedStudent||page!==scannedPage)return;
+          answers = mergeSheetAnswers(answers,scannedPage,r.answers);
           $('#omrPrev', m).innerHTML = `<img src="${r.preview}" alt="پیش‌نمایش اسکن" style="width:100%;display:block">`;
           drawAns(m);
           toast(`اسکن انجام شد: ${fa(answers.filter((a) => a != null).length)} پاسخ تشخیص داده شد`, 'ok');
@@ -221,7 +237,7 @@ export function openScanner({ exam, students, onSave, preselect }) {
         }
       };
       $('#omrFile', m).onchange = (e) => { const f = e.target.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => run(rd.result); rd.readAsDataURL(f); e.target.value = ''; };
-      $('#omrDemo', m).onclick = async () => run(await demoFilledSheet(n, key.map((k) => (Math.random() < 0.75 ? k : Math.random() < 0.5 ? (k + 1) % 4 : null))));
+      $('#omrDemo', m).onclick = async () => run(await demoFilledSheet(Math.min(MAX_Q,n-page*MAX_Q), key.slice(page*MAX_Q,(page+1)*MAX_Q).map((k) => (Math.random() < 0.75 ? k : Math.random() < 0.5 ? (k + 1) % 4 : null))));
       $('#omrPrint', m).onclick = () => printSheet({ title: exam.title, subtitle: `${fa(n)} سؤال`, count: n });
       on(m, 'click', '[data-a]', (e, b) => {
         const [q, o] = b.dataset.a.split(',').map(Number);

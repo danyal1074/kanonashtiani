@@ -211,6 +211,7 @@ CREATE TABLE IF NOT EXISTS pomodoros (
   student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   subject TEXT NOT NULL,
   minutes INTEGER NOT NULL,
+  tests INTEGER,
   date TEXT NOT NULL,
   created_at TEXT DEFAULT (datetime('now'))
 );
@@ -1423,6 +1424,11 @@ CREATE TABLE IF NOT EXISTS fee_invoices (
   (database) => {
     const cols = database.prepare('PRAGMA table_info(submissions)').all();
     if (!cols.some((column) => column.name === 'files_json')) database.exec('ALTER TABLE submissions ADD COLUMN files_json TEXT');
+  },
+  // تعداد تست هر جلسه؛ مقدار خالی برای جلسه‌هایی است که تعدادی برایشان ثبت نشده است.
+  (database) => {
+    const cols = database.prepare('PRAGMA table_info(pomodoros)').all();
+    if (!cols.some((column) => column.name === 'tests')) database.exec('ALTER TABLE pomodoros ADD COLUMN tests INTEGER');
   },
 ];
 
