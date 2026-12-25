@@ -306,7 +306,7 @@ export default function register(r) {
       manager: safeCount(`SELECT COUNT(*) n FROM users WHERE role='manager' ${notArch}`),
       archived: hasArch ? safeCount(`SELECT COUNT(*) n FROM users WHERE archived_at IS NOT NULL`) : 0,
     };
-    const classes = all('SELECT id, grade, name FROM classes ORDER BY grade, name');
+    const classes = all('SELECT cl.id, cl.grade, cl.name, cl.center_id, ct.name AS center_name FROM classes cl LEFT JOIN centers ct ON ct.id=cl.center_id ORDER BY cl.grade, cl.name, cl.center_id');
 
     return { items, total, page, pages: Math.max(1, Math.ceil(total / limit)), counts, classes };
   });

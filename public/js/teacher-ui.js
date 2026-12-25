@@ -159,7 +159,7 @@ export async function home(el, _p, me) {
   ];
   const perf = classPerformance(d.classes, students).slice(0, 3);
   const t = report.classes.reduce((a, c) => ({ o: a.o + (c.onTime || 0), l: a.l + (c.late || 0), m: a.m + (c.missing || 0) }), { o: 0, l: 0, m: 0 });
-  const total = t.o + t.l + t.m, done = total ? Math.round(((t.o + t.l) / total) * 100) : 0;
+  const total = t.o + t.l + t.m, done = total ? Math.round((t.o / total) * 100) : 0;
   const month = jparts(me.today).slice(0, 2).join('-');
   const examsMonth = exams.filter((e) => jparts(e.created_at).slice(0, 2).join('-') === month).length;
   const activity = [...exams.map((e) => ({ at: e.created_at, ic: 'file-check', text: `آزمون ${e.title}`, href: `#/exams/${e.id}` })), ...asg.map((a) => ({ at: a.created_at, ic: 'clipboard', text: `تکلیف ${a.title}`, href: '#/assignments' }))]

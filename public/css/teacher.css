@@ -406,3 +406,9 @@ body.teacher-ui .nav-item:focus-visible { outline: 3px solid #fff; outline-offse
 @media (max-width: 355px) {
   .ar-actions { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* category3-teacher-fixes */
+@media (max-width: 1199px) {
+  body.teacher-ui .tp-home { padding-bottom: 96px; }
+  body.teacher-ui .sidebar.open { z-index: 120; }
+}

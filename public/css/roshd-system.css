@@ -449,7 +449,15 @@ a.kpi-card:hover,
 }
 
 .rs-skip-link:not(:focus) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
   clip-path: inset(50%);
+  white-space: nowrap;
+  opacity: 0;
   pointer-events: none;
 }
 
@@ -1223,3 +1231,11 @@ code, pre {
   body.student-ui .main { padding-bottom: calc(66px + env(safe-area-inset-bottom, 0px)) !important; }
   body.student-ui #view > :last-child, body.student-ui #view > div > :last-child { margin-bottom: 0 !important; }
 }
+
+/* category3-ui-fixes */
+.me-chip:empty { display: none !important; }
+img[src=""] { display: none !important; }
+.toast button, .toast .close { border: none !important; outline: none !important; background: transparent !important; box-shadow: none !important; }
+.table td.ad-act .row { flex-wrap: wrap; justify-content: flex-end; }
+.card:empty, section.card:empty { display: none !important; }
+.btn.primary svg, .btn:not(.ghost):not(.soft) svg { color: currentColor; }

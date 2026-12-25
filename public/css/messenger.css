@@ -211,8 +211,9 @@ body.messenger-page .tg-search input {
 
 .tg-tabs {
   display: flex;
-  gap: 2px;
+  gap: 4px;
   margin-top: 9px;
+  padding-inline: 6px;
   border-bottom: 1px solid var(--tg-border);
   overflow-x: auto;
   scrollbar-width: none;

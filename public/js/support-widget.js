@@ -67,8 +67,9 @@ function injectStyles() {
   st.textContent = `
     #roshd-support-fab {
       position: fixed;
-      right: 18px;
-      bottom: 84px;
+      left: 16px;
+      right: auto;
+      bottom: 88px;
       width: 58px;
       height: 58px;
       border-radius: 9999px;
@@ -120,8 +121,15 @@ function injectStyles() {
     }
     @media (min-width: 768px) {
       #roshd-support-fab {
-        right: 24px;
+        left: 24px;
+        right: auto;
         bottom: 24px;
+      }
+    }
+    @media (max-width: 1199px) {
+      body.teacher-ui #roshd-support-fab,
+      body.manager-ui #roshd-support-fab {
+        bottom: 90px;
       }
     }
     #roshd-support-panel {

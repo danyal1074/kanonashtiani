@@ -1419,7 +1419,7 @@ async function settings(el) {
   el.innerHTML = `<div class="grid c3"><form class="card span2 stack" id="sf"><div class="form-grid"><div class="field"><label>نام کانون</label><input class="input" name="name" value="${esc(s.name)}" required></div><div class="field"><label>شعار</label><input class="input" name="tagline" value="${esc(s.tagline || '')}"></div>
     <div class="field"><label>رنگ سازمانی</label><input class="input" type="color" name="color" aria-label="رنگ" value="${esc(s.color)}"></div><div class="field"><label>حداقل مطالعه روزانه (دقیقه)</label><input class="input" type="number" name="min_daily_study" value="${s.min_daily_study}" min="10" max="300"></div>
     <div class="field"><label>شماره کارت (۱۶ رقم)</label><input class="input ltr" name="card_number" value="${esc(s.card_number || '')}" inputmode="numeric"></div><div class="field"><label>نام صاحب حساب</label><input class="input" name="card_holder" value="${esc(s.card_holder || '')}"></div></div>
-    <div class="field"><label>درباره کانون (صفحه عمومی)</label><textarea class="input" name="about">${esc(s.about || '')}</textarea></div><div class="field"><label>لوگوی جدید (PNG/JPG تا ۱ مگابایت)</label><input class="input" type="file" name="logo" aria-label="لوگوی جدید" accept="image/png,image/jpeg,image/webp"></div><button class="btn" style="align-self:flex-start">${icon('check', { size: 16 })} ذخیره تنظیمات</button></form>
+    <div class="field"><label>درباره کانون (صفحه عمومی)</label><textarea class="input" name="about">${esc(s.about || '')}</textarea></div><div class="field"><label>لوگوی جدید (PNG/JPG تا ۱ مگابایت)</label><div class="row wrap" style="gap:8px;align-items:center"><label class="btn sm soft" style="cursor:pointer;margin:0">انتخاب فایل لوگو<input type="file" name="logo" aria-label="لوگوی جدید" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="this.closest('.field').querySelector('[data-logo-name]').textContent=this.files[0]?.name||'فایلی انتخاب نشده'"></label><span class="tiny muted" data-logo-name>فایلی انتخاب نشده</span></div></div><button class="btn" style="align-self:flex-start">${icon('check', { size: 16 })} ذخیره تنظیمات</button></form>
     <div class="card center"><div class="brand-logo" style="width:120px;height:120px;border-radius:34px;font-size:60px;margin:0 auto">${logoHtml(s.logo)}</div><h3 style="margin-top:12px">${esc(s.name)}</h3><div class="small muted">${esc(s.tagline || '')}</div><div class="tiny muted" style="margin-top:8px">شناسه صفحه عمومی: <code>${esc(s.slug)}</code></div></div></div>`;
   $('#sf', el).onsubmit = (e) => { e.preventDefault(); busy(e.submitter, async () => { const f = e.target; await put('/api/manager/settings', { ...formData(f), card_number: en(f.card_number.value), logo: await fileToData(f.logo.files[0], 1) }); toast('تنظیمات ذخیره شد', 'ok'); window.roshdRefresh(); }); };
 }
@@ -1474,7 +1474,7 @@ async function studentsClassic(el) {
   let rows = [], total = 0;
   const sel = new Set();
   setHead('مدیریت دانش‌آموزان', 'ثبت‌نام، ویرایش، جستجو و فیلتر', `<button class="btn ghost sm" id="printCreds">${icon('receipt', { size: 16 })} چاپ کارت‌های ورود</button> <button class="btn ghost sm" id="importSt">ثبت‌نام گروهی (اکسل / CSV)</button> <button class="btn ghost sm" id="classesSt">کلاس‌ها</button> <button class="btn ghost sm" id="syncClassroom">همگام‌سازی کلاس آنلاین</button> <button class="btn ghost sm" id="mirrorClasses" data-mirror-classes>کلاس‌های کلاس مجازی</button> <button class="btn ghost sm" id="delAllSt" style="color:var(--red)">حذف همه</button> <button class="btn sm" id="addSt"> ثبت‌نام دانش‌آموز</button>`);
-  el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="row wrap"><input class="input grow" id="q" placeholder=" جستجوی زنده نام یا کد ملی…" style="min-width:220px">
+  el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="row wrap"><input class="input grow" id="q" placeholder=" جست‌وجوی زنده نام یا کد ملی…" style="min-width:220px">
     <select class="input" id="fg" style="width:auto"><option value="">همه پایه‌ها</option>${md.grades.map((g) => `<option value="${g}">${gradeName(g)}</option>`).join('')}</select>
     <select class="input" id="fc" style="width:auto"><option value="">همه کلاس‌ها</option></select>
     <select class="input" id="fgender" style="width:auto"><option value="">همهٔ جنسیت‌ها</option><option value="m">پسر</option><option value="f">دختر</option></select>
@@ -2200,7 +2200,7 @@ async function studentCredentials(el) {
       }).join('') : '<tr><td colspan="5">' + empty('users', 'دانش‌آموزی یافت نشد') + '</td></tr>') +
       '</tbody></table></div></div>';
   };
-  el.innerHTML = '<div class="card" style="margin-bottom:12px"><input class="input" id="credQ" placeholder="جستجوی نام، نام کاربری، کد ملی یا کلاس…" aria-label="جستجو در فهرست"></div><div id="credBox"></div>';
+  el.innerHTML = '<div class="card" style="margin-bottom:12px"><input class="input" id="credQ" placeholder="جست‌وجوی نام، نام کاربری، کد ملی یا کلاس…" aria-label="جستجو در فهرست"></div><div id="credBox"></div>';
   $('#credQ', el).oninput = (e) => { q = e.target.value; draw(); };
   draw();
 }

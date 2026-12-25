@@ -267,7 +267,8 @@ async function users(el, _params) {
 
     const clsSel = $('#admClass', el);
     const filteredClasses = state.grade ? state.classes.filter((c) => String(c.grade) === String(state.grade)) : state.classes;
-    clsSel.innerHTML = `<option value="">همه کلاس‌ها</option>${filteredClasses.map((c) => `<option value="${c.id}" ${String(state.class_id) === String(c.id) ? 'selected' : ''}>${gradeName(c.grade)} — ${esc(c.name)}</option>`).join('')}`;
+    const multiCenter = new Set(state.classes.map((c) => c.center_id).filter(Boolean)).size > 1;
+    clsSel.innerHTML = `<option value="">همه کلاس‌ها</option>${filteredClasses.map((c) => `<option value="${c.id}" ${String(state.class_id) === String(c.id) ? 'selected' : ''}>${gradeName(c.grade)} — ${esc(c.name)}${multiCenter && c.center_name ? ` (${esc(c.center_name)})` : ''}</option>`).join('')}`;
 
     const showStudentFilters = state.role === 'student' || state.role === 'all';
     $('#admGrade', el).style.display = showStudentFilters ? '' : 'none';
