@@ -224,11 +224,13 @@ export function parseTarget(a) {
 export function audienceMatcher(user) {
   if (user.role === 'student') {
     const s = get('SELECT grade, class_id FROM students WHERE user_id=?', user.id);
-    return (a) => a.target_type === 'all' || (a.target_type === 'grade' && parseTarget(a).includes(s?.grade)) || (a.target_type === 'classes' && parseTarget(a).includes(s?.class_id));
+    const hasBarpa = !!get('SELECT 1 ok FROM comprehensive_exam_reports WHERE center_id=? AND student_id=? LIMIT 1', user.center_id, user.id);
+    return (a) => a.target_type === 'all' || (a.target_type === 'barpa' && hasBarpa) || (a.target_type === 'grade' && parseTarget(a).includes(s?.grade)) || (a.target_type === 'classes' && parseTarget(a).includes(s?.class_id));
   }
   if (user.role === 'parent') {
-    const kids = all('SELECT s.grade, s.class_id FROM parent_children pc JOIN students s ON s.user_id=pc.student_id WHERE pc.parent_id=?', user.id);
-    return (a) => a.target_type === 'all' || kids.some((k) => (a.target_type === 'grade' && parseTarget(a).includes(k.grade)) || (a.target_type === 'classes' && parseTarget(a).includes(k.class_id)));
+    const kids = all('SELECT s.user_id, s.grade, s.class_id FROM parent_children pc JOIN students s ON s.user_id=pc.student_id WHERE pc.parent_id=?', user.id);
+    const hasBarpaKid = kids.some((k) => !!get('SELECT 1 ok FROM comprehensive_exam_reports WHERE center_id=? AND student_id=? LIMIT 1', user.center_id, k.user_id));
+    return (a) => a.target_type === 'all' || (a.target_type === 'barpa' && hasBarpaKid) || kids.some((k) => (a.target_type === 'grade' && parseTarget(a).includes(k.grade)) || (a.target_type === 'classes' && parseTarget(a).includes(k.class_id)));
   }
   if (user.role === 'teacher') {
     const cls = all('SELECT DISTINCT c.id, c.grade FROM teacher_classes tc JOIN classes c ON c.id=tc.class_id WHERE tc.teacher_id=?', user.id);
@@ -245,9 +247,10 @@ export function announcementsFor(user) {
 // مخاطبان یک اطلاعیه: دانش‌آموزان هدف + والدینشان (+ معلمان در حالت کل کانون)
 export function announcementAudience(a) {
   const t = parseTarget(a);
-  if (a.target_type !== 'all' && !t.length) return [];
+  if (!['all', 'barpa'].includes(a.target_type) && !t.length) return [];
   let students;
   if (a.target_type === 'all') students = all(`SELECT u.id FROM users u WHERE u.center_id=? AND u.role='student' AND u.active=1`, a.center_id);
+  else if (a.target_type === 'barpa') students = all(`SELECT DISTINCT u.id FROM users u JOIN comprehensive_exam_reports r ON r.student_id=u.id WHERE u.center_id=? AND r.center_id=? AND u.role='student' AND u.active=1`, a.center_id, a.center_id);
   else if (a.target_type === 'grade') students = all(`SELECT u.id FROM users u JOIN students s ON s.user_id=u.id WHERE u.center_id=? AND u.active=1 AND s.grade IN (${t.map(() => '?').join(',') || 'NULL'})`, a.center_id, ...t);
   else students = all(`SELECT u.id FROM users u JOIN students s ON s.user_id=u.id WHERE u.center_id=? AND u.active=1 AND s.class_id IN (${t.map(() => '?').join(',') || 'NULL'})`, a.center_id, ...t);
   const ids = students.map((s) => s.id);

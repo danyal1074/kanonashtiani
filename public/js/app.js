@@ -287,9 +287,10 @@ async function showAnnouncements(me) {
       <div class="badge">اطلاعیه ${fa(i + 1)} از ${fa(list.length)}</div><div class="big-emoji" style="margin-top:14px">${icon('megaphone', { size: 34 })}</div>
       <h2 id="anT${i}">${esc(a.title)}</h2><div class="tiny muted">${jdate(a.created_at)}</div><div class="body">${esc(a.body)}</div>
       <button class="btn lg block" data-ok>${icon('check', { size: 20 })} دیدم</button></div>`, (fs, done) => {
+      const seenReq = post(`/api/announcements/${a.id}/seen`).catch(() => {});
       fs.querySelector('[data-ok]').onclick = async (e) => {
         e.target.disabled = true;
-        try { await post(`/api/announcements/${a.id}/seen`); } catch (err) { toast(err.message, 'err'); }
+        try { await seenReq; } catch { /* already handled */ }
         done();
       };
     });
