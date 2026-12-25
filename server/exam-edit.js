@@ -142,6 +142,16 @@ export function editExam(e,user,b,classForStaff,parseQuestions){
   tx(()=>{
     run(`UPDATE exams SET title=?,kind=?,subject=?,grade=?,class_id=?,duration_min=?,starts_at=?,deadline=?,pdf_path=?,pdf_paths=?,shuffle_questions=?,questions=?,negative_marking=?,single_attempt=?,resume_allowed=?,late_entry_min=?,descriptive=?,report_mode=?,makeup_students=? WHERE id=?`,
       title,kind,subject,grade,classId,duration,starts,deadline,files[0]?.path||null,same(files,oldFiles)?e.pdf_paths:JSON.stringify(files),shuffle,same(qs,oldQuestions)?e.questions:JSON.stringify(qs),negative,single,resume,late,descriptive,report,targets,e.id);
+    const deadlineExtended = deadline && (!e.deadline || Date.parse(deadline) > Date.parse(e.deadline)) && Date.parse(deadline) > Date.now();
+    const durationExtended = duration > Number(e.duration_min || 0);
+    if (deadlineExtended || durationExtended) {
+      run(`DELETE FROM exam_attempts
+        WHERE exam_id=?
+          AND student_id NOT IN (SELECT student_id FROM exam_results WHERE exam_id=?)
+          AND student_id NOT IN (SELECT student_id FROM exam_text_answers WHERE exam_id=?)
+          AND (strftime('%s','now') - strftime('%s', replace(substr(started_at,1,19),'T',' '))) > ?`,
+        e.id, e.id, e.id, Number(e.duration_min || 0) * 60);
+    }
     if(rows.length)regrade({...e,title},qs,negative,rows);
   });
   return {ok:true,id:e.id,regraded:rows.length};
