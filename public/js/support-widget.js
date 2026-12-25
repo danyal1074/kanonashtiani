@@ -60,6 +60,99 @@ function readImageAsDataUrl(file) {
   });
 }
 
+let html2canvasPromise = null;
+function loadHtml2Canvas() {
+  if (typeof window.html2canvas === 'function') return Promise.resolve(window.html2canvas);
+  if (html2canvasPromise) return html2canvasPromise;
+  html2canvasPromise = new Promise((resolve, reject) => {
+    const sc = document.createElement('script');
+    sc.src = '/vendor/html2canvas.min.js';
+    sc.async = true;
+    const timer = setTimeout(() => {
+      html2canvasPromise = null;
+      reject(new Error('بارگذاری ابزار اسکرین‌شات بیش از حد طول کشید'));
+    }, 12000);
+    sc.onload = () => {
+      clearTimeout(timer);
+      if (typeof window.html2canvas === 'function') resolve(window.html2canvas);
+      else {
+        html2canvasPromise = null;
+        reject(new Error('ابزار اسکرین‌شات در دسترس نیست'));
+      }
+    };
+    sc.onerror = () => {
+      clearTimeout(timer);
+      html2canvasPromise = null;
+      reject(new Error('خطا در بارگذاری ابزار اسکرین‌شات'));
+    };
+    document.head.appendChild(sc);
+  });
+  return html2canvasPromise;
+}
+
+async function captureViewportViaDisplayMedia() {
+  if (!navigator.mediaDevices?.getDisplayMedia) {
+    throw new Error('مرورگر امکان اسکرین‌شات خودکار را ندارد');
+  }
+  const stream = await navigator.mediaDevices.getDisplayMedia({
+    video: { displaySurface: 'browser' },
+    preferCurrentTab: true,
+    selfBrowserSurface: 'include'
+  });
+  try {
+    const video = document.createElement('video');
+    video.srcObject = stream;
+    video.muted = true;
+    await video.play();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const w = video.videoWidth || window.innerWidth;
+    const h = video.videoHeight || window.innerHeight;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    canvas.getContext('2d').drawImage(video, 0, 0, w, h);
+    return canvas.toDataURL('image/jpeg', 0.86);
+  } finally {
+    stream.getTracks().forEach((t) => t.stop());
+  }
+}
+
+async function captureAutoScreenshot(panel, fab) {
+  const prevPanelDisplay = panel.style.display;
+  const prevFabDisplay = fab.style.display;
+  panel.style.display = 'none';
+  fab.style.display = 'none';
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+  try {
+    let dataUrl = null;
+    try {
+      const h2c = await loadHtml2Canvas();
+      const canvas = await h2c(document.body, {
+        useCORS: true,
+        allowTaint: false,
+        logging: false,
+        scale: Math.min(window.devicePixelRatio || 1, 1.5),
+        x: window.scrollX,
+        y: window.scrollY,
+        width: window.innerWidth,
+        height: window.innerHeight,
+        windowWidth: document.documentElement.clientWidth,
+        windowHeight: document.documentElement.clientHeight,
+        ignoreElements: (el) => el?.id === 'roshd-support-panel' || el?.id === 'roshd-support-fab'
+      });
+      dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+    } catch {
+      dataUrl = await captureViewportViaDisplayMedia();
+    }
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    return { data: dataUrl, name: `roshd-screenshot-${stamp}.jpg` };
+  } finally {
+    panel.style.display = prevPanelDisplay;
+    fab.style.display = prevFabDisplay;
+  }
+}
+
 function injectStyles() {
   if (document.getElementById('roshd-support-styles')) return;
   const st = document.createElement('style');
@@ -67,69 +160,62 @@ function injectStyles() {
   st.textContent = `
     #roshd-support-fab {
       position: fixed;
-      left: 16px;
-      right: auto;
-      bottom: 88px;
-      width: 58px;
-      height: 58px;
+      right: 14px;
+      left: auto;
+      bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+      width: 46px;
+      height: 46px;
       border-radius: 9999px;
-      border: 2px solid rgba(255, 255, 255, 0.9);
-      background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 52%, #0ea5e9 100%);
+      border: 2px solid rgba(255, 255, 255, 0.92);
+      background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 55%, #0ea5e9 100%);
       color: #fff;
-      box-shadow: 0 12px 28px rgba(37, 99, 235, 0.42), 0 4px 10px rgba(0, 0, 0, 0.14);
+      box-shadow: 0 8px 20px rgba(37, 99, 235, 0.34), 0 2px 8px rgba(0, 0, 0, 0.12);
       cursor: pointer;
-      z-index: 9990;
+      z-index: 75;
       display: flex;
       align-items: center;
       justify-content: center;
-      transition: transform 0.22s ease, box-shadow 0.22s ease;
-      animation: rs-float 3.2s ease-in-out infinite;
+      opacity: 0.9;
+      transition: transform 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
     }
-    #roshd-support-fab::before {
-      content: '';
-      position: absolute;
-      inset: -4px;
-      border-radius: 9999px;
-      border: 2px solid rgba(37, 99, 235, 0.55);
-      animation: rs-pulse-ring 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-      pointer-events: none;
+    #roshd-support-fab svg {
+      width: 22px;
+      height: 22px;
     }
     #roshd-support-fab::after {
       content: '';
       position: absolute;
-      top: 3px;
-      right: 3px;
-      width: 11px;
-      height: 11px;
+      top: 2px;
+      right: 2px;
+      width: 9px;
+      height: 9px;
       border-radius: 9999px;
       background: #22c55e;
-      border: 2px solid #fff;
-      box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.35);
+      border: 1.5px solid #fff;
     }
-    #roshd-support-fab:hover {
-      transform: translateY(-2px) scale(1.06);
-      box-shadow: 0 16px 34px rgba(37, 99, 235, 0.5);
-    }
-    @keyframes rs-pulse-ring {
-      0% { transform: scale(0.95); opacity: 0.85; }
-      70% { transform: scale(1.4); opacity: 0; }
-      100% { transform: scale(1.4); opacity: 0; }
-    }
-    @keyframes rs-float {
-      0%, 100% { transform: translateY(0); }
-      50% { transform: translateY(-5px); }
+    #roshd-support-fab:hover,
+    #roshd-support-fab:focus-visible {
+      opacity: 1;
+      transform: translateY(-2px) scale(1.05);
+      box-shadow: 0 12px 26px rgba(37, 99, 235, 0.44);
     }
     @media (min-width: 768px) {
       #roshd-support-fab {
-        left: 24px;
-        right: auto;
-        bottom: 24px;
+        right: 20px;
+        left: auto;
+        bottom: 20px;
+        width: 50px;
+        height: 50px;
+      }
+      #roshd-support-fab svg {
+        width: 24px;
+        height: 24px;
       }
     }
     @media (max-width: 1199px) {
       body.teacher-ui #roshd-support-fab,
       body.manager-ui #roshd-support-fab {
-        bottom: 90px;
+        bottom: calc(86px + env(safe-area-inset-bottom, 0px));
       }
     }
     #roshd-support-panel {
@@ -163,8 +249,9 @@ function injectStyles() {
     }
     @media (min-width: 768px) {
       #roshd-support-panel {
-        right: 24px;
-        bottom: 92px;
+        right: 20px;
+        left: auto;
+        bottom: 82px;
       }
     }
     .rs-header {
@@ -306,6 +393,26 @@ function injectStyles() {
       color: #fff;
       border-color: #2563eb;
     }
+    .rs-shot-btn {
+      width: 100%;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      border: 1.5px solid #2563eb;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
+      color: #1d4ed8;
+      font-weight: 800;
+      font-size: 12.5px;
+      font-family: inherit;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      transition: background 0.15s, transform 0.15s;
+    }
+    .rs-shot-btn:hover { background: #dbeafe; transform: translateY(-1px); }
+    .rs-shot-btn:disabled { opacity: 0.65; cursor: wait; transform: none; }
     .rs-upload-box {
       border: 1.5px dashed #93c5fd;
       background: #fff;
@@ -537,9 +644,12 @@ export function initSupportWidget() {
       </div>
       <div class="rs-field">
         <label>اسکرین‌شات از مشکل (پیشنهادی)</label>
+        <button type="button" class="rs-shot-btn" id="rs-auto-shot-btn">
+          📸 گرفتن اسکرین‌شات خودکار از همین صفحه
+        </button>
         <input type="file" id="rs-new-file" accept="image/*" style="display:none;">
         <div class="rs-upload-box" id="rs-upload-trigger">
-          <div style="font-size:12.5px;font-weight:700;color:#1d4ed8;">📷 انتخاب یا چسباندن اسکرین‌شات</div>
+          <div style="font-size:12px;font-weight:700;color:#334155;">یا انتخاب تصویر از دستگاه / چسباندن (Ctrl+V)</div>
           <div style="font-size:11px;color:#64748b;margin-top:2px;">فرمت PNG / JPG (حداکثر ۷ مگابایت)</div>
         </div>
         <div id="rs-new-preview"></div>
@@ -555,7 +665,8 @@ export function initSupportWidget() {
         <div id="rs-chat-preview"></div>
         <div class="rs-composer-row">
           <input type="file" id="rs-chat-file" accept="image/*" style="display:none;">
-          <button type="button" class="rs-attach-btn" id="rs-chat-attach-btn" title="ارسال اسکرین‌شات">📷</button>
+          <button type="button" class="rs-attach-btn" id="rs-chat-shot-btn" title="اسکرین‌شات خودکار از صفحه">📸</button>
+          <button type="button" class="rs-attach-btn" id="rs-chat-attach-btn" title="انتخاب تصویر از دستگاه">📎</button>
           <input type="text" id="rs-chat-input" placeholder="پیام خود را بنویسید یا اسکرین‌شات بفرستید...">
           <button type="button" class="rs-send-btn" id="rs-chat-send-btn">ارسال</button>
         </div>
@@ -649,6 +760,23 @@ export function initSupportWidget() {
     } catch (e) { toast(e.message, 'error'); }
   });
 
+  const autoShotBtn = document.getElementById('rs-auto-shot-btn');
+  autoShotBtn.addEventListener('click', async () => {
+    autoShotBtn.disabled = true;
+    const origText = autoShotBtn.textContent;
+    autoShotBtn.textContent = '⏳ در حال گرفتن اسکرین‌شات...';
+    try {
+      newFileObj = await captureAutoScreenshot(panel, fab);
+      renderPreview('rs-new-preview', newFileObj, () => { newFileObj = null; newFileInput.value = ''; renderPreview('rs-new-preview', null); });
+      toast('اسکرین‌شات صفحه با موفقیت گرفته و پیوست شد', 'success');
+    } catch (e) {
+      toast(e.message || 'خطا در گرفتن اسکرین‌شات خودکار', 'error');
+    } finally {
+      autoShotBtn.disabled = false;
+      autoShotBtn.textContent = origText;
+    }
+  });
+
   const chatFileInput = document.getElementById('rs-chat-file');
   document.getElementById('rs-chat-attach-btn').addEventListener('click', () => chatFileInput.click());
   chatFileInput.addEventListener('change', async () => {
@@ -656,6 +784,20 @@ export function initSupportWidget() {
       chatFileObj = await readImageAsDataUrl(chatFileInput.files[0]);
       renderPreview('rs-chat-preview', chatFileObj, () => { chatFileObj = null; chatFileInput.value = ''; renderPreview('rs-chat-preview', null); });
     } catch (e) { toast(e.message, 'error'); }
+  });
+
+  const chatShotBtn = document.getElementById('rs-chat-shot-btn');
+  chatShotBtn.addEventListener('click', async () => {
+    chatShotBtn.disabled = true;
+    try {
+      chatFileObj = await captureAutoScreenshot(panel, fab);
+      renderPreview('rs-chat-preview', chatFileObj, () => { chatFileObj = null; chatFileInput.value = ''; renderPreview('rs-chat-preview', null); });
+      toast('اسکرین‌شات صفحه پیوست شد', 'success');
+    } catch (e) {
+      toast(e.message || 'خطا در گرفتن اسکرین‌شات خودکار', 'error');
+    } finally {
+      chatShotBtn.disabled = false;
+    }
   });
 
   // پشتیبانی از Paste مستقیم اسکرین‌شات (Ctrl+V) داخل پنجره پشتیبانی
