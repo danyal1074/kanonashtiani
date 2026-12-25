@@ -291,9 +291,12 @@ export async function messagesView(el, params = {}) {
                 <p id="tgSideSub">در حال همگام‌سازی…</p>
               </div>
             </div>
-            <div class="tg-side-actions">
+            <div class="tg-side-actions" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
               <button type="button" class="tg-new-btn" id="tgCreateBtn" hidden aria-label="ساخت گروه جدید">
                 ${svg('plus')}<span>گروه جدید</span>
+              </button>
+              <button type="button" class="tg-back-panel-btn" id="tgBackToPanelBtn" aria-label="بازگشت به پنل">
+                ${svg('back')}<span>بازگشت به پنل</span>
               </button>
             </div>
           </div>
@@ -320,6 +323,7 @@ export async function messagesView(el, params = {}) {
     </section>
   `;
 
+  $('#tgBackToPanelBtn', el)?.addEventListener('click', () => { location.hash = '#/home'; });
   const appEl = $('#tgApp', el);
   const mainEl = $('#tgMain', el);
   const infoEl = $('#tgInfo', el);

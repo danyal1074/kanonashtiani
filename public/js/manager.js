@@ -4,11 +4,58 @@ import { classSplitView } from './class-split.js';
 import { api, post, put, del, esc, fa, num, money, pct, $, $$, on, toast, busy, modal, confirmBox, setHead, avatar, nameAvatar, progress, empty, jdate, jtime, jshort,
   subjIcon, gradeName, dateField, readDate, fileToData, barChart, lineChart, donut, WEEKDAYS, addDays, formData, state, en, logoHtml, timeAgo, printOverlay, icon, hasIcon, JMONTHS } from './core.js';
 import { messagesView, accountView } from './common.js';
+import { pointRulesView } from './point-rules.js';
 import { studentDetailHtml } from './teacher.js';
 import { progressReportHtml } from './progress-ui.js';
 import { managerTimetable, KINDS, kindOf } from './timetable.js';
 import { openScanner, printSheet, MAX_Q } from './omr.js';
 import { questionBankView, qbBookDetailView } from './qb-teacher.js';
+
+// ---------- کلاس‌های «کلاس مجازی»: آینهٔ فقط-خواندنی ----------
+function mirrorClassesHtml(list) {
+  if (!list.length) return `<div class="muted small">${empty('video', 'هنوز کلاسی از کلاس مجازی همگام نشده است')}</div>`;
+  return `<div class="table-wrap"><table class="table"><thead><tr><th>کلاس</th><th>پایه</th><th>معلم</th><th>دانش‌آموز</th><th>زمان</th></tr></thead><tbody>${
+    list.map((c) => `<tr><td><b>${esc(c.title)}</b></td><td>${c.grade ? fa(c.grade) : '—'}</td><td>${esc(c.teacher_name || '—')}</td><td>${fa(c.members || 0)} نفر</td><td class="small muted">${c.scheduled_at ? `${jdate(c.scheduled_at)} ${jtime(c.scheduled_at)}` : '—'}</td></tr>`).join('')
+  }</tbody></table></div>`;
+}
+
+export function openMirrorClasses() {
+  let cache = [];
+  modal({
+    title: 'کلاس‌های کلاس مجازی',
+    wide: true,
+    body: '<div id="mirrorBody" class="muted small">در حال دریافت…</div>',
+    actions: [{ label: 'بستن', value: true }],
+    onOpen: (m) => {
+      const draw = () => {
+        const box = $('#mirrorBody', m);
+        if (!box) return;
+        box.innerHTML = `<div class="stack"><div class="row between wrap" style="gap:8px"><span class="small muted">کلاس‌هایی که در «کلاس مجازی» با معلم و پایه تعریف شده‌اند. دانش‌آموزان عضو هر کلاس آن را در صفحه «کلاس آنلاین» خود می‌بینند.</span><button class="btn sm" id="mirrorSync">همگام‌سازی</button></div>${mirrorClassesHtml(cache)}</div>`;
+      };
+      const load = async () => {
+        try {
+          const d = await api('/api/manager/classroom-classes');
+          if (!d.enabled) { $('#mirrorBody', m).innerHTML = '<p class="small muted">خواندن کلاس‌های کلاس مجازی روی این سرور تنظیم نشده است.</p>'; return; }
+          cache = d.classes || [];
+          draw();
+        } catch (e) { $('#mirrorBody', m).textContent = e.message || 'خطا در دریافت'; }
+      };
+      on(m, 'click', '#mirrorSync', (ev, b) => busy(b, async () => {
+        try {
+          const r = await post('/api/manager/classroom-classes/sync');
+          toast(`${fa(r.total)} کلاس دریافت شد (جدید ${fa(r.added)}، به‌روز ${fa(r.updated)}، عضو ${fa(r.members)})`, 'ok', 6000);
+          await load();
+        } catch (e) { toast(e.message, 'err'); }
+      }));
+      load();
+    },
+  });
+}
+// یک شنوندهٔ واحد برای دکمه‌های بازکنندهٔ این پنجره در همهٔ صفحه‌ها
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-mirror-classes]');
+  if (b) { e.preventDefault(); openMirrorClasses(); }
+});
 
 export const nav = (me) => [
   { path: '/home', icon: 'chart', label: 'داشبورد' },
@@ -35,6 +82,7 @@ export const nav = (me) => [
   { path: '/performance', icon: 'trend', label: 'عملکرد دانش‌آموزان' },
   { path: '/shop', icon: 'bag', label: 'مدیریت فروشگاه' },
   { path: '/messages', icon: 'message', label: 'پیام‌ها', badge: me.unread },
+  { path: '/point-rules', icon: 'award', label: 'تنظیمات امتیازها و برپا' },
   { path: '/settings', icon: 'sliders', label: 'تنظیمات کانون' },
   { path: '/account', icon: 'key', label: 'حساب کاربری' },
 ];
@@ -178,7 +226,7 @@ async function students(el) {
   const PAGE = 30;
   let rows = [], total = 0, allResults = false, curPeriod = '', prevPeriod = '';
   const sel = new Set();
-  setHead('دانش‌آموزان', 'جست‌وجو، فیلتر و مدیریت ثبت‌نام‌ها', `<button class="btn sm" id="addSt">${icon('user-plus', { size: 16 })} ثبت دانش‌آموز</button> <button class="btn ghost sm" id="importSt">${icon('upload', { size: 16 })} ثبت‌نام گروهی</button> <details class="ad-dd"><summary class="btn ghost sm" aria-label="امکانات بیشتر">${icon('more', { size: 17 })}</summary><div class="ad-dd-menu"><button type="button" id="exportStCsv">${icon('download', { size: 16 })} خروجی اکسل (CSV)</button><button type="button" id="printStList">${icon('printer', { size: 16 })} چاپ فهرست دانش‌آموزان</button><button type="button" id="printCreds">${icon('printer', { size: 16 })} چاپ کارت‌های ورود</button><button type="button" id="classesSt">${icon('layers', { size: 16 })} مدیریت کلاس‌ها</button><button type="button" id="syncClassroom">${icon('refresh', { size: 16 })} همگام‌سازی کلاس آنلاین</button><button type="button" id="delAllSt" class="danger">${icon('trash', { size: 16 })} حذف همهٔ دانش‌آموزان…</button></div></details>`);
+  setHead('دانش‌آموزان', 'جست‌وجو، فیلتر و مدیریت ثبت‌نام‌ها', `<button class="btn sm" id="addSt">${icon('user-plus', { size: 16 })} ثبت دانش‌آموز</button> <button class="btn ghost sm" id="importSt">${icon('upload', { size: 16 })} ثبت‌نام گروهی</button> <details class="ad-dd"><summary class="btn ghost sm" aria-label="امکانات بیشتر">${icon('more', { size: 17 })}</summary><div class="ad-dd-menu"><button type="button" id="exportStCsv">${icon('download', { size: 16 })} خروجی اکسل (CSV)</button><button type="button" id="printStList">${icon('printer', { size: 16 })} چاپ فهرست دانش‌آموزان</button><button type="button" id="printCreds">${icon('printer', { size: 16 })} چاپ کارت‌های ورود</button><button type="button" id="classesSt">${icon('layers', { size: 16 })} مدیریت کلاس‌ها</button><button type="button" id="syncClassroom">${icon('refresh', { size: 16 })} همگام‌سازی کلاس آنلاین</button><button type="button" id="mirrorClasses" data-mirror-classes>${icon('video', { size: 16 })} کلاس‌های کلاس مجازی</button><button type="button" id="delAllSt" class="danger">${icon('trash', { size: 16 })} حذف همهٔ دانش‌آموزان…</button></div></details>`);
   el.innerHTML = `<div class="ad-toolbar" role="search">
       <label class="ad-searchbox"><span class="si">${icon('search', { size: 17 })}</span><input class="input" id="q" type="search" placeholder="جست‌وجوی نام یا کد ملی…" value="${esc(q.q)}" aria-label="جست‌وجوی دانش‌آموز" autocomplete="off"></label>
       <select class="input ad-f" id="fg" aria-label="پایه"><option value="">همهٔ پایه‌ها</option>${md.grades.map((g) => `<option value="${g}">پایه ${gradeName(g)}</option>`).join('')}</select>
@@ -569,11 +617,12 @@ async function staff(el) {
   let schedClass = md.classes[0]?.id;
   el.innerHTML = `<div class="grid c2"><div class="card"><div class="card-title"><span class="ib">${icon('board', { size: 18 })}</span>معلمان<input class="input sm more" id="tSearch" placeholder="جست‌وجوی معلم…" style="width:160px"></div><div class="list" id="tList">${md.teachers.map((t) => {
     const clsChips = t.classes ? String(t.classes).split('،').map((x) => `<span class="badge gray" style="font-size:10px;padding:1px 6px">${fa(esc(x.trim().replace(/:/g, ' · ')))}</span>`).join('') : '<span class="tiny muted">بدون کلاس</span>';
-    return `<div class="list-item" data-tname="${esc(t.full_name)}" style="align-items:flex-start">${nameAvatar(t.full_name)}<div class="grow"><div class="row wrap" style="gap:6px"><b class="small">${esc(t.full_name)}</b><span class="tiny muted" dir="ltr">@${esc(t.username)}</span>${t.is_counselor ? '<span class="badge blue">مشاور</span>' : ''}${t.active ? '' : '<span class="badge red">غیرفعال</span>'}</div><div class="row wrap" style="gap:4px;margin-top:5px">${clsChips}</div></div><button class="btn sm ghost" data-et="${t.id}" aria-label="ویرایش معلم" title="ویرایش معلم">${icon('edit', { size: 16 })}</button><button class="icon-btn" data-delt="${t.id}" data-tname="${esc(t.full_name)}" aria-label="حذف معلم" title="حذف معلم" style="color:var(--red)">${icon('trash', { size: 15 })}</button></div>`;
+    return `<div class="list-item" data-tname="${esc(t.full_name)}" style="align-items:flex-start">${nameAvatar(t.full_name)}<div class="grow"><div class="row wrap" style="gap:6px"><b class="small">${esc(t.full_name)}</b><span class="tiny muted" dir="ltr">@${esc(t.username)}</span>${t.is_counselor ? '<span class="badge blue">مشاور</span>' : ''}${t.active ? '' : '<span class="badge red">غیرفعال</span>'}</div><div class="row wrap" style="gap:4px;margin-top:5px">${clsChips}</div></div>${t.active ? `<button class="btn sm soft" data-impt="${t.id}" aria-label="ورود به پنل معلم" title="ورود به پنل معلم">${icon('eye', { size: 15 })} ورود به پنل</button>` : ''}<button class="btn sm ghost" data-et="${t.id}" aria-label="ویرایش معلم" title="ویرایش معلم">${icon('edit', { size: 16 })}</button><button class="icon-btn" data-delt="${t.id}" data-tname="${esc(t.full_name)}" aria-label="حذف معلم" title="حذف معلم" style="color:var(--red)">${icon('trash', { size: 15 })}</button></div>`;
   }).join('') || empty('users', 'هنوز معلمی ثبت نشده')}</div></div>
     <div class="card"><div class="card-title"><span class="ib">${icon('building', { size: 18 })}</span>کلاس‌ها</div><div class="grid c3">${md.classes.map((c) => `<div class="card flat center" style="padding:12px"><b>${gradeName(c.grade)} ${esc(c.name)}</b><div class="tiny muted">${fa(c.students)} نفر</div><div class="row center" style="gap:4px;margin-top:6px"><button class="btn ghost sm" data-ec="${c.id}" data-cname="${esc(c.name)}" data-cgrade="${c.grade}">${icon('edit', { size: 14 })} ویرایش</button>${c.students ? '' : `<button class="btn ghost sm" data-dc="${c.id}">حذف</button>`}</div></div>`).join('')}</div></div></div>
     <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('calendar', { size: 18 })}</span>برنامه هفتگی کلاس<span class="row wrap more" style="gap:8px"><a class="btn sm soft" href="#/timetable">${icon('calendar', { size: 15 })} جدول کل کانون (درگ و دراپ)</a><button type="button" class="btn sm soft" id="schedPhoto">${icon('camera', { size: 16 })} ثبت از روی عکس برنامه</button><select class="input" id="schedSel" style="width:auto">${md.classes.map((c) => `<option value="${c.id}">${gradeName(c.grade)} ${esc(c.name)}</option>`).join('')}</select><button type="button" class="btn sm ghost" id="schedNewClass" title="افزودن کلاس جدید">${icon('plus', { size: 15 })} کلاس جدید</button></span></div><div id="sched"></div></div>`;
   $('#tSearch', el).oninput = (e) => { const v = e.target.value.trim(); $$('#tList [data-tname]', el).forEach((row) => { row.style.display = row.dataset.tname.includes(v) ? '' : 'none'; }); };
+  on(el, 'click', '[data-impt]', (e, b) => busy(b, async () => { await post(`/api/manager/teachers/${b.dataset.impt}/impersonate`); location.hash = '#/home'; location.reload(); }));
   on(el, 'click', '[data-delt]', async (e, b) => {
     if (!(await confirmBox(`معلم «${esc(b.dataset.tname)}» حذف شود؟ جلسات برنامه هفتگی بدون معلم می‌شوند.`, 'حذف معلم'))) return;
     await del(`/api/manager/teachers/${b.dataset.delt}`);
@@ -1161,6 +1210,11 @@ async function compDetail(el, { id }, me) {
   const done = new Set(e.results.map((r) => r.student_id));
   setHead(`${esc(e.title)}`, `پایه ${gradeName(e.grade)} • ${e.exam_date ? jdate(e.exam_date, { weekday: true }) : ''} • ${esc(e.location || '')}`,
     '<a class="btn ghost sm" href="#/comprehensive">→ فهرست</a> <button class="btn soft sm" id="cards"> کارت ورود به جلسه</button> <button class="btn ghost sm" id="sheet"> پاسخ‌برگ</button> <button class="btn soft sm" id="compCsv">خروجی اکسل</button> <button class="btn green sm" id="scan"> اسکن و تصحیح</button> <button class="btn ghost sm" id="delComp" style="color:var(--red)">حذف</button>');
+  const absentRow = (a) => `<div class="list-item" style="flex-wrap:wrap">${nameAvatar(a.full_name, 'sm')}<div class="grow" style="min-width:140px"><div class="small bold">${esc(a.full_name)}</div><div class="tiny muted">پایه ${gradeName(a.grade)} · کلاس ${esc(a.class_name)}</div></div>
+      ${a.status === 'absent' ? '<span class="badge red">غایب</span>' : '<span class="badge yellow">با اطلاع</span>'}<span class="tiny muted num" dir="ltr" style="min-width:96px;text-align:left">${fa(a.parent_phone)}</span>
+      <span style="min-width:120px;text-align:left">${a.status !== 'absent' ? '<span class="tiny muted">نیاز به پیامک ندارد</span>' : a.sms_sent ? `<span class="badge green">${icon('check', { size: 12 })} پیامک ارسال شد</span>` : `<button class="btn sm soft" data-sms="${a.id}">${icon('phone', { size: 14 })} ارسال پیامک</button>`}</span></div>`;
+  const absentFirst = d.absents.slice(0, 10).map(absentRow).join('');
+  const absentRest = d.absents.slice(10);
   el.innerHTML = `<div class="grid c4">${kpi('users', '', fa(e.students.length), 'داوطلب')}${kpi('check-circle', 'green', fa(e.results.length), 'تصحیح‌شده')}${kpi('chart', 'sun', e.avg == null ? '—' : pct(e.avg), 'میانگین')}${kpi('trophy', 'sun', e.results[0] ? pct(e.results[0].percent) : '—', 'بالاترین درصد')}</div>
     <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('zap', { size: 18 })}</span>رتبه‌بندی لحظه‌ای <span class="badge green" id="live">● زنده</span></div><div class="table-wrap"><table class="table"><thead><tr><th>رتبه</th><th>داوطلب</th><th>کلاس</th><th>درست/غلط/نزده</th><th>درصد</th><th>زمان ثبت</th></tr></thead><tbody id="rank"></tbody></table></div></div>`;
   const drawRank = (rs) => { $('#rank', el).innerHTML = rs.map((r) => `<tr><td><b><span class="badge ${r.rank <= 3 ? 'yellow' : 'gray'}" style="min-width:28px;justify-content:center">${fa(r.rank)}</span></b></td><td>${esc(r.full_name)}</td><td>${esc(r.class_name || '')}</td><td><span class="pos">${fa(r.correct)}</span> / <span class="neg">${fa(r.wrong)}</span> / ${fa(r.blank)}</td><td><b>${pct(r.percent)}</b></td><td class="tiny">${timeAgo(r.created_at)}</td></tr>`).join('') || `<tr><td colspan="6">${empty('clock', 'هنوز پاسخ‌برگی تصحیح نشده؛ با «اسکن و تصحیح» شروع کنید')}</td></tr>`; };
@@ -1298,7 +1352,7 @@ async function counselors(el, params, me) {
   const GRADES = [4, 5, 6, 7, 8, 9];
   const secBadge = (sec) => sec === 'elementary' ? '<span class="badge blue">مسئول مقطع ابتدایی (۴ تا ۶)</span>' : sec === 'middle' ? '<span class="badge green">مسئول مقطع متوسطه اول (۷ تا ۹)</span>' : '<span class="badge gray">مشاور</span>';
   const gradeLabel = (c) => (c.counselor_section ? secBadge(c.counselor_section) + ' <span class="tiny muted">همه دانش‌آموزان و گزارش‌های مقطع</span>' : (c.grades?.length ? c.grades.map((g) => `<span class="badge blue" style="font-size:11px">پایه ${gradeName(g)}</span>`).join(' ') : '<span class="badge gray" style="font-size:11px">همه پایه‌ها</span>') + `<span class="tiny muted">${c.class_ids === null ? 'همهٔ کلاس‌های پایه‌های مجاز' : c.class_ids?.length ? c.class_ids.map(id=>{const cl=meta.classes.find(x=>x.id===id);return cl?`پایه ${gradeName(cl.grade)} ـ ${esc(cl.name)}`:'';}).filter(Boolean).join('، ') : 'بدون کلاس مجاز'}</span>`);
-  el.innerHTML = `<div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>مشاور / مسئول مقطع</th><th>نام کاربری</th><th>محدوده نظارت</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>${list.map(c => `<tr><td><div class="row">${nameAvatar(c.full_name)}<div><b>${esc(c.full_name)}</b><div class="tiny">${secBadge(c.counselor_section)}</div></div></div></td><td><bdi>${esc(c.username || c.national_code || '—')}</bdi></td><td><div class="row wrap" style="gap:4px">${gradeLabel(c)}</div></td><td><span class="badge ${c.active ? 'green' : 'red'}">${c.active ? 'فعال' : 'غیرفعال'}</span></td><td><button class="btn sm ghost" data-edit-counselor="${c.id}">${icon('edit')} ویرایش</button></td></tr>`).join('') || `<tr><td colspan="5">${empty('users', 'هنوز مشاوری ثبت نشده؛ با دکمه‌های بالا حساب بسازید.')}</td></tr>`}</tbody></table></div></div>`;
+  el.innerHTML = `<div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>مشاور / مسئول مقطع</th><th>نام کاربری</th><th>محدوده نظارت</th><th>وضعیت</th><th>عملیات</th></tr></thead><tbody>${list.map(c => `<tr><td><div class="row">${nameAvatar(c.full_name)}<div><b>${esc(c.full_name)}</b><div class="tiny">${secBadge(c.counselor_section)}</div></div></div></td><td><bdi>${esc(c.username || c.national_code || '—')}</bdi></td><td><div class="row wrap" style="gap:4px">${gradeLabel(c)}</div></td><td><span class="badge ${c.active ? 'green' : 'red'}">${c.active ? 'فعال' : 'غیرفعال'}</span></td><td><div class="row wrap" style="gap:6px">${c.active ? `<button class="btn sm soft" data-impc="${c.id}" title="ورود به پنل مشاور">${icon('eye', { size: 15 })} ورود به پنل</button>` : ''}<button class="btn sm ghost" data-edit-counselor="${c.id}">${icon('edit')} ویرایش</button></div></td></tr>`).join('') || `<tr><td colspan="5">${empty('users', 'هنوز مشاوری ثبت نشده؛ با دکمه‌های بالا حساب بسازید.')}</td></tr>`}</tbody></table></div></div>`;
   const edit = (c = {}) => {
     const secInit = c.counselor_section || '';
     const selGrades = new Set(c.grades || []);
@@ -1333,6 +1387,7 @@ async function counselors(el, params, me) {
   $('#newCounselor').onclick = () => edit();
   $('#newElemLead').onclick = () => edit({ counselor_section: 'elementary' });
   $('#newMidLead').onclick = () => edit({ counselor_section: 'middle' });
+  on(el, 'click', '[data-impc]', (e, b) => busy(b, async () => { await post(`/api/manager/counselors/${b.dataset.impc}/impersonate`); location.hash = '#/home'; location.reload(); }));
   on(el, 'click', '[data-edit-counselor]', (_e, b) => edit(list.find(c => c.id === Number(b.dataset.editCounselor))));
 }
 
@@ -1376,6 +1431,11 @@ async function homeClassic(el, _p, me) {
     `<a class="btn ghost sm" href="#/announcements">${icon('megaphone', { size: 16 })} اطلاعیه</a><a class="btn sm" href="#/students">${icon('plus', { size: 16 })} ثبت‌نام دانش‌آموز</a>`);
   const collected = Math.round((d.kpi.paid / Math.max(1, d.kpi.active)) * 100);
   const pendingSms = d.absents.filter((a) => a.status === 'absent' && !a.sms_sent).length;
+  const absentRow = (a) => `<div class="list-item" style="flex-wrap:wrap">${nameAvatar(a.full_name, 'sm')}<div class="grow" style="min-width:140px"><div class="small bold">${esc(a.full_name)}</div><div class="tiny muted">پایه ${gradeName(a.grade)} · کلاس ${esc(a.class_name)}</div></div>
+      ${a.status === 'absent' ? '<span class="badge red">غایب</span>' : '<span class="badge yellow">با اطلاع</span>'}<span class="tiny muted num" dir="ltr" style="min-width:96px;text-align:left">${fa(a.parent_phone)}</span>
+      <span style="min-width:120px;text-align:left">${a.status !== 'absent' ? '<span class="tiny muted">نیاز به پیامک ندارد</span>' : a.sms_sent ? `<span class="badge green">${icon('check', { size: 12 })} پیامک ارسال شد</span>` : `<button class="btn sm soft" data-sms="${a.id}">${icon('phone', { size: 14 })} ارسال پیامک</button>`}</span></div>`;
+  const absentFirst = d.absents.slice(0, 10).map(absentRow).join('');
+  const absentRest = d.absents.slice(10);
   el.innerHTML = `<div class="grid c4">
       ${kpi('users', '', fa(d.kpi.active), 'دانش‌آموز فعال', '#/students', `${fa(d.kpi.teachers)} معلم`)}
       ${kpi('check-circle', 'green', fa(d.kpi.paid), 'حق عضویت پرداخت‌شده', '#/fees', `${fa(collected)}٪ وصول`)}
@@ -1395,10 +1455,15 @@ async function homeClassic(el, _p, me) {
   </div>
   <section class="card" style="margin-top:var(--s-5)" aria-labelledby="mT2"><div class="card-title"><span class="ib red">${icon('user-x', { size: 18 })}</span><span id="mT2">غایبان امروز و پیامک به والدین</span>
     ${pendingSms ? `<button class="btn sm more" id="smsAll">${icon('send', { size: 16 })} ارسال به همه (${fa(pendingSms)})</button>` : ''}</div>
-    <div class="list">${d.absents.map((a) => `<div class="list-item" style="flex-wrap:wrap">${nameAvatar(a.full_name, 'sm')}<div class="grow" style="min-width:140px"><div class="small bold">${esc(a.full_name)}</div><div class="tiny muted">پایه ${gradeName(a.grade)} · کلاس ${esc(a.class_name)}</div></div>
-      ${a.status === 'absent' ? '<span class="badge red">غایب</span>' : '<span class="badge yellow">با اطلاع</span>'}<span class="tiny muted num" dir="ltr" style="min-width:96px;text-align:left">${fa(a.parent_phone)}</span>
-      <span style="min-width:120px;text-align:left">${a.status !== 'absent' ? '<span class="tiny muted">نیاز به پیامک ندارد</span>' : a.sms_sent ? `<span class="badge green">${icon('check', { size: 12 })} پیامک ارسال شد</span>` : `<button class="btn sm soft" data-sms="${a.id}">${icon('phone', { size: 14 })} ارسال پیامک</button>`}</span></div>`).join('') || empty('check-circle', '<b>امروز غایبی ثبت نشده</b>حضور و غیاب کلاس‌ها توسط معلم‌ها ثبت می‌شود.')}</div>
+    <div class="list">${d.absents.length ? `${absentFirst}${absentRest.length ? `<div class="list" id="mcAbsentMoreList" hidden style="margin-top:0">${absentRest.map(absentRow).join('')}</div><button type="button" class="btn sm ghost block" id="mcAbsentMore" style="margin-top:8px">موارد بیشتر (${fa(absentRest.length)} نفر دیگر)</button>` : ''}` : empty('check-circle', '<b>امروز غایبی ثبت نشده</b>حضور و غیاب کلاس‌ها توسط معلم‌ها ثبت می‌شود.')}</div>
     <div class="tiny muted" style="margin-top:var(--s-3);display:flex;gap:6px;align-items:center">${icon('info', { size: 14 })} ارسال پیامک در این نسخه شبیه‌سازی می‌شود.</div></section>`;
+  $('#mcAbsentMore', el)?.addEventListener('click', (e) => {
+    const extra = $('#mcAbsentMoreList', el);
+    if (!extra) return;
+    const open = extra.hidden;
+    extra.hidden = !open;
+    e.currentTarget.textContent = open ? 'نمایش کمتر' : `موارد بیشتر (${fa(extra.children.length)} نفر دیگر)`;
+  });
   on(el, 'click', '[data-sms]', (e, b) => busy(b, async () => { const r = await post(`/api/manager/attendance/${b.dataset.sms}/sms`); toast(r.failed ? `ارسال نشد: ${r.errors[0] || 'خطای درگاه پیامک'}` : r.simulated ? 'ارسال شبیه‌سازی شد (درگاه پیامک تنظیم نیست)' : 'پیامک ارسال شد', r.failed ? 'err' : 'ok'); homeClassic(el, _p, me); }));
   $('#smsAll', el)?.addEventListener('click', (e) => busy(e.currentTarget, async () => { const r = await post('/api/manager/attendance/all/sms'); toast(r.failed ? `${fa(r.sent)} ارسال شد، ${fa(r.failed)} ناموفق: ${r.errors[0] || ''}` : `${fa(r.sent)} پیامک ${r.simulated ? 'شبیه‌سازی' : 'ارسال'} شد`, r.failed ? 'err' : 'ok'); homeClassic(el, _p, me); }));
 }
@@ -1408,7 +1473,7 @@ async function studentsClassic(el) {
   const q = { q: '', grade: '', class_id: '', school: '', gender: '', offset: 0 };
   let rows = [], total = 0;
   const sel = new Set();
-  setHead('مدیریت دانش‌آموزان', 'ثبت‌نام، ویرایش، جستجو و فیلتر', `<button class="btn ghost sm" id="printCreds">${icon('receipt', { size: 16 })} چاپ کارت‌های ورود</button> <button class="btn ghost sm" id="importSt">ثبت‌نام گروهی (اکسل / CSV)</button> <button class="btn ghost sm" id="classesSt">کلاس‌ها</button> <button class="btn ghost sm" id="syncClassroom">همگام‌سازی کلاس آنلاین</button> <button class="btn ghost sm" id="delAllSt" style="color:var(--red)">حذف همه</button> <button class="btn sm" id="addSt"> ثبت‌نام دانش‌آموز</button>`);
+  setHead('مدیریت دانش‌آموزان', 'ثبت‌نام، ویرایش، جستجو و فیلتر', `<button class="btn ghost sm" id="printCreds">${icon('receipt', { size: 16 })} چاپ کارت‌های ورود</button> <button class="btn ghost sm" id="importSt">ثبت‌نام گروهی (اکسل / CSV)</button> <button class="btn ghost sm" id="classesSt">کلاس‌ها</button> <button class="btn ghost sm" id="syncClassroom">همگام‌سازی کلاس آنلاین</button> <button class="btn ghost sm" id="mirrorClasses" data-mirror-classes>کلاس‌های کلاس مجازی</button> <button class="btn ghost sm" id="delAllSt" style="color:var(--red)">حذف همه</button> <button class="btn sm" id="addSt"> ثبت‌نام دانش‌آموز</button>`);
   el.innerHTML = `<div class="card" style="margin-bottom:16px"><div class="row wrap"><input class="input grow" id="q" placeholder=" جستجوی زنده نام یا کد ملی…" style="min-width:220px">
     <select class="input" id="fg" style="width:auto"><option value="">همه پایه‌ها</option>${md.grades.map((g) => `<option value="${g}">${gradeName(g)}</option>`).join('')}</select>
     <select class="input" id="fc" style="width:auto"><option value="">همه کلاس‌ها</option></select>
@@ -2171,6 +2236,7 @@ export const routes = [
   { path: '/qb-books/:id', view: qbBookDetailView },
   { path: '/performance', view: performance },
   { path: '/shop', view: shopAdmin },
+  { path: '/point-rules', view: (el) => pointRulesView(el, { isAdmin: false }) },
   { path: '/settings', view: settings },
   { path: '/messages', view: messagesView },
   { path: '/messages/:id', view: messagesView },

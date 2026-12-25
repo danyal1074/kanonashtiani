@@ -104,7 +104,7 @@ export async function loginView(root, onDone) {
   // نمونهٔ نمایشی (دمو): حساب‌های ساختگی را معرفی می‌کند؛ در نسخهٔ واقعی چیزی نشان داده نمی‌شود
   api('/api/public/mode').then((m) => {
     if (!m?.demo || !$('#loginForm', root)) return;
-    $('#loginForm', root).insertAdjacentHTML('afterend', `<div class="lg-demo-note" role="note"><b>نسخهٔ نمایشی — همهٔ اطلاعات ساختگی است.</b><br>دانش‌آموز: <code>student</code> • دبستان: <code>student5</code> • معلم: <code>teacher</code> • مشاور: <code>counselor</code> • مدیر کانون: <code>manager</code> • مدیر سامانه: <code>admin</code><br>رمز عبور همه: <code>123456</code></div>`);
+    $('#loginForm', root).insertAdjacentHTML('afterend', `<div class="lg-demo-note" role="note"><b>نسخهٔ نمایشی — همهٔ اطلاعات ساختگی است.</b><br>دانش‌آموز: <code>student</code> • دبستان: <code>student5</code> • معلم: <code>teacher</code> • مشاور: <code>counselor</code> • مدیر کانون: <code>manager</code> • مدیر سامانه: <code>admin</code><br>برای دریافت رمز آزمایشی به مدیر محیط دمو مراجعه کنید.</div>`);
   }).catch(() => {});
   $('#loginForm', root).onsubmit = async (e) => {
     e.preventDefault();
@@ -118,13 +118,15 @@ export async function loginView(root, onDone) {
     const btn = $('#loginBtn', root), old = btn.innerHTML;
     btn.disabled = true; btn.innerHTML = '<span class="spinner" style="width:20px;height:20px;margin:0;border-width:2px;border-color:rgba(255,255,255,.35);border-top-color:#fff"></span> در حال ورود…';
     try {
-      await post('/api/auth/login', { role: role.key, identifier: ident, password: pw });
-      toast('خوش آمدی', 'ok');
-      location.hash = '#/home';
-      onDone();
+      const selectedRole = role.key;
+      const result = await post('/api/auth/login', { role: selectedRole, identifier: ident, password: pw });
+      if (!result?.ok || result.role !== selectedRole) throw new Error('پاسخ ورود معتبر نیست؛ دوباره تلاش کنید');
+      // موفقیت ورود تنها بعد از بررسی نشست و باز شدن پنل اعلام می‌شود.
+      await onDone(selectedRole);
+      toast('خوش آمدی', 'ok', 2800, { closable: false, topCenter: true });
     } catch (err) {
-      setErr(err.message);
-      $('#pw', root).select();
+      if (root.isConnected) { setErr(err.message); $('#pw', root)?.select(); }
+      else toast(err.message, 'err');
     } finally { if (btn.isConnected) { btn.disabled = false; btn.innerHTML = old; } }
   };
 }

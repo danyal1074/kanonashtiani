@@ -86,8 +86,8 @@ export function selectQuestionsForExam({
   };
 
   if (difficultyMode !== 'mixed' && difficultyMode !== 'combined') {
-    let strict = filterDiff(pool);
-    pool = strict;
+    const strict = filterDiff(pool);
+    if (strict.length) pool = strict;
   }
 
   // مرتب‌سازی هوشمند: کمتر دیده‌شده + توزیع متوازن موضوعات
@@ -212,9 +212,16 @@ export function gradeQuestionResponse(qRow, studentAns) {
     return { status: ok ? 'correct' : 'wrong', is_correct: ok, score: ok ? maxScore : 0, max_score: maxScore };
   }
   if (qRow.type === 'numeric') {
-    const given = Number(normalizeText(studentAns));
+    let rawNum = String(studentAns ?? '').trim()
+      .replace(/[۰-۹]/g, (d) => '0123456789'['۰۱۲۳۴۵۶۷۸۹'.indexOf(d)])
+      .replace(/[٠-٩]/g, (d) => '0123456789'['٠١٢٣٤٥٦٧٨٩'.indexOf(d)])
+      .replace(/[\u2212\u2013\u2014\u2012\u0640]/g, '-')
+      .replace(/[٫،]/g, '.')
+      .replace(/\s+/g, '');
+    if (/^\d+(?:\.\d+)?-$/.test(rawNum)) rawNum = '-' + rawNum.slice(0, -1);
+    const given = Number(rawNum);
     const tol = Number(ans.tolerance || 0);
-    const ok = Number.isFinite(given) && Math.abs(given - Number(ans.value)) <= tol;
+    const ok = rawNum !== '' && Number.isFinite(given) && Math.abs(given - Number(ans.value)) <= tol;
     return { status: ok ? 'correct' : 'wrong', is_correct: ok, score: ok ? maxScore : 0, max_score: maxScore };
   }
   if (qRow.type === 'fill_blank' || qRow.type === 'short_answer') {

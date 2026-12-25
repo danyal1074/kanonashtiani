@@ -11,6 +11,7 @@ import { feeStatus, runPenaltyJob } from './logic.js';
 import { metrics, snapshot } from './metrics.js';
 import { allow, purge as purgeBuckets } from './ratelimit.js';
 import { backupTick } from './backup.js';
+import { mirrorEnabled, syncClasses } from './classroom-classes.js';
 import { classroomEnabled, fullSync } from './classroom.js';
 import { missingBuiltinBooks } from './book-pages.js';
 import { ensureOnlineTable } from './online-classes.js';
@@ -64,7 +65,7 @@ function loadUser(req) {
     if (now - last > 60000) { lastSeenTouch.set(user.id, now); run("UPDATE users SET last_seen_at=datetime('now') WHERE id=?", user.id); }
   } catch { /* ignore */ }
   // مشاهده‌به‌جای کاربر: مدیر سامانه (هر کاربر) یا مدیر کانون (فقط دانش‌آموزان کانون خودش)
-  const impersonator = p.imp ? get(`SELECT id, full_name, role FROM users WHERE id=? AND active=1 AND (role='admin' OR (role='manager' AND center_id=? AND ?='student'))`, p.imp, user.center_id, user.role) : null;
+  const impersonator = p.imp ? get(`SELECT id, full_name, role FROM users WHERE id=? AND active=1 AND (role='admin' OR (role='manager' AND center_id=? AND ? IN ('student','teacher','counselor')))`, p.imp, user.center_id, user.role) : null;
   return { user, impersonator };
 }
 
@@ -128,7 +129,7 @@ async function handle(req, res) {
       }
       const ctx = {
         req, res, user, impersonator, params, query: Object.fromEntries(url.searchParams),
-        body: route.rawBody ? {} : (method !== 'GET' ? await readBody(req, pathname === '/api/admin/restore' ? 300 * 1024 * 1024 : (pathname.includes('/barpa-exams/upload') ? 50 * 1024 * 1024 : (pathname === '/api/qb/import/validate' ? 30 * 1024 * 1024 : undefined))) : {}),
+        body: route.rawBody ? {} : (method !== 'GET' ? await readBody(req, pathname === '/api/admin/restore' ? 300 * 1024 * 1024 : (pathname.includes('/barpa-exams/upload') ? 50 * 1024 * 1024 : (pathname === '/api/qb/import/validate' ? 30 * 1024 * 1024 : (pathname.startsWith('/api/support/') || pathname.startsWith('/api/admin/support/') ? 16 * 1024 * 1024 : undefined)))) : {}),
         ip, handled: false,
       };
       if (user && !impersonator && pathname !== '/api/me/ping' && !pathname.startsWith('/api/admin/monitor')) { recordUserActivity(user, pathname, method); }
@@ -152,6 +153,11 @@ async function handle(req, res) {
     }
 
     res.setHeader('Content-Security-Policy', CSP);
+    // Only the pinned, public PDF rendering modules use stored gzip assets.
+    // The existing authentication and sandbox policies on user uploads remain unchanged.
+    if (/^\/vendor\/pdfjs-6\.5\.438\/(?:pdf(?:\.worker)?\.min\.mjs|wasm\/(?:jbig2|openjpeg)_nowasm_fallback\.js)$/.test(pathname)) {
+      return await serveFile(req, res, safeJoin(PUBLIC_DIR, pathname + '.gz'), { precompressed: true });
+    }
     const file = safeJoin(PUBLIC_DIR, pathname === '/' ? 'index.html' : pathname);
     if (file && path.extname(file)) return await serveFile(req, res, file);
     return await serveFile(req, res, path.join(PUBLIC_DIR, 'index.html'));
@@ -185,6 +191,7 @@ const timers = [
   setInterval(safe('optimize', () => db.exec('PRAGMA optimize')), 6 * 3600e3),
   setInterval(safe('purge', () => purgeBuckets()), 60e3),
   // همگام‌سازی کامل دانش‌آموزان و کلاس‌ها با «کلاس آنلاین» (جبران تغییرات جاافتاده)
+  setInterval(() => { if (mirrorEnabled()) syncClasses().catch((e) => console.warn('[classroom-classes]', e.message)); }, 10 * 60e3),
   setInterval(() => { if (classroomEnabled()) fullSync().catch((e) => console.warn('[classroom-sync]', e.message)); }, 6 * 3600e3),
   setInterval(safe('metrics', () => { const s = snapshot({ reset: true }); if (s.event_loop_ms.p99 > 250) console.warn('تأخیر حلقه رویداد بالاست', JSON.stringify(s.event_loop_ms)); }), 60e3),
 ];

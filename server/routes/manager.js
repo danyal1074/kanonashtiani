@@ -6,7 +6,8 @@ import { parseBarpaPdfFile } from '../../scripts/barpa-parser.mjs';
 import { all, get, run, tx, ROOT, UPLOAD_DIR } from '../db.js';
 import { fail, ymd, addDays, clampStr, hashPassword, isValidNationalCode, normalizeNationalCode, normalizeIranianMobile, parseBirthDate, toEnDigits, j2g, jMonthOf, JMONTHS, saveUpload, decryptSecret } from '../util.js';
 import { recordStudentCredentials } from '../student-credentials.js';
-import { feeStatus, announcementAudience, saveExamResult, recalcInvoice, markFeePaid, unmarkFeePaid, backfillZeroPayments, periodLabel, jalaliMonthContext, markSeminarAttendance, recentJalaliMonths } from '../logic.js';
+import { getPointRules, getPointRulesMeta, savePointRules, awardBarpaReportPoints, removeBarpaPoints, syncAllBarpaPoints } from '../point-rules.js';
+import { feeStatus, announcementAudience, parseTarget, saveExamResult, recalcInvoice, markFeePaid, unmarkFeePaid, backfillZeroPayments, periodLabel, jalaliMonthContext, markSeminarAttendance, recentJalaliMonths } from '../logic.js';
 export { recalcInvoice };
 import { importStudents } from '../importer.js';
 import { syncStudentsLater, removeStudentsLater, classroomEnabled, pendingRemovals, fullSync, ClassroomError } from '../classroom.js';
@@ -17,6 +18,9 @@ import { counselorScope, validateCounselorClasses, saveCounselorClasses, validat
 import { setSession } from './common.js';
 import { parseQuestions, examWithResults, performanceList, studentDetail } from './teacher.js';
 import { buildXlsx } from '../qb-xlsx.js';
+import { ensureClassGroups, syncClassGroupOnRename } from '../group-access.js';
+import { mirrorEnabled, listMirroredClasses, syncClasses } from '../classroom-classes.js';
+import { managerActivityStats } from '../activity.js';
 import { progressAnalysis } from '../progress.js';
 
 const M = { roles: ['manager'] };
@@ -85,6 +89,7 @@ function prevUnpaidSql() {
 export default function register(r) {
   // شمارنده‌های سبک برای نشانهٔ اعلان در نوار بالا (فقط خواندنی)
   // ---------- کلاس‌های آنلاین: مدیر تعریف می‌کند، در سامانهٔ کلاس مجازی ساخته می‌شود ----------
+  r.get('/api/manager/activity', M, (ctx) => managerActivityStats(ctx.user.center_id));
   r.get('/api/manager/online-classes', M, (ctx) => {
     ensureOnlineTable();
     return {
@@ -331,6 +336,7 @@ export default function register(r) {
     if (!GRADES.includes(grade) || !name) fail(400, 'پایه و نام کلاس را وارد کنید');
     if (get('SELECT 1 FROM classes WHERE center_id=? AND grade=? AND name=?', ctx.user.center_id, grade, name)) fail(400, 'این کلاس وجود دارد');
     run('INSERT INTO classes (center_id, grade, name) VALUES (?,?,?)', ctx.user.center_id, grade, name);
+    ensureClassGroups(ctx.user.center_id);
     return { ok: true };
   });
   r.put('/api/manager/classes/:id', M, (ctx) => {
@@ -340,6 +346,7 @@ export default function register(r) {
     if (!GRADES.includes(grade) || !name) fail(400, 'پایه و نام کلاس را وارد کنید');
     if (get('SELECT 1 FROM classes WHERE center_id=? AND grade=? AND name=? AND id<>?', ctx.user.center_id, grade, name, c.id)) fail(400, 'کلاسی با این نام در این پایه وجود دارد');
     run('UPDATE classes SET name=?, grade=? WHERE id=?', name, grade, c.id);
+    syncClassGroupOnRename(c.id, c.grade, c.name, grade, name);
     return { ok: true };
   });
   r.del('/api/manager/classes/:id', M, (ctx) => {
@@ -654,6 +661,18 @@ export default function register(r) {
     setSession(ctx, u, { imp: ctx.user.id });
     return { ok: true };
   });
+  r.post('/api/manager/teachers/:id/impersonate', M, (ctx) => {
+    const u = get(`SELECT * FROM users WHERE id=? AND center_id=? AND role='teacher' AND active=1`, Number(ctx.params.id), ctx.user.center_id);
+    if (!u) fail(404, 'معلم فعال در این کانون یافت نشد');
+    setSession(ctx, u, { imp: ctx.user.id });
+    return { ok: true };
+  });
+  r.post('/api/manager/counselors/:id/impersonate', M, (ctx) => {
+    const u = get(`SELECT * FROM users WHERE id=? AND center_id=? AND role='counselor' AND active=1`, Number(ctx.params.id), ctx.user.center_id);
+    if (!u) fail(404, 'مشاور فعال در این کانون یافت نشد');
+    setSession(ctx, u, { imp: ctx.user.id });
+    return { ok: true };
+  });
   r.del('/api/manager/students/:id', M, (ctx) => {
     const s = ownStudent(ctx, ctx.params.id);
     tx(() => {
@@ -814,6 +833,15 @@ export default function register(r) {
   });
   // وضعیت و همگام‌سازی دستی با «کلاس آنلاین»
   r.get('/api/manager/classroom/status', M, () => ({ enabled: classroomEnabled(), pending_removals: pendingRemovals() }));
+  r.get('/api/manager/classroom-classes', M, (ctx) => ({ enabled: mirrorEnabled(), classes: mirrorEnabled() ? listMirroredClasses(ctx.user.center_id) : [] }));
+  r.post('/api/manager/classroom-classes/sync', M, async (ctx) => {
+    if (!mirrorEnabled()) fail(503, 'خواندن کلاس‌های کلاس مجازی روی این سرور تنظیم نشده است');
+    try {
+      await syncClasses();
+      const classes = listMirroredClasses(ctx.user.center_id);
+      return { ok: true, total: classes.length, members: classes.reduce((n, c) => n + c.members, 0), added: 0, updated: classes.length };
+    } catch (e) { console.warn('[classroom-classes]', e.message); fail(502, 'دریافت کلاس‌ها از کلاس مجازی ناموفق بود'); }
+  });
   r.post('/api/manager/classroom/sync', M, async () => {
     if (!classroomEnabled()) fail(503, 'اتصال به کلاس آنلاین هنوز تنظیم نشده است');
     try { return { ok: true, ...(await fullSync()) }; } catch (e) {
@@ -1197,7 +1225,7 @@ export default function register(r) {
 
   r.get('/api/manager/announcements', M, (ctx) => all('SELECT * FROM announcements WHERE center_id=? ORDER BY id DESC', ctx.user.center_id).map((a) => {
     const aud = announcementAudience(a);
-    return { ...a, target_value: JSON.parse(a.target_value || '[]'), audience: aud.length, seen: aud.filter((x) => x.seen_at).length };
+    return { ...a, target_value: parseTarget(a), audience: aud.length, seen: aud.filter((x) => x.seen_at).length };
   }));
   r.post('/api/manager/announcements', M, async (ctx) => {
     const b = ctx.body;
@@ -1642,6 +1670,7 @@ export default function register(r) {
            typeof rec.categories === 'string' ? rec.categories : JSON.stringify(rec.categories || []),
            typeof rec.answers === 'string' ? rec.answers : JSON.stringify(rec.answers || [])
         );
+        awardBarpaReportPoints(ctx.user.center_id, exam_id, sid);
         saved.push(res.lastInsertRowid);
       }
     });
@@ -1780,6 +1809,7 @@ export default function register(r) {
           JSON.stringify(item.answers || [])
         );
 
+        awardBarpaReportPoints(centerId, examId, stu.id);
         imported.push({
           student_id: stu.id,
           full_name: fullName || stu.full_name,
@@ -1890,6 +1920,7 @@ export default function register(r) {
       savedName,
       origName
     );
+    awardBarpaReportPoints(centerId, examId, stu.id);
     const saved = get('SELECT id FROM comprehensive_exam_reports WHERE exam_id=? AND student_id=?', examId, stu.id);
     return { ok: true, id: saved?.id || Number(res.lastInsertRowid), parsed: !!item, student_name: stu.full_name, exam_title: examTitle };
   });
@@ -1972,6 +2003,7 @@ export default function register(r) {
         JSON.stringify(item.answers || [])
       );
 
+      awardBarpaReportPoints(ctx.user.center_id, row.exam_id, stu.id);
       run('DELETE FROM barpa_unmatched WHERE id=?', row.id);
     });
 
@@ -1989,13 +2021,19 @@ export default function register(r) {
     return tx(() => {
       const reports = run('DELETE FROM comprehensive_exam_reports WHERE center_id=? AND exam_id=?', cid, examId).changes;
       const unmatched = run('DELETE FROM barpa_unmatched WHERE center_id=? AND exam_id=?', cid, examId).changes;
+      removeBarpaPoints(examId);
       if (!reports && !unmatched) fail(404, 'آزمونی با این شناسه یافت نشد');
       return { ok: true, deleted_reports: Number(reports), deleted_unmatched: Number(unmatched) };
     });
   });
   // حذف یک کارنامه یا یک رکورد تطبیق‌نشده
   r.del('/api/manager/barpa-exams/reports/:id', M, (ctx) => {
-    if (!run('DELETE FROM comprehensive_exam_reports WHERE id=? AND center_id=?', Number(ctx.params.id), ctx.user.center_id).changes) fail(404, 'کارنامه یافت نشد');
+    const rep = get('SELECT id, exam_id, student_id FROM comprehensive_exam_reports WHERE id=? AND center_id=?', Number(ctx.params.id), ctx.user.center_id);
+    if (!rep) fail(404, 'کارنامه یافت نشد');
+    tx(() => {
+      run('DELETE FROM comprehensive_exam_reports WHERE id=?', rep.id);
+      removeBarpaPoints(rep.exam_id, rep.student_id);
+    });
     return { ok: true };
   });
   r.del('/api/manager/barpa-exams/unmatched/:id', M, (ctx) => {
@@ -2056,7 +2094,8 @@ export default function register(r) {
     const title = clampStr(b.title, 150);
     if (!title) fail(400, 'عنوان همایش را وارد کنید');
     const heldAt = /^\d{4}-\d{2}-\d{2}$/.test(String(b.held_at || '')) ? String(b.held_at) : ymd();
-    const points = Math.max(0, Math.min(50, Number(b.points) || 10));
+    const defSemPts = getPointRules(ctx.user.center_id).seminar_attendance;
+    const points = Math.max(0, Math.min(100, b.points === undefined || b.points === '' ? defSemPts : Number(b.points)));
     const info = run('INSERT INTO seminars (center_id, title, held_at, location, points, created_by) VALUES (?,?,?,?,?,?)',
       ctx.user.center_id, title, heldAt, clampStr(b.location, 200) || null, points, ctx.user.id);
     return { ok: true, id: Number(info.lastInsertRowid) };
@@ -2098,4 +2137,15 @@ export default function register(r) {
     }
     return { ok: true, applied };
   });
+
+  // ---------- تنظیمات امتیازهای مثبت، منفی و آزمون برپا ----------
+  r.get('/api/manager/point-rules', M, (ctx) => getPointRulesMeta(ctx.user.center_id));
+  r.put('/api/manager/point-rules', M, (ctx) => {
+    const rules = savePointRules(ctx.user.center_id, ctx.body || {}, ctx.user.id);
+    return { ok: true, ...getPointRulesMeta(ctx.user.center_id), rules };
+  });
+  r.post('/api/manager/point-rules/sync-barpa', M, (ctx) => ({
+    ok: true,
+    ...syncAllBarpaPoints(ctx.user.center_id),
+  }));
 }

@@ -31,47 +31,70 @@ const shortcuts = [
 const tile = ([href, image, label, tint], badge = '') => `<a class="student-feature ${tint}" href="#${href}">${art(image)}<b>${label}</b>${badge}</a>`;
 const levelCard = (d) => `<a class="student-level student-panel" href="#/roadmap"><div class="student-level-copy"><h2>سطح پیشرفت من</h2><div class="student-progress" role="progressbar" aria-label="پیشرفت سطح" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${d.level.progress}"><i style="width:${d.level.progress}%"></i></div><small>${d.level.next ? `${num(d.level.next.min - d.level.next.need)} از ${num(d.level.next.min)} امتیاز` : `${num(d.points)} امتیاز · بالاترین سطح`}</small></div><div class="student-level-medal">${art('crown')}<small>سطح</small><b>${esc(d.level.name)}</b></div></a>`;
 
+const MOTIVATION_QUOTES = [
+  'هر قهرمانی از همین‌جا شروع کرده! با چند دقیقه مطالعهٔ منظم‌تر و انجام به‌موقع تکالیف و آزمون‌ها، هفتهٔ آینده اسم خودت را در صدر جدول می‌بینی 💪',
+  'تفاوت رتبهٔ اول با بقیه فقط در پیوستگی است؛ هر روز یک پومودورو و یک تمرین بیشتر تو را به قله نزدیک‌تر می‌کند 🌟',
+  'مهم نیست الان کجای جدول هستی؛ مهم این است که امروز از دیروزت یک قدم جلوتر باشی 🚀'
+];
+
 export function weeklyTopGradesHtml(groups, myGrade, myId) {
   if (!Array.isArray(groups) || !groups.length) return '';
   const activeGrade = groups.some((g) => g.grade === myGrade) ? myGrade : groups[0].grade;
-  const renderRows = (grade) => {
-    const grp = groups.find((g) => g.grade === grade) || groups[0];
-    if (!grp || !grp.students.length) return '<div class="small muted" style="padding:8px 0">هنوز امتیازی در این پایه ثبت نشده است</div>';
-    return grp.students.map((s) => {
-      const medal = s.rank === 1 ? 'background:#fef3c7;color:#b45309' : s.rank === 2 ? 'background:#f1f5f9;color:#475569' : s.rank === 3 ? 'background:#ffedd5;color:#c2410c' : 'background:var(--bg);color:var(--muted)';
-      const isMe = s.id === myId;
-      return `<div class="row between wrap" style="padding:9px 12px;border-radius:12px;background:${isMe ? 'rgba(11,107,112,.09)' : 'var(--bg,#f8fafc)'};border:${isMe ? '1px solid rgba(11,107,112,.3)' : '1px solid transparent'}">
-        <div class="row" style="gap:10px"><span class="badge" style="${medal};min-width:28px;justify-content:center;font-weight:700">${num(s.rank)}</span><div><b>${esc(s.full_name)}</b>${isMe ? ' <span class="badge green">شما</span>' : ''}<div class="tiny muted">${s.class_name ? `کلاس ${esc(s.class_name)}` : `پایه ${gradeName(grade)}`}</div></div></div>
-        <div style="text-align:left"><span class="badge yellow">${num(s.weekly_points)} امتیاز هفته</span><div class="tiny muted" style="margin-top:2px">کل: ${num(s.total_points)}</div></div>
-      </div>`;
-    }).join('');
-  };
   return `<section class="student-panel" id="weeklyTopSection" style="margin-top:16px">
-    <div class="row wrap between" style="margin-bottom:8px"><h2 style="margin:0">${art('trophy')}نفرات برتر هفتگی هر پایه</h2><span class="tiny muted">به‌روزرسانی لحظه‌ای بر اساس امتیاز این هفته</span></div>
-    <div class="row wrap" style="gap:6px;margin-bottom:12px">${groups.map((g) => `<button type="button" class="btn sm ${g.grade === activeGrade ? '' : 'soft'}" data-wtop-grade="${g.grade}">پایه ${gradeName(g.grade)}</button>`).join('')}</div>
-    <div class="stack" id="weeklyTopRows" style="gap:8px">${renderRows(activeGrade)}</div>
+    <div class="row wrap between" style="margin-bottom:10px"><h2 style="margin:0">${art('trophy')}نفرات برتر هفتگی هر پایه</h2><span class="tiny muted">به‌روزرسانی لحظه‌ای بر اساس امتیاز این هفته</span></div>
+    <div class="row wrap" style="gap:6px;margin-bottom:10px">${groups.map((g) => `<button type="button" class="btn sm ${g.grade === activeGrade ? '' : 'soft'}" data-wtop-grade="${g.grade}">پایه ${gradeName(g.grade)}</button>`).join('')}</div>
+    <div class="row wrap" style="gap:6px;margin-bottom:12px">
+      <button type="button" class="btn sm" data-wtop-gender="all">🏆 ترکیبی (همه)</button>
+      <button type="button" class="btn sm soft" data-wtop-gender="boys">👦 پسرها</button>
+      <button type="button" class="btn sm soft" data-wtop-gender="girls">👧 دخترها</button>
+    </div>
+    <div class="stack" id="weeklyTopRows" style="gap:8px"></div>
+    <div id="weeklyTopMotiv" style="margin-top:12px"></div>
   </section>`;
 }
 
 export function bindWeeklyTopTabs(el, groups, myId) {
   if (!Array.isArray(groups) || !groups.length) return;
-  on(el, 'click', '[data-wtop-grade]', (_e, btn) => {
-    const grade = Number(btn.dataset.wtopGrade);
-    $$('[data-wtop-grade]', el).forEach((b) => {
-      const onBtn = Number(b.dataset.wtopGrade) === grade;
-      b.classList.toggle('soft', !onBtn);
-    });
-    const grp = groups.find((g) => g.grade === grade);
+  let curGrade = Number(el.querySelector('[data-wtop-grade]:not(.soft)')?.dataset.wtopGrade || groups[0].grade);
+  let curGender = 'all';
+
+  const draw = () => {
+    const grp = groups.find((g) => g.grade === curGrade) || groups[0];
     const box = $('#weeklyTopRows', el);
+    const motBox = $('#weeklyTopMotiv', el);
     if (!box || !grp) return;
-    box.innerHTML = grp.students.length ? grp.students.map((s) => {
+    const list = curGender === 'boys' ? (grp.boys || []) : curGender === 'girls' ? (grp.girls || []) : (grp.students || []);
+    box.innerHTML = list.length ? list.map((s) => {
       const medal = s.rank === 1 ? 'background:#fef3c7;color:#b45309' : s.rank === 2 ? 'background:#f1f5f9;color:#475569' : s.rank === 3 ? 'background:#ffedd5;color:#c2410c' : 'background:var(--bg);color:var(--muted)';
       const isMe = s.id === myId;
       return `<div class="row between wrap" style="padding:9px 12px;border-radius:12px;background:${isMe ? 'rgba(11,107,112,.09)' : 'var(--bg,#f8fafc)'};border:${isMe ? '1px solid rgba(11,107,112,.3)' : '1px solid transparent'}">
-        <div class="row" style="gap:10px"><span class="badge" style="${medal};min-width:28px;justify-content:center;font-weight:700">${num(s.rank)}</span><div><b>${esc(s.full_name)}</b>${isMe ? ' <span class="badge green">شما</span>' : ''}<div class="tiny muted">${s.class_name ? `کلاس ${esc(s.class_name)}` : `پایه ${gradeName(grade)}`}</div></div></div>
+        <div class="row" style="gap:10px"><span class="badge" style="${medal};min-width:28px;justify-content:center;font-weight:700">${num(s.rank)}</span><div><b>${esc(s.full_name)}</b>${isMe ? ' <span class="badge green">شما</span>' : ''}<div class="tiny muted">${s.class_name ? `کلاس ${esc(s.class_name)}` : `پایه ${gradeName(curGrade)}`}</div></div></div>
         <div style="text-align:left"><span class="badge yellow">${num(s.weekly_points)} امتیاز هفته</span><div class="tiny muted" style="margin-top:2px">کل: ${num(s.total_points)}</div></div>
       </div>`;
-    }).join('') : '<div class="small muted" style="padding:8px 0">هنوز امتیازی در این پایه ثبت نشده است</div>';
+    }).join('') : '<div class="small muted" style="padding:8px 0">هنوز امتیازی در این بخش ثبت نشده است</div>';
+
+    const myEntry = list.find((s) => s.id === myId);
+    if (motBox) {
+      if (!myEntry || myEntry.rank > 3) {
+        const quote = MOTIVATION_QUOTES[curGrade % MOTIVATION_QUOTES.length];
+        motBox.innerHTML = `<div style="padding:12px 14px;border-radius:14px;background:linear-gradient(135deg,#eff6ff 0%,#f0fdf4 100%);border:1px solid #bfdbfe;color:#1e3a8a;font-size:13px;line-height:1.7"><strong>✨ پیام انگیزشی برای تو:</strong> ${quote}</div>`;
+      } else {
+        motBox.innerHTML = `<div style="padding:10px 14px;border-radius:14px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;font-size:13px;font-weight:700">🎉 آفرین! جزو ۳ نفر برتر این جدول هستی؛ همین روند عالی را حفظ کن!</div>`;
+      }
+    }
+  };
+
+  draw();
+
+  on(el, 'click', '[data-wtop-grade]', (_e, btn) => {
+    curGrade = Number(btn.dataset.wtopGrade);
+    $$('[data-wtop-grade]', el).forEach((b) => b.classList.toggle('soft', Number(b.dataset.wtopGrade) !== curGrade));
+    draw();
+  });
+  on(el, 'click', '[data-wtop-gender]', (_e, btn) => {
+    curGender = btn.dataset.wtopGender;
+    $$('[data-wtop-gender]', el).forEach((b) => b.classList.toggle('soft', b.dataset.wtopGender !== curGender));
+    draw();
   });
 }
 

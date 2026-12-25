@@ -9,7 +9,7 @@ const gzipAsync = promisify(zlib.gzip);
 const brotliAsync = promisify(zlib.brotliCompress);
 
 const MIME = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
   '.webp': 'image/webp', '.gif': 'image/gif', '.avif': 'image/avif', '.heic': 'image/heic', '.heif': 'image/heif',
   '.woff2': 'font/woff2', '.pdf': 'application/pdf', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8',
@@ -148,8 +148,18 @@ async function loadEntry(file, ext) {
 }
 
 // خدمت‌دهی فایل. گزینه‌ها: download (نام دانلود)، sandbox (برای فایل‌های بارگذاری‌شده کاربر)، priv (کش خصوصی)
-export async function serveFile(req, res, file, { download = null, sandbox = false, priv = false } = {}) {
-  const ext = path.extname(file).toLowerCase();
+export async function serveFile(req, res, file, { download = null, sandbox = false, priv = false, precompressed = false } = {}) {
+  const ext = path.extname(precompressed ? file.slice(0, -3) : file).toLowerCase();
+  if (precompressed) {
+    let encoded;
+    try { encoded = await loadEntry(file, '.gz'); } catch { encoded = null; }
+    if (!encoded) { res.writeHead(404); return res.end(); }
+    const gz = encoded.raw || await fs.promises.readFile(file);
+    const useGzip = acceptsEnc(req, 'gzip');
+    const body = useGzip ? gz : await promisify(zlib.gunzip)(gz);
+    res.writeHead(200, { 'Content-Type': MIME[ext], 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=604800', 'Vary': 'Accept-Encoding', 'Content-Length': body.length, ...(useGzip ? { 'Content-Encoding': 'gzip' } : {}) });
+    return req.method === 'HEAD' ? res.end() : res.end(body);
+  }
   let e;
   try { e = await loadEntry(file, ext); } catch { e = null; }
   if (!e) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('یافت نشد'); }
@@ -164,7 +174,10 @@ export async function serveFile(req, res, file, { download = null, sandbox = fal
   };
   if (COMPRESSIBLE.has(ext)) headers.Vary = 'Accept-Encoding';
   if (download) headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(download)}`;
-  if (sandbox) headers['Content-Security-Policy'] = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
+  if (sandbox) {
+    const safeMedia = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif']);
+    headers['Content-Security-Policy'] = safeMedia.has(ext) ? "frame-ancestors 'self'" : "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
+  }
 
   if (req.headers['if-none-match'] === e.etag) { delete headers['Content-Type']; res.writeHead(304, headers); return res.end(); }
 

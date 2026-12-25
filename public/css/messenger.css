@@ -2018,3 +2018,51 @@ body.messenger-page .tg-compose-row textarea {
     transition: none !important;
   }
 }
+
+/* حالت تمام‌صفحه پیام‌رسان در همه پنل‌ها */
+body.messenger-page {
+  overflow: hidden !important;
+}
+body.messenger-page #roshd-support-fab {
+  display: none !important;
+}
+body.messenger-page .tg-app,
+body.messenger-page.student-ui .tg-app,
+body.messenger-page.teacher-ui .tg-app {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: var(--tg-h, 100dvh) !important;
+  min-height: 0 !important;
+  max-height: 100dvh !important;
+  border-radius: 0 !important;
+  border: 0 !important;
+  z-index: 9500 !important;
+  margin: 0 !important;
+}
+.tg-back-panel-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
+}
+.tg-back-panel-btn:hover {
+  background: #e2e8f0;
+  border-color: #94a3b8;
+}
+.tg-back-panel-btn svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+}

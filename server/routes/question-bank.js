@@ -157,7 +157,7 @@ export default function registerQuestionBank(r) {
                 SUM(CASE WHEN status='published' THEN 1 ELSE 0 END) published_count,
                 SUM(CASE WHEN status='published' AND type='descriptive' THEN 1 ELSE 0 END) descriptive_count,
                 COUNT(DISTINCT CASE WHEN status='published' THEN primary_page END) covered_pages
-         FROM questions q WHERE book_id=? AND edition_id=? AND (center_id IS NULL OR center_id=?)${ctx.user.role === 'student' ? ` AND ${ADVANCED_QUESTION_SQL}` : ''}`,
+         FROM questions q WHERE book_id=? AND edition_id=? AND (center_id IS NULL OR center_id=?)`,
         b.id, ed.id, ctx.user.center_id || 0
       ) : { total: 0, published_count: 0, covered_pages: 0 };
       const eduPages = ed ? (get('SELECT COUNT(*) c FROM textbook_pages WHERE edition_id=? AND excluded=0', ed.id)?.c || ed.printed_pages) : 0;
@@ -183,7 +183,7 @@ export default function registerQuestionBank(r) {
     const edId = Number(ctx.query.edition_id) || editions[0]?.id;
     const edition = editions.find((e) => e.id === edId) || editions[0];
     const chapters = edition ? all(
-      `SELECT tc.*, (SELECT COUNT(*) FROM questions q WHERE q.chapter_id=tc.id AND q.status='published' AND (q.center_id IS NULL OR q.center_id=?)${ctx.user.role === 'student' ? ` AND ${ADVANCED_QUESTION_SQL}` : ''}) q_count
+      `SELECT tc.*, (SELECT COUNT(*) FROM questions q WHERE q.chapter_id=tc.id AND q.status='published' AND (q.center_id IS NULL OR q.center_id=?)) q_count
        FROM textbook_chapters tc WHERE tc.edition_id=? ORDER BY tc.number`,
       ctx.user.center_id || 0, edition.id
     ) : [];
@@ -198,7 +198,7 @@ export default function registerQuestionBank(r) {
     if (edition) {
       const rows = all(
         `SELECT primary_page, type, difficulty, status, content_flags_json FROM questions q
-         WHERE book_id=? AND edition_id=? AND (center_id IS NULL OR center_id=?)${ctx.user.role === 'student' ? ` AND ${ADVANCED_QUESTION_SQL}` : ''}`,
+         WHERE book_id=? AND edition_id=? AND (center_id IS NULL OR center_id=?)`,
         book.id, edition.id, ctx.user.center_id || 0
       );
       for (const q of rows) {
@@ -865,7 +865,7 @@ export default function registerQuestionBank(r) {
       const g = JSON.parse(att.grading_json || '{}');
       const wrongIds = Object.entries(g).filter(([, v]) => v.status === 'wrong').map(([k]) => Number(k));
       if (!wrongIds.length) fail(400, 'سؤال غلطی برای تمرین مجدد وجود ندارد');
-      const qs = all(`SELECT q.* FROM questions q WHERE q.id IN (${wrongIds.map(() => '?').join(',')}) AND q.status='published' AND q.book_id=? AND q.edition_id=? AND (q.center_id IS NULL OR q.center_id=?) AND ${ADVANCED_QUESTION_SQL}`, ...wrongIds, book.id, ed.id, ctx.user.center_id || 0).filter(q => {
+      const qs = all(`SELECT q.* FROM questions q WHERE q.id IN (${wrongIds.map(() => '?').join(',')}) AND q.status='published' AND q.book_id=? AND q.edition_id=? AND (q.center_id IS NULL OR q.center_id=?)`, ...wrongIds, book.id, ed.id, ctx.user.center_id || 0).filter(q => {
         if (scope === 'chapter') return chapterIds.includes(q.chapter_id);
         if (scope === 'lesson') return lessonIds.includes(q.lesson_id);
         if (scope === 'pages') return (q.primary_page >= Number(b.from_page) && q.primary_page <= Number(b.to_page)) || !!get('SELECT id FROM question_sources WHERE question_id=? AND page_number BETWEEN ? AND ?',q.id,Number(b.from_page),Number(b.to_page));
@@ -885,8 +885,8 @@ export default function registerQuestionBank(r) {
         fromPage: b.from_page ? Number(b.from_page) : null,
         toPage: b.to_page ? Number(b.to_page) : null,
         types: Array.isArray(b.types) ? b.types : [],
-        difficultyMode: isStaff ? (b.difficulty_mode || 'mixed') : 'hard',
-        advancedOnly: !isStaff,
+        difficultyMode: ['easy', 'medium', 'hard', 'mixed', 'combined'].includes(b.difficulty_mode) ? b.difficulty_mode : 'mixed',
+        advancedOnly: false,
         count: Number(b.question_count || 15),
         includeDescriptive: Boolean(b.include_descriptive),
         mixRatio,

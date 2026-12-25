@@ -69,12 +69,13 @@ function cleanExplanation(raw, qNum, answerIdx) {
   return txt;
 }
 
-function buildQuestionFromEntry({ topic, bookId, entry, maxQ }) {
+function buildQuestionFromEntry({ topic, bookId, entry, minQ = 1, maxQ = 1 }) {
   const pStart = Number(topic.pdfStartPage || topic.bookStartPage || 27);
   const pEnd = Number(topic.pdfEndPage || topic.bookEndPage || pStart);
   const span = Math.max(1, pEnd - pStart + 1);
   const qNum = Number(entry.qNum || 1);
-  const ratio = Math.min(0.999, Math.max(0, (qNum - 1) / Math.max(1, maxQ)));
+  const range = Math.max(1, maxQ - minQ + 1);
+  const ratio = Math.min(0.999, Math.max(0, (qNum - minQ) / range));
   const pdfPage = Math.min(pEnd, pStart + Math.floor(ratio * span));
   const bookStart = Number(topic.bookStartPage || Math.max(1, pStart - 1));
   const bookPage = bookStart + (pdfPage - pStart);
@@ -101,6 +102,36 @@ function buildQuestionFromEntry({ topic, bookId, entry, maxQ }) {
   };
 }
 
+function cleanTopicEntries(topic, rawList) {
+  const valid = [];
+  for (const e of (Array.isArray(rawList) ? rawList : [])) {
+    if (!e) continue;
+    const qn = Number(e.qNum);
+    const ans = e.answer;
+    if (!Number.isInteger(qn) || qn < 1 || qn > 3000) continue;
+    if (ans === null || ans === undefined || !Number.isInteger(Number(ans)) || Number(ans) < 0 || Number(ans) > 3) continue;
+    valid.push(e);
+  }
+  if (!valid.length) return [];
+  // حذف شماره‌های پرت OCR با مقایسه نسبت به میانه شماره‌های همین مبحث
+  const nums = valid.map((e) => Number(e.qNum)).sort((a, b) => a - b);
+  const med = nums[Math.floor(nums.length / 2)];
+  const pStart = Number(topic.pdfStartPage || topic.bookStartPage || 27);
+  const pEnd = Number(topic.pdfEndPage || topic.bookEndPage || pStart);
+  const maxSpread = Math.max(30, (pEnd - pStart + 1) * 18);
+
+  const byQ = new Map();
+  for (const e of valid) {
+    const qn = Number(e.qNum);
+    if (Math.abs(qn - med) > maxSpread) continue;
+    const prev = byQ.get(qn);
+    const curScore = (e.ansPdfPage && e.ansPdfPage < 680 ? 10 : 0) + (String(e.explanation || '').length > 30 ? 5 : 0);
+    const prevScore = prev ? ((prev.ansPdfPage && prev.ansPdfPage < 680 ? 10 : 0) + (String(prev.explanation || '').length > 30 ? 5 : 0)) : -1;
+    if (!prev || curScore > prevScore) byQ.set(qn, e);
+  }
+  return [...byQ.values()].sort((a, b) => Number(a.qNum) - Number(b.qNum));
+}
+
 export function generateHooshQuestions({ bookId, topics, count = 10 }) {
   const n = Math.max(1, Math.min(40, Number(count) || 10));
   if (!topics.length) return [];
@@ -109,32 +140,31 @@ export function generateHooshQuestions({ bookId, topics, count = 10 }) {
   const pool = [];
 
   for (const t of topics) {
-    const rawList = Array.isArray(ansMap[String(t.id)]) ? ansMap[String(t.id)] : [];
-    const keyed = rawList.filter((e) => e && e.answer !== null && e.answer !== undefined && Number(e.answer) >= 0 && Number(e.answer) <= 3);
-    const maxQ = keyed.reduce((m, e) => Math.max(m, Number(e.qNum || 1)), keyed.length || 1);
+    const keyed = cleanTopicEntries(t, ansMap[String(t.id)]);
+    if (!keyed.length) continue;
+    const minQ = Number(keyed[0].qNum);
+    const maxQ = Number(keyed[keyed.length - 1].qNum);
     for (const entry of keyed) {
-      pool.push(buildQuestionFromEntry({ topic: t, bookId, entry, maxQ }));
+      pool.push(buildQuestionFromEntry({ topic: t, bookId, entry, minQ, maxQ }));
     }
   }
 
-  // اگر مبحث انتخاب‌شده کلید استخراج‌شده‌ای نداشت، از مباحث هم‌فصل که کلید دارند تکمیل کن
   if (!pool.length) {
     const allTopics = loadHooshTopics(bookId);
     const chIds = new Set(topics.map((t) => Number(t.chapterId)));
     const fallbackTopics = allTopics.filter((t) => chIds.has(Number(t.chapterId)));
     for (const t of (fallbackTopics.length ? fallbackTopics : allTopics)) {
-      const rawList = Array.isArray(ansMap[String(t.id)]) ? ansMap[String(t.id)] : [];
-      const keyed = rawList.filter((e) => e && e.answer !== null && e.answer !== undefined && Number(e.answer) >= 0 && Number(e.answer) <= 3);
+      const keyed = cleanTopicEntries(t, ansMap[String(t.id)]);
       if (!keyed.length) continue;
-      const maxQ = keyed.reduce((m, e) => Math.max(m, Number(e.qNum || 1)), keyed.length || 1);
+      const minQ = Number(keyed[0].qNum);
+      const maxQ = Number(keyed[keyed.length - 1].qNum);
       for (const entry of keyed) {
-        pool.push(buildQuestionFromEntry({ topic: t, bookId, entry, maxQ }));
+        pool.push(buildQuestionFromEntry({ topic: t, bookId, entry, minQ, maxQ }));
       }
       if (pool.length >= n) break;
     }
   }
 
-  // مرتب‌سازی بر اساس مبحث و شماره سؤال کتاب و انتخاب حداکثر n سؤال
   const seen = new Set();
   const unique = [];
   for (const q of pool) {
@@ -143,5 +173,6 @@ export function generateHooshQuestions({ bookId, topics, count = 10 }) {
     unique.push(q);
     if (unique.length >= n) break;
   }
+  unique.sort((a, b) => (Number(a.pdfPage || 0) - Number(b.pdfPage || 0)) || (Number(a.qNum || 0) - Number(b.qNum || 0)));
   return unique;
 }

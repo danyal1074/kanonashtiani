@@ -45,10 +45,12 @@ for (const [role, s] of Object.entries(S)) {
   if (role === 'locked') continue;
   for (const [area, p] of Object.entries(AREAS)) {
     const r = await call(s.ck, 'GET', p);
-    const want = area === role ? 200 : 403;
+    const canUseExamOverview = area === 'teacher' && ['manager', 'admin'].includes(role);
+    const want = area === role || canUseExamOverview ? 200 : 403;
     check(`${role} → ${area}`, r.status === want, `انتظار ${want} گرفت ${r.status}`);
   }
 }
+for (const role of ['student','manager','admin']) check(`teacher-only schedule rejects ${role}`, (await call(S[role].ck, 'GET', '/api/teacher/schedule')).status === 403);
 for (const [area, p] of Object.entries(AREAS)) check(`بدون ورود → ${area}`, (await call(null, 'GET', p)).status === 401);
 
 // Student layouts use the authenticated grade, and attendance is always student-scoped.
@@ -427,7 +429,7 @@ check('بند ۱۱: خودسنجی بدون پاسخ دادن به حداقل ن
 // خودسنجی با پاسخ به بیش از نصف سوالات
 const selfEx2 = (await call(S.student.ck, 'POST', '/api/student/self-exams', { subject: 'ریاضی', count: 6, duration_minutes: 15 })).data;
 const selfSubValid = await call(S.student.ck, 'POST', `/api/student/self-exams/${selfEx2.id}/submit`, { answers: { 1: 1, 2: 1, 3: 1, 4: 1 } });
-check('بند ۱۱: خودسنجی با پاسخ به بیش از نصف سوالات امتیاز دریافت می‌کند', selfSubValid.status === 200 && selfSubValid.data.pointsAwarded > 0);
+check('بند ۱۱: خودسنجی طبق قانون جدید حتی با بیش از نصف پاسخ امتیاز ندارد', selfSubValid.status === 200 && selfSubValid.data.pointsAwarded === 0);
 
 // [بند ۱۲] ثبت آزمون آنلاین: جلوگیری از ثبت پس از اتمام مهلت آزمون
 const overdueExam = (await call(S.student.ck, 'GET', '/api/student/exams')).data.find(e => e.percent == null);

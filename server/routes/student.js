@@ -1,5 +1,6 @@
 import registerAssignmentResume from '../assignment-resume.js';
 import { syncStudyPoints } from '../study-points.js';
+import { getPointRules } from '../point-rules.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,8 +32,17 @@ function topStudiers(centerId, grade, from, to) {
 function weeklyTopByGrade(centerId, today) {
   const ws = weekStart(today);
   const grades = all(`SELECT DISTINCT s.grade FROM students s JOIN users u ON u.id=s.user_id WHERE u.center_id=? AND u.active=1 ORDER BY s.grade`, centerId).map((r) => r.grade);
+  const mapRow = (r, i) => ({
+    id: r.id,
+    full_name: r.full_name,
+    gender: r.gender || '',
+    class_name: r.class_name || '',
+    weekly_points: Math.max(0, r.weekly_points),
+    total_points: Math.max(0, r.total_points),
+    rank: i + 1,
+  });
   return grades.map((grade) => {
-    const top = all(`SELECT u.id, u.full_name, c.name class_name,
+    const base = all(`SELECT u.id, u.full_name, u.gender, c.name class_name,
       COALESCE(SUM(CASE WHEN date(p.created_at) >= ? THEN p.amount ELSE 0 END), 0) weekly_points,
       COALESCE(SUM(p.amount), 0) total_points
       FROM users u
@@ -41,23 +51,16 @@ function weeklyTopByGrade(centerId, today) {
       LEFT JOIN points p ON p.student_id=u.id
       WHERE u.center_id=? AND s.grade=? AND u.active=1
       GROUP BY u.id
-      ORDER BY weekly_points DESC, total_points DESC, u.full_name
-      LIMIT 5`, ws, centerId, grade);
+      ORDER BY weekly_points DESC, total_points DESC, u.full_name`, ws, centerId, grade);
     return {
       grade,
       week_start: ws,
-      students: top.map((r, i) => ({
-        id: r.id,
-        full_name: r.full_name,
-        class_name: r.class_name || '',
-        weekly_points: Math.max(0, r.weekly_points),
-        total_points: Math.max(0, r.total_points),
-        rank: i + 1,
-      })),
+      students: base.slice(0, 10).map(mapRow),
+      boys: base.filter((r) => r.gender === 'm').slice(0, 10).map(mapRow),
+      girls: base.filter((r) => r.gender === 'f').slice(0, 10).map(mapRow),
     };
   });
 }
-
 export function classAssignments(classId, sid) {
   return all(`SELECT a.id, a.title, a.description, a.subject, a.deadline, a.reward_points, a.created_at, a.attachment_path, a.attachment_name, a.class_id, a.target_students, u.full_name teacher,
     sb.id sub_id, sb.submitted_at, sb.late, sb.note, sb.file_path, sb.file_name,
@@ -223,15 +226,18 @@ export default function register(r) {
   });
 
   // ---------- پاداش امتیازی ----------
-  const REWARDS = {
-    discount10: { points: 500, percent: 10, title: 'کد تخفیف ۱۰٪' },
-    discount15: { points: 1000, percent: 15, title: 'کد تخفیف ۱۵٪' },
-    discount20: { points: 2000, percent: 20, title: 'کد تخفیف ۲۰٪' },
+  const getRewardsForCenter = (centerId) => {
+    const rl = getPointRules(centerId);
+    return {
+      discount10: { points: rl.reward_discount10, percent: 10, title: 'کد تخفیف ۱۰٪' },
+      discount15: { points: rl.reward_discount15, percent: 15, title: 'کد تخفیف ۱۵٪' },
+      discount20: { points: rl.reward_discount20, percent: 20, title: 'کد تخفیف ۲۰٪' },
+    };
   };
-  r.get('/api/student/rewards', S, (ctx) => ({ points: totalPoints(ctx.user.id), items: Object.entries(REWARDS).map(([key, r]) => ({ key, ...r })) }));
+  r.get('/api/student/rewards', S, (ctx) => ({ points: totalPoints(ctx.user.id), items: Object.entries(getRewardsForCenter(ctx.user.center_id)).map(([key, r]) => ({ key, ...r })) }));
   r.post('/api/student/rewards/redeem', S, (ctx) => {
     const key = String(ctx.body?.key || '');
-    const rw = REWARDS[key];
+    const rw = getRewardsForCenter(ctx.user.center_id)[key];
     if (!rw) fail(400, 'پاداش نامعتبر است');
     const total = totalPoints(ctx.user.id);
     if (total < rw.points) fail(400, 'امتیاز کافی ندارید');
@@ -444,7 +450,7 @@ export default function register(r) {
   // ---------- آزمون آنلاین ----------
   r.get('/api/student/exams', S, (ctx) => {
     const s = studentInfo(ctx.user.id);
-    return all(`SELECT e.id, e.title, e.subject, e.duration_min, e.deadline, e.created_at, e.makeup_students, json_array_length(e.questions) qcount, t.full_name teacher,
+    return all(`SELECT e.id, e.title, e.subject, e.duration_min, e.starts_at, e.deadline, e.created_at, e.makeup_students, json_array_length(e.questions) qcount, t.full_name teacher,
       r.percent, r.points, at.started_at FROM exams e LEFT JOIN users t ON t.id=e.created_by
       LEFT JOIN exam_results r ON r.exam_id=e.id AND r.student_id=? LEFT JOIN exam_attempts at ON at.exam_id=e.id AND at.student_id=?
       WHERE e.kind='online' AND e.center_id=? AND e.grade=? AND (e.class_id IS NULL OR e.class_id=?) ORDER BY e.id DESC`,
@@ -609,7 +615,8 @@ export default function register(r) {
     tx(() => {
       const before = get('SELECT COALESCE(SUM(amount),0) n FROM points WHERE student_id=?', ctx.user.id).n;
       run('INSERT INTO pomodoros (student_id, subject, minutes, tests, date) VALUES (?,?,?,?,?)', ctx.user.id, subject, minutes, tests, today);
-      addPoints(ctx.user.id, 2, 'ساعت مطالعه', `یک پومودوروی ${minutes} دقیقه‌ای ${subject}`);
+      const pomoPts = getPointRules(ctx.user.center_id).pomodoro;
+      if (pomoPts > 0) addPoints(ctx.user.id, pomoPts, 'ساعت مطالعه', `یک پومودوروی ${minutes} دقیقه‌ای ${subject}`);
       syncStudyPoints(ctx.user.id, today);
       pointsAwarded = get('SELECT COALESCE(SUM(amount),0) n FROM points WHERE student_id=?', ctx.user.id).n - before;
     });
@@ -690,7 +697,7 @@ export default function register(r) {
     const purchased = all('SELECT items, created_at, tracking_code FROM orders WHERE user_id=? ORDER BY id DESC', u.id).flatMap((o) => JSON.parse(o.items).map((i) => ({ ...i, tracking_code: o.tracking_code })));
     const sum = (f) => ledger.filter(f).reduce((a, x) => a + x.amount, 0);
     return {
-      info: { full_name: u.full_name, national_code: u.national_code, username: u.username || '', school: s.school, grade: s.grade, class_name: s.class_name, birth_date: s.birth_date, avatar: s.avatar, address: s.address || '', father_name: s.father_name || '', mother_name: s.mother_name || '', phone: s.parent_phone || '', phone2: s.phone2 || '' },
+      info: { full_name: u.full_name, national_code: u.national_code, username: u.username || '', gender: u.gender, parent_phone: s.parent_phone || '', school: s.school, grade: s.grade, class_name: s.class_name, birth_date: s.birth_date, avatar: s.avatar, address: s.address || '', father_name: s.father_name || '', mother_name: s.mother_name || '', phone: s.parent_phone || '', phone2: s.phone2 || '' },
       ledger, positive: sum((x) => x.amount > 0), negative: sum((x) => x.amount < 0), schedule, materials, purchased,
     };
   });
@@ -698,6 +705,7 @@ export default function register(r) {
   r.put('/api/student/info', { ...S, allowLocked: true }, (ctx) => {
     const b = ctx.body, uSet = [], uVals = [], set = [], vals = [];
     let usernameChanged = null;
+    if (b.gender === 'm' || b.gender === 'f') { uSet.push('gender=?'); uVals.push(b.gender); }
     if (String(b.full_name ?? '').trim()) {
       const v = clampStr(b.full_name, 80);
       if (v.length < 2) fail(400, 'نام و نام خانوادگی را کامل وارد کنید');
@@ -774,7 +782,8 @@ export default function register(r) {
     if (!st) fail(404, 'گام یافت نشد');
     st.done = !!ctx.body.done;
     run('UPDATE learning_paths SET steps=? WHERE student_id=?', JSON.stringify(lp.steps), ctx.user.id);
-    if (st.done) addPoints(ctx.user.id, 3, 'فعالیت', `انجام گام «${st.title}» در مسیر یادگیری`, `lp:${lp.updated_at}:${st.id}`);
+    const lpPts = getPointRules(ctx.user.center_id).learning_path_step;
+    if (st.done && lpPts > 0) addPoints(ctx.user.id, lpPts, 'فعالیت', `انجام گام «${st.title}» در مسیر یادگیری`, `lp:${lp.updated_at}:${st.id}`);
     return { ok: true };
   });
 
@@ -785,8 +794,9 @@ export default function register(r) {
     const score = Math.max(0, Math.min(100000, Math.round(Number(ctx.body.score) || 0)));
     run('INSERT INTO game_scores (student_id, game, score) VALUES (?,?,?)', ctx.user.id, game, score);
     let reward = 0;
-    if (game === 'math-rush' && score >= 50 && addPoints(ctx.user.id, 3, 'فعالیت', 'بازی درسی «مسابقه ذهن سریع»', `game:${ymd()}`)) reward = 3;
-    if (game === 'story' && score > 0 && addPoints(ctx.user.id, 5, 'فعالیت', 'پایان داستان تعاملی «راز رصدخانه»', 'story:done')) reward = 5;
+    const rlGame = getPointRules(ctx.user.center_id);
+    if (game === 'math-rush' && score >= 50 && rlGame.game_math_rush > 0 && addPoints(ctx.user.id, rlGame.game_math_rush, 'فعالیت', 'بازی درسی «مسابقه ذهن سریع»', `game:${ymd()}`)) reward = rlGame.game_math_rush;
+    if (game === 'story' && score > 0 && rlGame.game_story > 0 && addPoints(ctx.user.id, rlGame.game_story, 'فعالیت', 'پایان داستان تعاملی «راز رصدخانه»', 'story:done')) reward = rlGame.game_story;
     const best = get('SELECT MAX(score) b FROM game_scores WHERE student_id=? AND game=?', ctx.user.id, game).b;
     return { ok: true, reward, best };
   });
@@ -1130,9 +1140,73 @@ export default function register(r) {
     };
   });
 
+  r.get('/api/student/hoosh/mastery', S, (ctx) => {
+    const rows = all(
+      'SELECT book_id, questions_json, answers_json FROM hoosh_attempts WHERE student_id=? AND (correct_count + wrong_count + blank_count) > 0 ORDER BY id DESC LIMIT 40',
+      ctx.user.id
+    );
+    const byTopic = new Map();
+    const mistakeIds = new Set();
+    for (const r of rows) {
+      const qs = JSON.parse(r.questions_json || '[]');
+      const ans = JSON.parse(r.answers_json || '{}');
+      for (const q of qs) {
+        const g = ans[q.id];
+        const has = g !== undefined && g !== null && g !== '';
+        const ok = has && Number(g) === Number(q.answer);
+        if (!ok) mistakeIds.add(q.id);
+        const key = q.topicTitle || 'مبحث هوش';
+        const st = byTopic.get(key) || { label: key, book_id: r.book_id, total: 0, correct: 0, wrong: 0, blank: 0 };
+        st.total++;
+        if (!has) st.blank++;
+        else if (ok) st.correct++;
+        else st.wrong++;
+        byTopic.set(key, st);
+      }
+    }
+    const topics = [...byTopic.values()].map((t) => ({
+      ...t,
+      percent: t.total ? Math.round((t.correct / t.total) * 100) : 0,
+    })).sort((a, b) => a.percent - b.percent || b.total - a.total);
+    return { topics, mistakes_count: mistakeIds.size };
+  });
+
+  r.post('/api/student/hoosh/exams/retry-mistakes', S, (ctx) => {
+    const aid = Number(ctx.body?.attempt_id || 0);
+    const rows = aid
+      ? all('SELECT * FROM hoosh_attempts WHERE id=? AND student_id=?', aid, ctx.user.id)
+      : all('SELECT * FROM hoosh_attempts WHERE student_id=? AND (correct_count + wrong_count + blank_count) > 0 ORDER BY id DESC LIMIT 20', ctx.user.id);
+    const picked = [];
+    const seen = new Set();
+    let bookId = rows[0]?.book_id || 'hoosh_6';
+    for (const r of rows) {
+      const qs = JSON.parse(r.questions_json || '[]');
+      const ans = JSON.parse(r.answers_json || '{}');
+      for (const q of qs) {
+        if (seen.has(q.id)) continue;
+        const g = ans[q.id];
+        const has = g !== undefined && g !== null && g !== '';
+        if (!has || Number(g) !== Number(q.answer)) {
+          seen.add(q.id);
+          picked.push(q);
+          bookId = r.book_id || bookId;
+          if (picked.length >= 20) break;
+        }
+      }
+      if (picked.length >= 20) break;
+    }
+    if (!picked.length) fail(400, 'سؤال غلط یا نزده‌ای برای تمرین مجدد وجود ندارد');
+    picked.sort((a, b) => (Number(a.pdfPage || 0) - Number(b.pdfPage || 0)) || (Number(a.qNum || 0) - Number(b.qNum || 0)));
+    const title = aid ? 'تمرین مجدد غلط‌ها و نزده‌های آزمون' : 'بانک اشتباهات استودیوی هوش';
+    const info = run(`INSERT INTO hoosh_attempts (student_id, center_id, book_id, title, scope_label, questions_json, total_questions)
+      VALUES (?,?,?,?,?,?,?)`, ctx.user.id, ctx.user.center_id, bookId, title, `مرور ${picked.length} سؤال غلط و نزده`, JSON.stringify(picked), picked.length);
+    return { ok: true, id: Number(info.lastInsertRowid) };
+  });
+
   r.post('/api/student/hoosh/attempts/:id/submit', S, (ctx) => {
     const row = get('SELECT * FROM hoosh_attempts WHERE id=? AND student_id=?', Number(ctx.params.id), ctx.user.id);
     if (!row) fail(404, 'آزمون یافت نشد');
+    const wasSubmitted = (row.correct_count + row.wrong_count + row.blank_count) > 0;
     const questions = JSON.parse(row.questions_json || '[]');
     const answers = ctx.body?.answers || {};
     const elapsed = Math.max(0, Math.round(Number(ctx.body?.elapsed_seconds || 0)));
@@ -1147,7 +1221,17 @@ export default function register(r) {
     const percent = Math.max(0, Math.round(((correct * 3 - wrong) / (total * 3)) * 1000) / 10);
     run(`UPDATE hoosh_attempts SET answers_json=?, correct_count=?, wrong_count=?, blank_count=?, percent=?, elapsed_seconds=? WHERE id=?`,
       JSON.stringify(answers), correct, wrong, blank, percent, elapsed, row.id);
-    if (percent >= 60) addPoints(ctx.user.id, 5, 'استودیوی هوش', `قبولی در «${row.title}»`, `hoosh:${row.id}`);
-    return { ok: true, id: row.id, percent, correct, wrong, blank };
+
+    // امتیاز رشد محدود برای تشویق تمرین در استودیوی هوش (حداکثر ۲ آزمون در روز، هر بار ۲ یا ۳ امتیاز)
+    let awardedPoints = 0;
+    if (!wasSubmitted && (correct + wrong) >= 3) {
+      const todayCnt = get("SELECT COUNT(*) c FROM points WHERE student_id=? AND category='hoosh' AND date(created_at)=date('now')", ctx.user.id)?.c || 0;
+      if (todayCnt < 2) {
+        awardedPoints = percent >= 40 ? 3 : 2;
+        run("INSERT INTO points (student_id, amount, category, reason) VALUES (?, ?, 'hoosh', ?)",
+          ctx.user.id, awardedPoints, `تمرین استودیوی هوش (${row.title})`);
+      }
+    }
+    return { ok: true, id: row.id, percent, correct, wrong, blank, awarded_points: awardedPoints };
   });
 }

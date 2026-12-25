@@ -206,7 +206,7 @@ async function renderMyExams(body) {
     const f = $('#myExFilter', body).value;
     const rows = [
       ...d.qb_exams.map((e) => ({ kind: e.mode, title: e.title, sub: `${e.book_title} · ${fa(e.question_count)} سؤال`, href: e.attempt_status === 'graded' ? `#/qb-report/${e.attempt_id}` : `#/qb-exam/${e.id}`, badge: e.attempt_status === 'graded' ? `${fa(e.percent)}٪` : 'شروع / ادامه', cls: e.attempt_status === 'graded' ? 'green' : 'blue' })),
-      ...d.legacy_exams.map((e) => ({ kind: 'official', title: e.title, sub: `${e.subject || ''} · ${(e.kind === 'comprehensive'||e.subject==='جامع') ? 'آزمون جامع' : 'آزمون کلاسی'}`, href: e.percent == null ? `#/exam/${e.id}` : `#/results/${e.id}`, badge: e.percent == null ? 'شروع آزمون' : `${fa(e.percent)}٪`, cls: e.percent == null ? 'orange' : 'green' })),
+      ...d.legacy_exams.map((e) => ({ kind: 'official', title: e.title, sub: `${e.subject || ''} · ${(e.kind === 'comprehensive'||e.subject==='جامع') ? 'آزمون جامع' : 'آزمون کلاسی'}${e.starts_at ? ` · شروع: ${jdate(e.starts_at)} ${jtime(e.starts_at)}` : ''}${e.deadline ? ` · مهلت: ${jdate(e.deadline)} ${jtime(e.deadline)}` : ''}`, href: e.percent == null ? `#/exam/${e.id}` : `#/results/${e.id}`, badge: e.percent == null ? 'شروع آزمون' : `${fa(e.percent)}٪`, cls: e.percent == null ? 'orange' : 'green' })),
     ].filter((x) => f === 'all' || x.kind === f);
     $('#myExList', body).innerHTML = rows.map((r) => `<a class="card flat row between" href="${r.href}" style="padding:12px;color:inherit"><div><b>${esc(r.title)}</b><div class="tiny muted">${esc(r.sub)}</div></div><span class="badge ${r.cls}">${r.badge}</span></a>`).join('') || '<div class="small muted">آزمونی یافت نشد</div>';
   };

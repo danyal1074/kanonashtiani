@@ -3,6 +3,7 @@ import {scoreExam} from './exam-scoring.js';
 import { all, get, run, tx } from './db.js';
 import { ymd, addDays, weekStart, faWeekday, nowIso, jMonthOf, JMONTHS, j2g } from './util.js';
 import { counselorCanSee } from './counselor-access.js';
+import { getPointRules } from './point-rules.js';
 
 export const LEVELS = [
   { min: 0, name: 'جوانه', icon: '🌱' },
@@ -39,6 +40,8 @@ export function studentLevel(studentId, total = totalPoints(studentId)) {
 }
 
 export function addPoints(studentId, amount, category, reason, ref = null) {
+  // Hoosh Studio is practice-only; prevent accidental reintroduction of its awards.
+  if (category === 'استودیوی هوش' || category === 'استودیو هوش' || String(ref ?? '').startsWith('hoosh:')) return false;
   if (ref) {
     const r = run('INSERT OR IGNORE INTO points (student_id, amount, category, reason, ref) VALUES (?,?,?,?,?)', studentId, amount, category, reason, ref);
     return r.changes > 0;
@@ -69,7 +72,8 @@ export function markSeminarAttendance(seminarId, studentId, status, markedBy = n
     // امتیاز همیشه از نو نوشته می‌شود تا تغییر وضعیت، امتیاز قبلی را پاک کند
     run('DELETE FROM points WHERE student_id=? AND ref=?', studentId, ref);
     if (next === 'present') {
-      const pts = Number(seminar.points) > 0 ? Number(seminar.points) : SEMINAR_ATTENDANCE_POINTS;
+      const defSem = getPointRules(seminar.center_id).seminar_attendance;
+      const pts = Number(seminar.points) > 0 ? Number(seminar.points) : defSem;
       addPoints(studentId, pts, 'همایش والدین', `حضور والدین در همایش «${seminar.title}»`, ref);
     }
   });
@@ -77,14 +81,15 @@ export function markSeminarAttendance(seminarId, studentId, status, markedBy = n
 }
 
 export function markExamAbsence(examId, studentId, absent, markedBy = null) {
-  const exam = get('SELECT id, title FROM exams WHERE id=?', examId);
+  const exam = get('SELECT id, title, center_id FROM exams WHERE id=?', examId);
   if (!exam) return { ok: false, error: 'exam_not_found' };
   const ref = `exam_absent:${examId}`;
+  const absPts = getPointRules(exam.center_id).exam_absence;
   tx(() => {
     if (absent) {
       run('INSERT OR IGNORE INTO exam_absences (exam_id, student_id, marked_by) VALUES (?,?,?)', examId, studentId, markedBy);
       run('DELETE FROM points WHERE student_id=? AND ref=?', studentId, ref);
-      addPoints(studentId, EXAM_ABSENCE_POINTS, 'غیبت در آزمون', `غیبت در آزمون «${exam.title}»`, ref);
+      if (absPts < 0) addPoints(studentId, absPts, 'غیبت در آزمون', `غیبت در آزمون «${exam.title}»`, ref);
     } else {
       run('DELETE FROM exam_absences WHERE exam_id=? AND student_id=?', examId, studentId);
       run('DELETE FROM points WHERE student_id=? AND ref=?', studentId, ref);
@@ -206,8 +211,15 @@ export function recalcInvoice(invoiceId) {
 }
 
 // ---------- اطلاعیه‌ها ----------
-function parseTarget(a) {
-  try { return JSON.parse(a.target_value || '[]'); } catch { return []; }
+// Older system-admin announcements stored a single grade (e.g. 7) instead
+// of an array. Never let an invalid audience break /api/me or widen access.
+export function parseTarget(a) {
+  if (!['grade', 'classes'].includes(a.target_type)) return [];
+  let raw;
+  try { raw = JSON.parse(a.target_value || '[]'); } catch { return []; }
+  const list = Array.isArray(raw) ? raw : [raw];
+  return [...new Set(list.filter(v => typeof v === 'number' || (typeof v === 'string' && /^\d+$/.test(v))).map(Number)
+    .filter(v => Number.isSafeInteger(v) && v > 0 && (a.target_type !== 'grade' || (v >= 4 && v <= 9))))];
 }
 export function audienceMatcher(user) {
   if (user.role === 'student') {
@@ -233,6 +245,7 @@ export function announcementsFor(user) {
 // مخاطبان یک اطلاعیه: دانش‌آموزان هدف + والدینشان (+ معلمان در حالت کل کانون)
 export function announcementAudience(a) {
   const t = parseTarget(a);
+  if (a.target_type !== 'all' && !t.length) return [];
   let students;
   if (a.target_type === 'all') students = all(`SELECT u.id FROM users u WHERE u.center_id=? AND u.role='student' AND u.active=1`, a.center_id);
   else if (a.target_type === 'grade') students = all(`SELECT u.id FROM users u JOIN students s ON s.user_id=u.id WHERE u.center_id=? AND u.active=1 AND s.grade IN (${t.map(() => '?').join(',') || 'NULL'})`, a.center_id, ...t);
@@ -255,13 +268,18 @@ export function announcementAudience(a) {
 export function gradeExam(questions, answers, options) {
   return scoreExam(questions, answers, options);
 }
-export const examPoints = (percent) => Math.round(percent / 10) + (percent >= 100 ? 5 : 0);
+export const examPoints = (percent, centerId = 1) => {
+  const r = getPointRules(centerId);
+  const maxPct = Number(r.exam_max_percent_points ?? 10);
+  const perf = Number(r.exam_perfect_bonus ?? 5);
+  return Math.round((percent / 100) * maxPct) + (percent >= 100 ? perf : 0);
+};
 
 export function saveExamResult(exam, studentId, answers, source) {
   const questions = JSON.parse(exam.questions);
   const g = gradeExam(questions, answers, {negativeMarking:!!exam.negative_marking});
   const percent = g.percent;
-  const pts = examPoints(percent);
+  const pts = examPoints(percent, exam.center_id);
   tx(() => {
     run(`INSERT INTO exam_results (exam_id, student_id, answers, correct, wrong, blank, percent, points, source) VALUES (?,?,?,?,?,?,?,?,?)
       ON CONFLICT(exam_id, student_id) DO UPDATE SET answers=excluded.answers, correct=excluded.correct, wrong=excluded.wrong, blank=excluded.blank, percent=excluded.percent, points=excluded.points, source=excluded.source, created_at=datetime('now')`,
@@ -397,46 +415,60 @@ export function contactsOf(user) {
 
 // ---------- کار زمان‌بندی‌شده: جریمه‌های خودکار (تکرارناپذیر با ref) ----------
 export function runPenaltyJob() {
-  if (process.env.ROSHD_ENABLE_PENALTIES !== 'true') return 0;
+  const centers = all('SELECT id FROM centers');
+  const rulesByCenter = new Map(centers.map((c) => [c.id, getPointRules(c.id)]));
+  const anyEnabled = [...rulesByCenter.values()].some((r) => r.auto_penalties_enabled);
+  if (!anyEnabled) return 0;
   const today = ymd();
   const now = nowIso();
   let applied = 0;
   tx(() => {
     // ۱) تکالیف دیرشده
-    const overdue = all(`SELECT a.id, a.title, a.class_id FROM assignments a WHERE a.deadline < ? AND a.deadline > ?`, now, addDays(today, -30) + 'T00:00:00Z');
+    const overdue = all(`SELECT a.id, a.title, a.class_id, a.center_id FROM assignments a WHERE a.deadline < ? AND a.deadline > ?`, now, addDays(today, -30) + 'T00:00:00Z');
     for (const a of overdue) {
+      const rl = rulesByCenter.get(a.center_id);
+      if (!rl?.auto_penalties_enabled || rl.penalty_late_assignment >= 0) continue;
       const missing = all(`SELECT st.user_id id FROM students st JOIN users u ON u.id=st.user_id WHERE st.class_id=? AND u.active=1 AND u.created_at < (SELECT deadline FROM assignments WHERE id=?)
         AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.assignment_id=? AND s.student_id=st.user_id AND s.late=0)`, a.class_id, a.id, a.id);
-      for (const m of missing) if (addPoints(m.id, -5, 'تکلیف دیرشده', `ارسال‌نکردن به‌موقع تکلیف «${a.title}»`, `late:${a.id}`)) applied++;
+      for (const m of missing) if (addPoints(m.id, rl.penalty_late_assignment, 'تکلیف دیرشده', `ارسال‌نکردن به‌موقع تکلیف «${a.title}»`, `late:${a.id}`)) applied++;
     }
     // ۲) مطالعه کمتر از حداقل (سه روز گذشته، به‌جز جمعه)
     for (let back = 1; back <= 3; back++) {
       const d = addDays(today, -back);
       if (faWeekday(d) === 6) continue;
-      const low = all(`SELECT u.id, c.min_daily_study mn, COALESCE((SELECT SUM(minutes) FROM pomodoros p WHERE p.student_id=u.id AND p.date=?),0) m
+      const low = all(`SELECT u.id, u.center_id, c.min_daily_study mn, COALESCE((SELECT SUM(minutes) FROM pomodoros p WHERE p.student_id=u.id AND p.date=?),0) m
         FROM users u JOIN centers c ON c.id=u.center_id WHERE u.role='student' AND u.active=1 AND date(u.created_at) < ?`, d, d);
-      for (const r of low) if (r.m < r.mn && addPoints(r.id, -3, 'مطالعه کم', `مطالعه ${r.m} دقیقه‌ای در ${d} (کمتر از حداقل ${r.mn} دقیقه)`, `lowstudy:${d}`)) applied++;
+      for (const r of low) {
+        const rl = rulesByCenter.get(r.center_id);
+        if (!rl?.auto_penalties_enabled || rl.penalty_low_study >= 0) continue;
+        if (r.m < r.mn && addPoints(r.id, rl.penalty_low_study, 'مطالعه کم', `مطالعه ${r.m} دقیقه‌ای در ${d} (کمتر از حداقل ${r.mn} دقیقه)`, `lowstudy:${d}`)) applied++;
+      }
     }
     // ۳) اجرا نکردن برنامه مطالعه هفته گذشته
     const lastWeek = addDays(weekStart(today), -7);
-    const plans = all(`SELECT class_id, subject, target FROM study_plans WHERE week_start=?`, lastWeek);
+    const plans = all(`SELECT p.class_id, p.subject, p.target, c.center_id FROM study_plans p JOIN classes c ON c.id=p.class_id WHERE p.week_start=?`, lastWeek);
     const byClass = {};
-    for (const p of plans) (byClass[p.class_id] ??= []).push(p);
-    for (const [cid, ps] of Object.entries(byClass)) {
+    for (const p of plans) (byClass[p.class_id] ??= { center_id: p.center_id, rows: [] }).rows.push(p);
+    for (const [cid, info] of Object.entries(byClass)) {
+      const rl = rulesByCenter.get(info.center_id);
+      if (!rl?.auto_penalties_enabled || rl.penalty_missed_plan >= 0) continue;
+      const ps = info.rows;
       const students = all(`SELECT user_id id FROM students st JOIN users u ON u.id=st.user_id WHERE class_id=? AND u.active=1 AND date(u.created_at) < ?`, cid, lastWeek);
       for (const s of students) {
         const done = Object.fromEntries(all(`SELECT subject, COUNT(*) n FROM pomodoros WHERE student_id=? AND date>=? AND date<? GROUP BY subject`, s.id, lastWeek, addDays(lastWeek, 7)).map((r) => [r.subject, r.n]));
         const target = ps.reduce((x, p) => x + p.target, 0);
         const got = ps.reduce((x, p) => x + Math.min(done[p.subject] || 0, p.target), 0);
-        if (got < target && addPoints(s.id, -10, 'برنامه مطالعه', `اجرای ${got} از ${target} پومودوروی برنامه هفتگی`, `plan:${lastWeek}`)) applied++;
+        if (got < target && addPoints(s.id, rl.penalty_missed_plan, 'برنامه مطالعه', `اجرای ${got} از ${target} پومودوروی برنامه هفتگی`, `plan:${lastWeek}`)) applied++;
       }
     }
     // ۴) پرداخت نشدن حق عضویت پس از مهلت
     const fees = all(`SELECT center_id, grade, lock_date FROM fee_settings WHERE lock_date IS NOT NULL AND lock_date < ? AND amount>0`, today);
     for (const f of fees) {
+      const rl = rulesByCenter.get(f.center_id);
+      if (!rl?.auto_penalties_enabled || rl.penalty_unpaid_fee >= 0) continue;
       const unpaid = all(`SELECT u.id FROM users u JOIN students s ON s.user_id=u.id WHERE u.center_id=? AND s.grade=? AND u.active=1 AND date(u.created_at) <= ?
         AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.student_id=u.id AND p.invoice_id IS NULL AND p.status='approved')`, f.center_id, f.grade, f.lock_date);
-      for (const u of unpaid) if (addPoints(u.id, -20, 'حق عضویت', 'پرداخت نشدن حق عضویت پس از پایان مهلت', `fee:${f.lock_date}`)) applied++;
+      for (const u of unpaid) if (addPoints(u.id, rl.penalty_unpaid_fee, 'حق عضویت', 'پرداخت نشدن حق عضویت پس از پایان مهلت', `fee:${f.lock_date}`)) applied++;
     }
   });
   return applied;

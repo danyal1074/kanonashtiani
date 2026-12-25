@@ -222,8 +222,19 @@ export async function qbExamRunnerView(el, { id }) {
       </div>`;
       on(area, 'click', '[data-tf]', (e, b) => { answers[q.id] = b.dataset.tf === 'true'; saveProgress(); renderQ(); });
     } else if (q.type === 'numeric') {
-      area.innerHTML = `<input class="input ltr" id="numAns" type="number" step="any" value="${esc(ans ?? '')}" placeholder="عدد پاسخ را وارد کنید">`;
-      $('#numAns', area).oninput = (e) => { answers[q.id] = e.target.value; saveProgress(); };
+      area.innerHTML = `<div class="row" style="gap:8px;align-items:center">
+        <button type="button" class="btn soft sm" id="numSignBtn" title="تغییر علامت منفی / مثبت" style="min-width:44px;font-weight:900;font-size:16px">−/+</button>
+        <input class="input ltr" id="numAns" type="text" inputmode="text" dir="ltr" value="${esc(ans ?? '')}" placeholder="عدد پاسخ (مثلاً -۱۲ یا 3.5)">
+      </div>`;
+      const inp = $('#numAns', area);
+      inp.oninput = (e) => { answers[q.id] = e.target.value; saveProgress(); };
+      $('#numSignBtn', area).onclick = () => {
+        const v = String(inp.value || '').trim();
+        inp.value = v.startsWith('-') ? v.slice(1) : ('-' + v.replace(/^-/, ''));
+        answers[q.id] = inp.value;
+        saveProgress();
+        inp.focus();
+      };
     } else if (q.type === 'fill_blank' || q.type === 'short_answer') {
       area.innerHTML = `<input class="input" id="txtAns" value="${esc(ans ?? '')}" placeholder="پاسخ کوتاه را بنویسید">`;
       $('#txtAns', area).oninput = (e) => { answers[q.id] = e.target.value; saveProgress(); };
@@ -319,7 +330,7 @@ export async function qbReportView(el, { id }) {
         <div class="card flat stack" style="gap:6px;padding:12px">
           <div class="row between wrap" style="gap:6px">
             <b>سؤال ${fa(idx + 1)} (${it.grading.status === 'correct' ? '✅ صحیح' : (it.grading.status === 'wrong' ? '❌ غلط' : (it.grading.status === 'pending_review' ? '📝 تشریحی' : '⚪ نزده'))})</b>
-            <a class="btn sm ghost" href="#/textbooks/${encodeURIComponent(exam.book_id)}">مطالعه صفحه مرتبط (ص ${fa(it.primary_page)})</a>
+            <a class="btn sm soft" href="#/textbooks/${encodeURIComponent(exam.book_id)}?page=${encodeURIComponent(it.primary_page)}">📖 مشاهده و مطالعه صفحه ${fa(it.primary_page)}</a>
           </div>
           <div>${renderMathHtml(it.stem)}</div>
           <div class="small muted">پاسخ شما: <b>${renderMathHtml(fmtAns(it, it.student_answer))}</b> · پاسخ صحیح: <b class="pos">${renderMathHtml(fmtAns(it, it.correct_answer.correct_option_ids ?? it.correct_answer.value ?? it.correct_answer.accepted ?? it.correct_answer.model_answer ?? ''))}</b></div>

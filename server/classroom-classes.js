@@ -119,14 +119,14 @@ export async function syncClasses() {
 }
 
 // فهرست برای پنل مدیر
-export function listMirroredClasses() {
+export function listMirroredClasses(centerId) {
   try {
     return all(`SELECT c.ext_id, c.title, c.grade, c.subject, c.mode, c.teacher_name,
                      c.scheduled_at, c.duration_min, c.synced_at,
-                     (SELECT COUNT(*) FROM classroom_class_members m WHERE m.ext_id = c.ext_id) AS members
+                     (SELECT COUNT(*) FROM classroom_class_members m JOIN users u ON u.id=m.student_id WHERE m.ext_id=c.ext_id AND u.center_id=?) AS members
               FROM classroom_classes c
-              WHERE c.archived = 0
-              ORDER BY c.grade, c.title`);
+              WHERE c.archived = 0 AND EXISTS (SELECT 1 FROM classroom_class_members m JOIN users u ON u.id=m.student_id WHERE m.ext_id=c.ext_id AND u.center_id=?)
+              ORDER BY c.grade, c.title`, centerId, centerId);
   } catch { return []; } // جدول هنوز ساخته نشده (مثلاً مهاجرت اجرا نشده)
 }
 

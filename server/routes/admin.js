@@ -5,9 +5,10 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { all, get, run, tx, DB_PATH, DATA_DIR, UPLOAD_DIR, closeDb, openDb, migrate, migrations } from '../db.js';
-import { fail, hashPassword, clampStr, toEnDigits, normalizeIranianMobile, normalizeNationalCode, isValidNationalCode, parseBirthDate } from '../util.js';
+import { fail, hashPassword, clampStr, toEnDigits, normalizeIranianMobile, normalizeNationalCode, isValidNationalCode, parseBirthDate, saveUpload } from '../util.js';
 import { setSession } from './common.js';
 import { makeBackup, pruneBackups, BACKUP_DIR } from '../backup.js';
+import { getPointRulesMeta, savePointRules, syncAllBarpaPoints } from '../point-rules.js';
 import { snapshot } from '../metrics.js';
 import { staticCacheStats } from '../http.js';
 import { adminActivityStats } from '../activity.js';
@@ -905,5 +906,158 @@ export default function register(r) {
     } finally { for (const ext of ['', '-wal', '-shm']) fs.rmSync(candidate + ext, { force: true }); }
     logAudit(ctx, 'backup.restore', 'backup', null, ctx.body.name || 'uploaded.db');
     return { ok: true };
+  });
+
+  // ---------- پشتیبانی آنلاین (چت زنده و پیگیری تیکت‌های همه کاربران) ----------
+  r.get('/api/admin/support/tickets', A, (ctx) => {
+    const status = String(ctx.query?.status || '').trim();
+    const validStatuses = ['open', 'in_progress', 'resolved'];
+    const where = validStatuses.includes(status) ? 'WHERE st.status=?' : '';
+    const params = validStatuses.includes(status) ? [status] : [];
+    const items = all(
+      `SELECT st.*, c.name AS center_name, u.username AS user_username,
+              COALESCE(st.user_grade, stu.grade) AS resolved_grade,
+              CASE WHEN st.user_class != '' THEN st.user_class ELSE COALESCE(cls.name, '') END AS resolved_class,
+              (SELECT COUNT(*) FROM support_messages m WHERE m.ticket_id = st.id) AS messages_count,
+              (SELECT m.body FROM support_messages m WHERE m.ticket_id = st.id ORDER BY m.id DESC LIMIT 1) AS last_message,
+              (SELECT m.is_staff FROM support_messages m WHERE m.ticket_id = st.id ORDER BY m.id DESC LIMIT 1) AS last_sender_is_staff
+       FROM support_tickets st
+       LEFT JOIN centers c ON c.id = st.center_id
+       LEFT JOIN users u ON u.id = st.user_id
+       LEFT JOIN students stu ON stu.user_id = st.user_id
+       LEFT JOIN classes cls ON cls.id = stu.class_id
+       ${where}
+       ORDER BY CASE st.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END, st.updated_at DESC, st.id DESC
+       LIMIT 200`,
+      ...params
+    );
+    const counts = get(
+      `SELECT
+        COUNT(*) AS total,
+        SUM(CASE WHEN status='open' THEN 1 ELSE 0 END) AS open_count,
+        SUM(CASE WHEN status='in_progress' THEN 1 ELSE 0 END) AS in_progress_count,
+        SUM(CASE WHEN status='resolved' THEN 1 ELSE 0 END) AS resolved_count
+       FROM support_tickets`
+    ) || { total: 0, open_count: 0, in_progress_count: 0, resolved_count: 0 };
+    return { items, counts };
+  });
+
+  r.get('/api/admin/support/tickets/:id/messages', A, (ctx) => {
+    const id = Number(ctx.params.id);
+    const ticket = get(
+      `SELECT st.*, c.name AS center_name, u.username AS user_username,
+              COALESCE(st.user_grade, stu.grade) AS resolved_grade,
+              CASE WHEN st.user_class != '' THEN st.user_class ELSE COALESCE(cls.name, '') END AS resolved_class
+       FROM support_tickets st
+       LEFT JOIN centers c ON c.id = st.center_id
+       LEFT JOIN users u ON u.id = st.user_id
+       LEFT JOIN students stu ON stu.user_id = st.user_id
+       LEFT JOIN classes cls ON cls.id = stu.class_id
+       WHERE st.id=?`,
+      id
+    );
+    if (!ticket) fail(404, 'تیکت پشتیبانی یافت نشد');
+    let messages = all('SELECT * FROM support_messages WHERE ticket_id=? ORDER BY id ASC', id);
+    if (!messages.length) {
+      messages = [{
+        id: 0, ticket_id: id, sender_id: ticket.user_id, sender_name: ticket.user_name,
+        sender_role: ticket.user_role, is_staff: 0, body: ticket.description,
+        attachment_url: ticket.attachment_url || '', attachment_name: ticket.attachment_name || '',
+        created_at: ticket.created_at
+      }];
+      if (ticket.admin_note) {
+        messages.push({
+          id: 1, ticket_id: id, sender_id: 0, sender_name: 'پشتیبانی سامانه',
+          sender_role: 'admin', is_staff: 1, body: ticket.admin_note,
+          attachment_url: '', attachment_name: '', created_at: ticket.updated_at
+        });
+      }
+    }
+    return { ticket, messages };
+  });
+
+  r.post('/api/admin/support/tickets/:id/messages', A, (ctx) => {
+    const id = Number(ctx.params.id);
+    const ticket = get('SELECT * FROM support_tickets WHERE id=?', id);
+    if (!ticket) fail(404, 'تیکت پشتیبانی یافت نشد');
+    const body = String(ctx.body?.body || '').trim();
+    let attachmentUrl = '';
+    let attachmentName = '';
+    if (ctx.body?.file?.data) {
+      const saved = saveUpload(ctx.body.file, 8);
+      if (saved) {
+        attachmentUrl = `/uploads/${saved}`;
+        attachmentName = String(ctx.body.file.name || 'image.png').slice(0, 120);
+      }
+    }
+    if (!body && !attachmentUrl) fail(400, 'متن پاسخ یا تصویر را وارد کنید');
+    const senderName = ctx.user.full_name || 'پشتیبانی سامانه';
+    const res = run(
+      `INSERT INTO support_messages (ticket_id, sender_id, sender_name, sender_role, is_staff, body, attachment_url, attachment_name)
+       VALUES (?, ?, ?, 'admin', 1, ?, ?, ?)`,
+      id, ctx.user.id, senderName, body.slice(0, 2000), attachmentUrl, attachmentName
+    );
+    const allowed = new Set(['open', 'in_progress', 'resolved']);
+    const nextStatus = allowed.has(ctx.body?.status) ? ctx.body.status : (ticket.status === 'open' ? 'in_progress' : ticket.status);
+    const resolvedBy = nextStatus === 'resolved' ? ctx.user.id : ticket.resolved_by;
+    run(
+      `UPDATE support_tickets SET status=?, admin_note=?, resolved_by=?, updated_at=datetime('now') WHERE id=?`,
+      nextStatus, body.slice(0, 2000) || ticket.admin_note, resolvedBy, id
+    );
+    logAudit(ctx, 'support.reply', 'support_ticket', id, `${nextStatus}`);
+    return { ok: true, message: get('SELECT * FROM support_messages WHERE id=?', res.lastInsertRowid) };
+  });
+
+  r.put('/api/admin/support/tickets/:id', A, (ctx) => {
+    const id = Number(ctx.params.id);
+    const existing = get('SELECT * FROM support_tickets WHERE id=?', id);
+    if (!existing) fail(404, 'تیکت پشتیبانی یافت نشد');
+    const allowed = new Set(['open', 'in_progress', 'resolved']);
+    const status = allowed.has(ctx.body?.status) ? ctx.body.status : existing.status;
+    const adminNote = ctx.body?.admin_note !== undefined ? String(ctx.body.admin_note || '').slice(0, 2000) : existing.admin_note;
+    const resolvedBy = status === 'resolved' ? ctx.user.id : (status === 'open' ? null : existing.resolved_by);
+    run(
+      `UPDATE support_tickets SET status=?, admin_note=?, resolved_by=?, updated_at=datetime('now') WHERE id=?`,
+      status, adminNote, resolvedBy, id
+    );
+    logAudit(ctx, 'support.update', 'support_ticket', id, `${status}`);
+    return { ok: true, ticket: get('SELECT * FROM support_tickets WHERE id=?', id) };
+  });
+
+  // ---------- آمار بازدید اطلاعیه‌ها ----------
+  r.get('/api/admin/announcements/stats', A, () => {
+    const items = all(`
+      SELECT a.id, a.title, a.emoji, a.target_type, a.created_at,
+             COUNT(DISTINCT v.user_id) AS seen_count,
+             COUNT(DISTINCT CASE WHEN u.role='student' THEN v.user_id END) AS student_seen_count
+      FROM announcements a
+      LEFT JOIN announcement_views v ON v.announcement_id = a.id
+      LEFT JOIN users u ON u.id = v.user_id
+      GROUP BY a.id
+      ORDER BY a.id DESC
+      LIMIT 30
+    `);
+    return { items };
+  });
+
+  // ---------- تنظیمات امتیازهای دانش‌آموزان و آزمون برپا (مدیر کل) ----------
+  r.get('/api/admin/point-rules', A, (ctx) => {
+    const centers = all('SELECT id, name, slug FROM centers ORDER BY id');
+    const cid = Number(ctx.query.center_id) || centers[0]?.id || 1;
+    return { ...getPointRulesMeta(cid), centers };
+  });
+  r.put('/api/admin/point-rules', A, (ctx) => {
+    const centers = all('SELECT id, name, slug FROM centers ORDER BY id');
+    const cid = Number(ctx.body?.center_id) || centers[0]?.id || 1;
+    const rules = savePointRules(cid, ctx.body?.rules || ctx.body || {}, ctx.user.id);
+    logAudit(ctx, 'point_rules.update', 'center', cid, `به‌روزرسانی جدول امتیازها (جریمه خودکار: ${rules.auto_penalties_enabled ? 'فعال' : 'غیرفعال'})`);
+    return { ok: true, ...getPointRulesMeta(cid), rules, centers };
+  });
+  r.post('/api/admin/point-rules/sync-barpa', A, (ctx) => {
+    const centers = all('SELECT id, name, slug FROM centers ORDER BY id');
+    const cid = Number(ctx.body?.center_id) || centers[0]?.id || 1;
+    const res = syncAllBarpaPoints(cid);
+    logAudit(ctx, 'point_rules.sync_barpa', 'center', cid, `اعمال امتیاز برپا برای ${res.awarded_count} کارنامه (مجموع ${res.total_points} امتیاز)`);
+    return { ok: true, ...res };
   });
 }

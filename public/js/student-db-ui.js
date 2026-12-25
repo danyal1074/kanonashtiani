@@ -1,5 +1,5 @@
 // نمای مشترک «بانک دانش‌آموزان» برای پنل معلم و مشاور
-import { api, esc, fa, icon, setHead, empty, on, nameAvatar, $ } from './core.js';
+import { api, put, esc, fa, icon, setHead, empty, on, nameAvatar, $, modal, toast } from './core.js';
 
 export const TIER_LABEL = { decline: 'افت فاحش', followup: 'نیاز به پیگیری', onTrack: 'در مسیر' };
 export const TIER_BADGE = { decline: 'red', followup: 'orange', onTrack: 'green' };
@@ -17,6 +17,7 @@ export function makeStudentDbView({ base, title, subtitle }) {
       if (!p && !p2) return '<span class="sdb-nophone">ثبت نشده</span>';
       return `${p ? `<a class="sdb-phone" href="tel:${esc(p)}" title="تماس با والدین"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.2-1.2a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2z"/></svg> ${fa(p)}</a>` : ''}${p2 ? `<span class="sdb-phone2">${icon('user', { size: 13 })} ${fa(p2)}</span>` : ''}`;
     };
+    let lastRows = [];
     const load = async (first = false) => {
       const r = await api(`${base}/students-db?${qs()}`);
       if (first || !ready) {
@@ -25,7 +26,8 @@ export function makeStudentDbView({ base, title, subtitle }) {
         $('#dbSearch', el).value = q.q;
         bind();
       }
-      $('#dbBody', el).innerHTML = (r.rows || []).map(rowHtml).join('') || `<tr><td colspan="7"><div class="sdb-empty">${empty('users', 'دانش‌آموزی با این فیلترها پیدا نشد')}</div></td></tr>`;
+      lastRows = r.rows || [];
+      $('#dbBody', el).innerHTML = lastRows.map(rowHtml).join('') || `<tr><td colspan="8"><div class="sdb-empty">${empty('users', 'دانش‌آموزی با این فیلترها پیدا نشد')}</div></td></tr>`;
       $('#dbCount', el).textContent = `${fa(r.total || 0)} دانش‌آموز`;
       $('#dbRange', el).textContent = r.total ? `نمایش ${fa((r.offset ?? q.offset) + 1)} تا ${fa((r.offset ?? q.offset) + (r.rows || []).length)}` : '';
       const pages = Math.max(1, Math.ceil((r.total || 0) / q.limit));
@@ -46,6 +48,36 @@ export function makeStudentDbView({ base, title, subtitle }) {
         $('#dbClass', el).innerHTML = `<option value="">همهٔ کلاس‌ها</option>${(el._classes || []).filter((c) => !g || Number(c.grade) === Number(g)).map((c) => `<option value="${c.id}">${esc(c.name)} — پایه ${fa(c.grade)}</option>`).join('')}`;
       });
       $('#dbClear', el).onclick = () => { Object.assign(q, { q: '', grade: '', class_id: '', school: '', gender: '', tier: '', plan: '', attendance: '', study: '', avg: '', offset: 0 }); load(); };
+      on(el, 'click', '[data-dbcred]', (e, btn) => {
+        const s = lastRows.find((x) => Number(x.id) === Number(btn.dataset.dbcred));
+        if (!s) return;
+        modal({
+          title: `حساب و کد ملی — ${s.full_name}`,
+          body: `<form id="dbCredForm" class="stack" style="gap:10px">
+            <div class="tiny muted">نام کاربری: <code dir="ltr">${esc(s.username || '—')}</code> • رمز فعلی: <code dir="ltr">${esc(s.known_password || 'ثبت‌نشده')}</code></div>
+            <div class="field"><label>کد ملی (۱۰ رقم)</label><input class="input" name="national_code" dir="ltr" maxlength="10" value="${esc(s.national_code || '')}" placeholder="مثلاً 0691450031"></div>
+            <div class="field"><label>رمز عبور جدید (در صورت نیاز به تغییر)</label><input class="input" name="password" dir="ltr" minlength="4" placeholder="خالی بگذارید اگر تغییر نمی‌دهید"></div>
+            <button class="btn primary" type="submit">ذخیره تغییرات</button>
+          </form>`,
+          onOpen: (m) => {
+            $('#dbCredForm', m).onsubmit = async (ev) => {
+              ev.preventDefault();
+              const fd = new FormData(ev.target);
+              try {
+                await put(`${base}/students-db/${s.id}/credentials`, {
+                  national_code: fd.get('national_code'),
+                  password: fd.get('password')
+                });
+                toast('کد ملی / رمز عبور ذخیره شد', 'ok');
+                m.closest('.modal-back')?.querySelector('.x')?.click();
+                load();
+              } catch (err) {
+                toast(err.message || 'خطا در ذخیره اطلاعات', 'err');
+              }
+            };
+          }
+        });
+      });
       on(el, 'click', '[data-dbpage]', (_e, b) => { q.offset = Math.max(0, Number(b.dataset.dbpage)) * q.limit; load(); });
       on(el, 'click', '[data-dbtier]', (_e, b) => { q.tier = b.dataset.dbtier; q.offset = 0; $('#dbTier', el).value = q.tier; load(); });
     };
@@ -75,7 +107,7 @@ export function makeStudentDbView({ base, title, subtitle }) {
             <div class="sdb-filter"><label>میانگین آزمون</label><select id="dbAvg"><option value="">همه</option><option value="low">زیر ۵۰٪</option><option value="mid">۵۰ تا ۷۰٪</option><option value="high">بالای ۷۰٪</option></select></div>
           </div>
           <div class="sdb-meta"><b id="dbCount"></b><span id="dbRange"></span></div>
-          <div class="sdb-table-wrap"><table class="sdb-table"><thead><tr><th>دانش‌آموز</th><th>تماس</th><th>پایه و کلاس</th><th>وضعیت مسیر</th><th>میانگین</th><th>مطالعه و حضور</th><th>برنامه و تکلیف</th></tr></thead><tbody id="dbBody"></tbody></table></div>
+          <div class="sdb-table-wrap"><table class="sdb-table"><thead><tr><th>دانش‌آموز</th><th>تماس</th><th>پایه و کلاس</th><th>حساب و رمز</th><th>وضعیت مسیر</th><th>میانگین</th><th>مطالعه و حضور</th><th>برنامه و تکلیف</th></tr></thead><tbody id="dbBody"></tbody></table></div>
           <div class="sdb-pager" id="dbPager"></div>
         </section>
       </div>`;
@@ -84,6 +116,7 @@ export function makeStudentDbView({ base, title, subtitle }) {
       <td><a class="sdb-student" href="#/students/${s.id}">${nameAvatar(s.full_name)}<span><b>${esc(s.full_name)}</b><small>کد ملی ${fa(s.national_code || '—')}</small></span></a></td>
       <td>${phoneHtml(s)}</td>
       <td><span class="sdb-grade">پایه ${fa(s.grade)}</span><small class="sdb-class">${esc(s.class_name || 'بدون کلاس')}</small>${s.school ? `<small class="sdb-school">${esc(s.school)}</small>` : ''}</td>
+      <td><div class="tiny">کاربر: <code dir="ltr">${esc(s.username || '—')}</code></div><div class="tiny muted">رمز: <code dir="ltr">${esc(s.known_password || 'ثبت‌نشده')}</code></div><button type="button" class="btn ghost sm" style="margin-top:4px;padding:2px 8px;font-size:11px" data-dbcred="${s.id}">ویرایش رمز / کد ملی</button></td>
       <td>${tierBadge(s.tier)}${s.reasons?.length ? `<div class="sdb-reason">${esc(s.reasons[0])}</div>` : ''}</td>
       <td><b class="sdb-avg">${s.avg == null ? '—' : fa(s.avg) + '٪'}</b>${s.class_avg == null ? '' : `<small class="sdb-sub">کلاس ${fa(s.class_avg)}٪</small>`}</td>
       <td><span class="sdb-mini">${fa(s.study_min)} دقیقه</span><span class="sdb-mini ${s.attendance_rate != null && s.attendance_rate < 80 ? 'bad' : ''}">${s.attendance_rate == null ? 'حضور —' : 'حضور ' + fa(s.attendance_rate) + '٪'}</span></td>

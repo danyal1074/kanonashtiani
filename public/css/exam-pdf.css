@@ -1,0 +1,14 @@
+/* PDF pages stay inside an exam; scrolling outside the viewer is never horizontal. */
+roshd-exam-pdf { display:block; min-width:0; max-width:100%; margin-top:12px; }
+.epdf { min-width:0; max-width:100%; display:grid; gap:9px; }
+.epdf-toolbar { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr); align-items:center; gap:6px; padding:6px; background:var(--bg); border:1px solid var(--line); border-radius:12px; }
+.epdf-toolbar .btn, .epdf-zoom .btn { min-width:0; min-height:42px; white-space:normal; padding:6px 8px; line-height:1.55; font-size:12px; text-align:center; }
+.epdf-page { min-width:0; text-align:center; font-size:12px; font-weight:800; overflow-wrap:anywhere; }
+.epdf-zoom { display:flex; justify-content:center; flex-wrap:wrap; gap:6px; }
+.epdf-zoom .btn { min-width:42px; }
+.epdf-viewport { direction:ltr; min-width:0; max-width:100%; overflow:auto; overscroll-behavior-x:contain; scroll-margin-top:90px; padding:8px; background:#e9eef5; border:1px solid var(--line); border-radius:12px; }
+.epdf-viewport [data-pdf-canvas] { min-width:0; }
+.epdf-viewport canvas { display:block; max-width:none!important; margin:0 auto; background:white; box-shadow:0 2px 6px #0001; }
+.epdf-status { direction:rtl; text-align:center; padding:18px 8px; color:var(--ink); font-size:13px; overflow-wrap:anywhere; }
+.epdf [hidden] { display:none!important; }
+.epdf-bottom { background:transparent; }

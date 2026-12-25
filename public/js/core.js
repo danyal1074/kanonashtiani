@@ -129,7 +129,7 @@ export async function api(path, { method = 'GET', body, headers = {}, onUploadPr
   try { data = await res.json(); } catch { /* بدون بدنه */ }
   if (res.status === 401 && !path.startsWith('/api/auth') && path !== '/api/me') { state.me = null; location.hash = '#/login'; throw new Error(data?.error || 'لطفاً دوباره وارد شوید'); }
   if (res.status === 423) { window.dispatchEvent(new Event('roshd:locked')); }
-  if (!res.ok) throw new Error(data?.error || 'خطا در ارتباط با سرور');
+  if (!res.ok) { const error = new Error(data?.error || 'خطا در ارتباط با سرور'); error.status = res.status; throw error; }
   return data;
 }
 export const post = (p, body) => api(p, { method: 'POST', body: body || {} });
@@ -173,24 +173,32 @@ export async function busy(btn, fn) {
   try { return await fn(); } catch (e) { toast(e.message, 'err'); } finally { if (btn && btn.isConnected) { btn.disabled = false; btn.classList.remove('is-busy'); btn.innerHTML = old; } }
 }
 
-export function toast(msg, type = '', ms = 3400) {
-  let box = $('.toasts');
-  if (!box) { box = document.createElement('div'); box.className = 'toasts'; document.body.append(box); }
+export function toast(msg, type = '', ms = 3400, opts = {}) {
+  const topCenter = !!opts.topCenter;
+  const closable = opts.closable !== false;
+  const sel = topCenter ? '.toasts-top-center' : '.toasts';
+  let box = $(sel);
+  if (!box) {
+    box = document.createElement('div');
+    box.className = topCenter ? 'toasts-top-center' : 'toasts';
+    document.body.append(box);
+  }
   const t = document.createElement('div');
   t.className = `toast ${type}`;
   t.setAttribute('role', type === 'err' ? 'alert' : 'status');
-  t.innerHTML = `${icon(type === 'ok' ? 'check-circle' : type === 'err' ? 'alert' : 'info', { size: 18 })} <span class="toast-msg">${esc(String(msg).trim())}</span><button type="button" class="toast-x" aria-label="بستن اعلان">${icon('x', { size: 14 })}</button>`;
+  t.innerHTML = `${icon(type === 'ok' ? 'check-circle' : type === 'err' ? 'alert' : 'info', { size: 18 })} <span class="toast-msg">${esc(String(msg).trim())}</span>${closable ? `<button type="button" class="toast-x" aria-label="بستن اعلان">${icon('x', { size: 14 })}</button>` : ''}`;
   const dismiss = () => {
     if (t.classList.contains('is-leaving')) return;
     t.classList.add('is-leaving');
     setTimeout(() => t.remove(), 220);
   };
-  t.querySelector('.toast-x').onclick = dismiss;
+  const xBtn = t.querySelector('.toast-x');
+  if (xBtn) xBtn.onclick = dismiss;
   box.append(t);
   setTimeout(dismiss, ms);
 }
 
-export function modal({ title, body, wide = false, actions = [], onOpen }) {
+export function modal({ title, body, wide = false, actions = [], onOpen, initialFocus }) {
   return new Promise((resolve) => {
     const trigger = document.activeElement;
     const back = document.createElement('div');
@@ -237,7 +245,7 @@ export function modal({ title, body, wide = false, actions = [], onOpen }) {
       } else close(a.value ?? true);
     });
     onOpen?.(back.querySelector('.modal'), close);
-    (back.querySelector('.modal-body input, .modal-body select, .modal-body textarea') || back.querySelector('[data-act]:last-child') || back.querySelector('[data-close]'))?.focus({ preventScroll: true });
+    ((initialFocus && back.querySelector(initialFocus)) || back.querySelector('.modal-body input, .modal-body select, .modal-body textarea') || back.querySelector('[data-act]:last-child') || back.querySelector('[data-close]'))?.focus({ preventScroll: true });
   });
 }
 export const confirmBox = (msg, label = 'بله', cls = 'red') => modal({ title: 'تأیید', body: `<p style="margin:0">${msg}</p>`, actions: [{ label: 'انصراف', cls: 'ghost', value: false }, { label, cls, value: true }] });

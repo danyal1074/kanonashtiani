@@ -1,7 +1,9 @@
+import { examEditInfo, editExam } from '../exam-edit.js';
 import {assignExamSections} from '../exam-scoring.js';
 import registerExamAttachments, { resolveExamAttachments } from '../exam-attachments.js';
 import { ACTIVE_STUDENT_SQL } from '../student-roster.js';
 import { readAttendance, saveAttendance } from '../attendance.js';
+import { getPointRules } from '../point-rules.js';
 // پنل معلم
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,6 +18,7 @@ import { ensureOnlineTable, listTeacherOnlineClasses, startOnlineClass, createOn
 import { sendSms, smsProvider } from '../sms.js';
 import { generateExamQuestions, extractTextExamFromBookPages } from '../exam-ai.js';
 import { buildInsights, filterInsights } from '../student-db.js';
+import { getUserKnownPassword, saveUserPasswordVault } from '../credentials-vault.js';
 import { counselorScope, withinCounselorScope } from '../counselor-access.js';
 
 const T = { roles: ['teacher'] };
@@ -442,7 +445,8 @@ export default function register(r) {
     if (Math.abs(amount) > 100) fail(400, 'حداکثر ۱۰۰ امتیاز در هر ثبت مجاز است');
     const reason = clampStr(ctx.body?.reason, 120) || (amount > 0 ? 'امتیاز مثبت معلم' : 'امتیاز منفی معلم');
     const category = amount > 0 ? 'امتیاز مثبت معلم' : 'امتیاز منفی معلم';
-    addPoints(st.id, amount * 2, category, `${reason} — ${ctx.user.full_name} (ضریب ۲)`, null);
+    const mult = getPointRules(ctx.user.center_id).teacher_multiplier;
+    addPoints(st.id, amount * mult, category, `${reason} — ${ctx.user.full_name}${mult !== 1 ? ` (ضریب ${mult})` : ''}`, null);
     return { ok: true, student: st.full_name, amount, total: totalPoints(st.id) };
   });
 
@@ -563,7 +567,10 @@ export default function register(r) {
     return all(`SELECT a.*, c.name class_name, c.grade,
       (SELECT COUNT(*) FROM students s JOIN users u ON u.id=s.user_id WHERE s.class_id=a.class_id AND u.active=1) total,
       (SELECT COUNT(*) FROM submissions sb WHERE sb.assignment_id=a.id) submitted,
-      (SELECT COUNT(*) FROM submissions sb WHERE sb.assignment_id=a.id AND sb.late=1) late
+      (SELECT COUNT(*) FROM submissions sb WHERE sb.assignment_id=a.id AND sb.late=1) late,
+      (SELECT COUNT(*) FROM submissions sb WHERE sb.assignment_id=a.id AND sb.review_status='approved') approved,
+      (SELECT COUNT(*) FROM submissions sb WHERE sb.assignment_id=a.id AND sb.review_status='needs_revision') needs_revision,
+      (SELECT COUNT(*) FROM submissions sb WHERE sb.assignment_id=a.id AND COALESCE(sb.review_status,'') NOT IN ('approved','needs_revision')) pending
       FROM assignments a JOIN classes c ON c.id=a.class_id WHERE a.class_id IN (${cls.map(() => '?').join(',')}) ORDER BY a.deadline DESC`, ...cls.map((c) => c.id));
   });
   r.post('/api/teacher/assignments', T, (ctx) => {
@@ -642,7 +649,7 @@ export default function register(r) {
     const comment = clampStr(ctx.body.teacher_comment, 1000) || null;
     run(`UPDATE submissions SET review_status=?, teacher_comment=?, reviewed_at=datetime('now'), reviewed_by=? WHERE id=?`,
       status, comment, ctx.user.id, sub.id);
-    return { ok: true, review_status: status, teacher_comment: comment };
+    return { ok: true, ...get('SELECT review_status, teacher_comment, reviewed_at FROM submissions WHERE id=?', sub.id) };
   });
   r.get('/api/teacher/homework-uploads', T, (ctx) => {
     const rows = all(`SELECT h.*, u.full_name student_name, c.name class_name, c.grade
@@ -778,7 +785,7 @@ export default function register(r) {
     const ids = classes.map((c) => c.id);
     const ph = ids.map(() => '?').join(',') || 'NULL';
     return {
-      submissions: get(`SELECT COUNT(*) n FROM submissions sb JOIN assignments a ON a.id=sb.assignment_id WHERE a.class_id IN (${ph}) AND (sb.review_status IS NULL OR sb.review_status='')`, ...ids).n,
+      submissions: get(`SELECT COUNT(*) n FROM submissions sb JOIN assignments a ON a.id=sb.assignment_id WHERE a.class_id IN (${ph}) AND COALESCE(sb.review_status,'') NOT IN ('approved','needs_revision')`, ...ids).n,
       essays: get(`SELECT COUNT(*) n FROM exam_text_answers t JOIN exams e ON e.id=t.exam_id WHERE e.created_by=? AND t.graded_at IS NULL`, ctx.user.id).n,
       attendance: get(`SELECT COUNT(*) n FROM classes c WHERE c.id IN (${ph}) AND NOT EXISTS (SELECT 1 FROM attendance a WHERE a.class_id=c.id AND a.date=?)`, ...ids, ymd()).n,
     };
@@ -988,7 +995,11 @@ export default function register(r) {
     if (staff && ctx.user.role !== 'admin' && Number(e.center_id) !== Number(ctx.user.center_id || 1)) fail(404, 'آزمون یافت نشد');
     return e;
   };
-  r.get('/api/teacher/exams/:id', EXAM, (ctx) => examWithResults(ownExam(ctx)));
+  r.get('/api/teacher/exams/:id', EXAM, (ctx) => {
+    const e=ownExam(ctx);
+    return {...examWithResults(e),edit_info:examEditInfo(e),editable_classes:examClasses(ctx.user).map(c=>({id:c.id,name:c.name,grade:c.grade}))};
+  });
+  r.put('/api/teacher/exams/:id', EXAM, (ctx) => editExam(ownExam(ctx),ctx.user,ctx.body||{},classForStaff,parseQuestions));
   // لینک اختصاصی آزمون (برای پوستر اطلاع‌رسانی)
   r.post('/api/teacher/exams/:id/share', STAFF, (ctx) => {
     const e = ownExam(ctx);
@@ -1112,12 +1123,36 @@ export default function register(r) {
     const data = teacherInsights(ctx);
     return { ...data, counts: { decline: data.students.filter((s) => s.tier === 'decline').length, followup: data.students.filter((s) => s.tier === 'followup').length, onTrack: data.students.filter((s) => s.tier === 'onTrack').length } };
   });
+  r.put('/api/teacher/students-db/:id/credentials', T, async (ctx) => {
+    const sid = Number(ctx.params.id);
+    const stu = get("SELECT id, center_id, national_code FROM users WHERE id=? AND role='student'", sid);
+    if (!stu || stu.center_id !== ctx.user.center_id) fail(404, 'دانش‌آموز یافت نشد');
+    if (ctx.body?.national_code !== undefined) {
+      const nc = toEnDigits(String(ctx.body.national_code || '')).replace(/\s+/g, '');
+      if (nc && !/^\d{10}$/.test(nc)) fail(400, 'کد ملی باید ۱۰ رقم باشد');
+      if (nc) {
+        const dup = get('SELECT id FROM users WHERE national_code=? AND id!=?', nc, sid);
+        if (dup) fail(400, 'این کد ملی قبلاً برای کاربر دیگری ثبت شده است');
+      }
+      run('UPDATE users SET national_code=? WHERE id=?', nc || null, sid);
+    }
+    const pw = String(ctx.body?.password || '').trim();
+    if (pw) {
+      if (pw.length < 4) fail(400, 'رمز عبور باید حداقل ۴ کاراکتر باشد');
+      const hash = await hashPasswordAsync(pw);
+      run('UPDATE users SET password_hash=?, must_change_password=0 WHERE id=?', hash, sid);
+      saveUserPasswordVault(sid, pw);
+    }
+    return { ok: true, known_password: getUserKnownPassword(sid) || '' };
+  });
+
   r.get('/api/teacher/students-db', T, (ctx) => {
     const data = teacherInsights(ctx);
     const rows = filterInsights(data, ctx.query);
     const limit = Math.min(100, Math.max(1, Number(ctx.query.limit) || 50));
     const offset = Math.max(0, Number(ctx.query.offset) || 0);
-    return { total: rows.length, rows: rows.slice(offset, offset + limit), classes: data.classes, schools: [...new Set(data.students.map((x) => x.school).filter(Boolean))].sort(), counts: {
+    const paged = rows.slice(offset, offset + limit).map((x) => ({ ...x, known_password: getUserKnownPassword(x.id) || '' }));
+    return { total: rows.length, rows: paged, classes: data.classes, schools: [...new Set(data.students.map((x) => x.school).filter(Boolean))].sort(), counts: {
       decline: data.students.filter((s) => s.tier === 'decline').length,
       followup: data.students.filter((s) => s.tier === 'followup').length,
       onTrack: data.students.filter((s) => s.tier === 'onTrack').length,
@@ -1145,8 +1180,8 @@ export default function register(r) {
     const b = ctx.body;
     const full_name = clampStr(b.full_name, 80);
     if (!full_name) fail(400, 'نام و نام خانوادگی را وارد کنید');
-    const national_code = normalizeNationalCode(b.national_code);
-    if (!isValidNationalCode(national_code)) fail(400, 'کد ملی ۱۰ رقمی معتبر نیست');
+    const national_code = String(b.national_code ?? '').trim() ? normalizeNationalCode(b.national_code) : null;
+    if (national_code !== null && !isValidNationalCode(national_code)) fail(400, 'کد ملی ۱۰ رقمی معتبر نیست');
 
     const cls = ownClass(ctx.user.id, b.class_id);
 
@@ -1170,8 +1205,8 @@ export default function register(r) {
     const gender = b.gender === 'f' ? 'f' : 'm';
     const customUser = toEnDigits(clampStr(b.username || '', 40)).trim().toLowerCase() || national_code;
     const customPass = String(b.password || '');
-    if (!/^[a-zA-Z0-9_.-]{3,40}$/.test(customUser)) fail(400, 'نام کاربری باید ۳ تا ۴۰ حرف انگلیسی/عدد باشد');
-    if (customPass && customPass.length < 4) fail(400, 'رمز عبور باید حداقل ۴ کاراکتر باشد');
+    if (!customUser || !/^[a-zA-Z0-9_.-]{3,40}$/.test(customUser)) fail(400, 'نام کاربری باید ۳ تا ۴۰ حرف انگلیسی/عدد باشد');
+    if ((!national_code && !customPass) || (customPass && customPass.length < 4)) fail(400, 'رمز عبور باید حداقل ۴ کاراکتر باشد');
     const dupUser = get("SELECT id FROM users WHERE role='student' AND (username=? OR national_code=?) AND id<>?", customUser, customUser, -1);
     if (dupUser) fail(400, 'این نام کاربری قبلاً برای دانش‌آموز دیگری استفاده شده است');
 
@@ -1235,7 +1270,8 @@ export default function register(r) {
     const s = ownStudent(ctx.user.id, ctx.params.id);
     const amount = Math.round(Number(ctx.body.amount));
     if (!amount || Math.abs(amount) > 20) fail(400, 'امتیاز باید بین ۲۰- و ۲۰ باشد');
-    addPoints(s.id, amount * 2, 'فعالیت', clampStr(ctx.body.reason, 200) || (amount > 0 ? 'فعالیت کلاسی' : 'تذکر کلاسی'));
+    const mult = getPointRules(ctx.user.center_id).teacher_multiplier;
+    addPoints(s.id, amount * mult, 'فعالیت', clampStr(ctx.body.reason, 200) || (amount > 0 ? 'فعالیت کلاسی' : 'تذکر کلاسی'));
     return { ok: true };
   });
 
@@ -1273,6 +1309,12 @@ export default function register(r) {
   // ---------- ویدیو و جزوه ----------
   const ALLOWED_MAT_EXT = new Set(['.pdf', '.mp4', '.mov', '.mkv', '.avi', '.webm', '.m4v', '.jpg', '.jpeg', '.png', '.webp', '.zip', '.rar', '.7z', '.doc', '.docx', '.ppt', '.pptx', '.xls', '.xlsx', '.txt', '.mp3', '.wav', '.m4a']);
 
+  const materialFileName = (url) => {
+    if (!url?.startsWith('/uploads/')) return null;
+    const name = url.slice('/uploads/'.length);
+    if (!name || name === '.' || name === '..' || /[\\/%\0]/.test(name)) fail(400, 'مسیر فایل معتبر نیست');
+    return name;
+  };
   r.get('/api/teacher/materials', T, (ctx) => all('SELECT * FROM materials WHERE center_id=? ORDER BY id DESC', ctx.user.center_id));
   r.post('/api/teacher/materials', T, (ctx) => {
     const b = ctx.body;
@@ -1283,6 +1325,7 @@ export default function register(r) {
     let size = null;
     if (b.file) { const name = saveUpload(b.file, 50); url = `/uploads/${name}`; size = Math.round(Buffer.byteLength(b.file.data) * 0.75 / 1024); }
     if (!url || !/^(https?:\/\/|\/uploads\/)/.test(url)) fail(400, 'فایل یا لینک معتبر لازم است');
+    materialFileName(url);
     const classId = b.class_id ? ownClass(ctx.user.id, b.class_id).id : null;
     const grade = classId ? get('SELECT grade FROM classes WHERE id=?', classId).grade : (Number(b.grade) || null);
     const res = run('INSERT INTO materials (center_id, grade, class_id, subject, title, kind, url, size_kb) VALUES (?,?,?,?,?,?,?,?)', ctx.user.center_id, grade, classId, clampStr(b.subject, 40), title, kind, url, size);
@@ -1406,6 +1449,8 @@ export default function register(r) {
     try { decodedName=decodeURIComponent(rawName); } catch { fail(400,'نام فایل معتبر نیست'); }
     const ext = path.extname(decodedName).toLowerCase();
     if (!ALLOWED_MAT_EXT.has(ext)) fail(400, 'پسوند فایل مجاز نیست');
+    const mime = String(ctx.req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+    if (mime === 'text/plain' && ext !== '.txt') fail(415, 'نوع محتوای فایل معتبر نیست');
     fs.mkdirSync(UPLOAD_DIR, { recursive: true });
     const outName = `${Date.now()}_${crypto.randomBytes(6).toString('hex')}${ext}`;
     const outPath = path.join(UPLOAD_DIR, outName);
@@ -1435,9 +1480,10 @@ export default function register(r) {
   r.del('/api/teacher/materials/:id', T, (ctx) => {
     const m = get('SELECT * FROM materials WHERE id=? AND center_id=?', Number(ctx.params.id), ctx.user.center_id);
     if (!m) fail(404, 'فایل یافت نشد');
+    const fileName = materialFileName(m.url);
     run('DELETE FROM materials WHERE id=?', m.id);
-    if (m.url?.startsWith('/uploads/')) {
-      try { fs.unlinkSync(path.join(UPLOAD_DIR, m.url.slice('/uploads/'.length))); } catch {}
+    if (fileName && !get('SELECT 1 FROM materials WHERE url=?', m.url)) {
+      try { fs.unlinkSync(path.join(UPLOAD_DIR, fileName)); } catch {}
     }
     return { ok: true };
   });

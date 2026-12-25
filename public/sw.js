@@ -1,5 +1,5 @@
 // کارگر سرویس محافظه‌کار: فقط دارایی‌های ایستا. HTML، ورود و API کش نمی‌شوند.
-const CACHE = 'roshd-static-v29';
+const CACHE = 'roshd-static-v34';
 const PRECACHE = [
   '/manifest.webmanifest',
   '/icons/icon-192.png',
@@ -17,7 +17,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key)))).then(() => self.clients.claim()));
 });
 
-const STATIC = /\.(?:css|js|woff2|png|jpe?g|webp|svg|ico|webmanifest)$/i;
+const STATIC = /\.(?:css|mjs|js|woff2|png|jpe?g|webp|svg|ico|webmanifest)$/i;
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;

@@ -1,9 +1,9 @@
 import {comprehensiveAnalysisHtml} from './comprehensive-report.js';
 import {examSubjectsHtml} from './exam-subjects.js';
-import { examFilesHtml } from './exam-builder-utils.js';
+import { examFilesHtml } from './exam-builder-utils.js?v=20261224-pdf';
 import { studentAvatarAsset } from './student-avatars.js';
 import { studentExamCenterView } from './exam-center-student.js';
-import { studentHooshStudioView, studentHooshExamView } from './hoosh-student.js?v=20261211c';
+import { studentHooshStudioView, studentHooshExamView } from './hoosh-student.js?v=20261224-no-points';
 matchMedia('(min-width:1100px)').addEventListener('change', () => {
   if (document.body.classList.contains('student-ui')) document.querySelector('.scrim')?.click();
 });
@@ -156,9 +156,9 @@ async function exams(el) {
   const list = await api('/api/student/exams');
   const open = list.filter((e) => e.percent == null), done = list.filter((e) => e.percent != null);
   const card = (e) => `<div class="card ${e.percent == null ? 'tint-violet' : ''}"><div class="row" style="align-items:flex-start">${subjBubble(e.subject)}<div class="grow">
-    <h3 style="font-size:16px">${esc(e.title)}</h3><div class="tiny muted">${esc(e.teacher || '')} • ${fa(e.qcount)} سؤال •  ${fa(e.duration_min)} دقیقه</div></div>
+    <h3 style="font-size:16px">${esc(e.title)}</h3><div class="tiny muted">${esc(e.teacher || '')} • ${fa(e.qcount)} سؤال • ${fa(e.duration_min)} دقیقه</div>${e.starts_at ? `<div class="tiny muted" style="margin-top:4px">🕒 شروع آزمون: ${jdate(e.starts_at, { weekday: true })} ساعت ${jtime(e.starts_at)}</div>` : ''}${e.deadline ? `<div class="tiny muted" style="margin-top:2px">⏳ مهلت شرکت: ${jdate(e.deadline, { weekday: true })} ساعت ${jtime(e.deadline)}</div>` : ''}</div>
     ${e.percent != null ? `<div class="center"><div style="font-size:22px;font-weight:900;color:var(--primary)">${pct(e.percent)}</div><div class="tiny muted">${sgn(e.points)} امتیاز</div></div>` : ''}</div>
-    <div class="row" style="justify-content:flex-end;margin-top:12px">${e.percent == null ? `<a class="btn" href="#/exam/${e.id}">${e.started_at ? ' ادامه آزمون' : ' شروع آزمون'}</a>` : `<a class="btn ghost sm" href="#/results/${e.id}">${icon('file-text', { size: 16 })} مشاهده کارنامه</a>`}</div></div>`;
+    <div class="row wrap" style="justify-content:space-between;align-items:center;margin-top:12px">${e.percent == null && e.deadline ? cdHtml(e.deadline) : '<span></span>'}${e.percent == null ? `<a class="btn" href="#/exam/${e.id}">${e.started_at ? ' ادامه آزمون' : ' شروع آزمون'}</a>` : `<a class="btn ghost sm" href="#/results/${e.id}">${icon('file-text', { size: 16 })} مشاهده کارنامه</a>`}</div></div>`;
   el.innerHTML = `<h3 style="margin-bottom:12px"> آزمون‌های در انتظار (${fa(open.length)})</h3><div class="grid c3">${open.map(card).join('') || `<div class="card">${empty('sparkles', 'آزمون جدیدی نداری')}</div>`}</div>
     <h3 style="margin:24px 0 12px">${icon('check-circle', { size: 16 })} آزمون‌های داده‌شده</h3><div class="grid c3">${done.map(card).join('') || `<div class="card">${empty('inbox', 'هنوز آزمونی نداده‌ای')}</div>`}</div>`;
 }
@@ -738,6 +738,7 @@ async function profile(el, _p, me) {
         <div class="field"><label>تاریخ تولد</label><input class="input ltr" name="birth_date" value="${esc(d.info.birth_date || '')}" placeholder="1390/01/01"></div>
         <div class="field"><label>نام پدر</label><input class="input" name="father_name" value="${esc(d.info.father_name || '')}"></div>
         <div class="field"><label>نام مادر</label><input class="input" name="mother_name" value="${esc(d.info.mother_name || '')}"></div>
+        <div class="field"><label>جنسیت</label><select class="input" name="gender"><option value="m" ${d.info.gender === 'm' ? 'selected' : ''}>پسر</option><option value="f" ${d.info.gender === 'f' ? 'selected' : ''}>دختر</option></select></div>
         <div class="field"><label>موبایل والدین</label><input class="input ltr" name="phone" value="${esc(d.info.parent_phone || '')}" placeholder="09..."></div>
         <div class="field"><label>موبایل دوم</label><input class="input ltr" name="phone2" value="${esc(d.info.phone2 || '')}" placeholder="09..."></div>
       </div>

@@ -2,6 +2,7 @@
 // fail closed; an authenticated session alone never grants private-file access.
 import { all, get } from './db.js';
 import { canReadStudentReport } from './record-access.js';
+import { canAccessGroup } from './group-access.js';
 
 export function canReadUpload(user, name) {
   if (!user || !name || /[\\/\0]/.test(name)) return false;
@@ -34,6 +35,10 @@ export function canReadUpload(user, name) {
   if (hwUploads.length) return hwUploads.some(h => user.role === 'admin' || (user.center_id === h.center_id && (user.role === 'manager' || user.id === h.student_id || user.id === h.teacher_id)));
   const compReports = all('SELECT student_id,center_id FROM comprehensive_exam_reports WHERE file_path=? OR file_path=?',name,url);
   if (compReports.length) return compReports.some(r => user.role === 'admin' || (user.center_id === r.center_id && (user.role === 'manager' || user.id === r.student_id || canReadStudentReport(user, r.student_id))));
+  const groupMsgs = all('SELECT group_id FROM chat_group_messages WHERE (file_path=? OR file_path=?) AND deleted_at IS NULL', name, url);
+  if (groupMsgs.length) return groupMsgs.some(m => canAccessGroup(user, m.group_id));
+  const pvMsgs = all('SELECT from_id, to_id, center_id FROM chat_pv_messages WHERE (file_path=? OR file_path=?) AND deleted_at IS NULL', name, url);
+  if (pvMsgs.length) return pvMsgs.some(m => user.role === 'admin' || user.id === m.from_id || user.id === m.to_id || (user.role === 'manager' && user.center_id === m.center_id));
   if (user.role === 'admin') return true;
   const material = get('SELECT center_id,grade FROM materials WHERE url=?',url);
   if (material) {

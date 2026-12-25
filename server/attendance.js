@@ -2,6 +2,7 @@ import { ACTIVE_STUDENT_SQL } from './student-roster.js';
 import { all, get, run, tx } from './db.js';
 import { ymd, fail } from './util.js';
 import { addPoints } from './logic.js';
+import { getPointRules } from './point-rules.js';
 
 // Class authorization is performed by the calling teacher/counselor route.
 export function readAttendance(ctx, c) {
@@ -27,7 +28,8 @@ export function saveAttendance(ctx, c, { sms = true } = {}) {
       run(`INSERT INTO attendance (class_id, student_id, date, status, teacher_id) VALUES (?,?,?,?,?)
         ON CONFLICT(class_id, student_id, date) DO UPDATE SET status=excluded.status, teacher_id=excluded.teacher_id`, c.id, rec.student_id, date, rec.status, ctx.user.id);
       const ref = `abs:${c.id}:${date}`;
-      if (rec.status === 'absent') { absent++; addPoints(rec.student_id, -5, 'غیبت', `غیبت بدون اطلاع در کلاس ${c.name} (${date})`, ref); }
+      const absPts = getPointRules(ctx.user.center_id).class_absence;
+      if (rec.status === 'absent') { absent++; if (absPts < 0) addPoints(rec.student_id, absPts, 'غیبت', `غیبت بدون اطلاع در کلاس ${c.name} (${date})`, ref); }
       else { run('DELETE FROM points WHERE student_id=? AND ref=?', rec.student_id, ref); if (rec.status === 'excused') excused++; else if (rec.status === 'late') late++; else present++; }
     }
   });

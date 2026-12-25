@@ -3,6 +3,7 @@ import { readAttendance, saveAttendance } from '../attendance.js';
 // in the signed-in counselor's center; meetings and private notes also to their author.
 import { all, get, run, tx } from '../db.js';
 import { buildInsights, filterInsights, scopeMeta } from '../student-db.js';
+import { getUserKnownPassword, saveUserPasswordVault } from '../credentials-vault.js';
 import { fail, clampStr, toEnDigits, normalizeIranianMobile, hashPasswordAsync, ymd, addDays, weekStart, saveUpload } from '../util.js';
 import { sendSms, smsProvider } from '../sms.js';
 import { topicsFor } from '../topics.js';
@@ -948,6 +949,30 @@ export default function register(r) {
     const d = scopeMeta(buildInsights(ctx.user.center_id), { classIds: ids });
     return { ...d, counts: { decline: d.students.filter((s) => s.tier === 'decline').length, followup: d.students.filter((s) => s.tier === 'followup').length, onTrack: d.students.filter((s) => s.tier === 'onTrack').length } };
   });
+  r.put('/api/counselor/students-db/:id/credentials', C, async (ctx) => {
+    ensureCounselor(ctx);
+    const sid = Number(ctx.params.id);
+    const stu = get("SELECT id, center_id, national_code FROM users WHERE id=? AND role='student'", sid);
+    if (!stu || stu.center_id !== ctx.user.center_id) fail(404, 'دانش‌آموز یافت نشد');
+    if (ctx.body?.national_code !== undefined) {
+      const nc = toEnDigits(String(ctx.body.national_code || '')).replace(/\s+/g, '');
+      if (nc && !/^\d{10}$/.test(nc)) fail(400, 'کد ملی باید ۱۰ رقم باشد');
+      if (nc) {
+        const dup = get('SELECT id FROM users WHERE national_code=? AND id!=?', nc, sid);
+        if (dup) fail(400, 'این کد ملی قبلاً برای کاربر دیگری ثبت شده است');
+      }
+      run('UPDATE users SET national_code=? WHERE id=?', nc || null, sid);
+    }
+    const pw = String(ctx.body?.password || '').trim();
+    if (pw) {
+      if (pw.length < 4) fail(400, 'رمز عبور باید حداقل ۴ کاراکتر باشد');
+      const hash = await hashPasswordAsync(pw);
+      run('UPDATE users SET password_hash=?, must_change_password=0 WHERE id=?', hash, sid);
+      saveUserPasswordVault(sid, pw);
+    }
+    return { ok: true, known_password: getUserKnownPassword(sid) || '' };
+  });
+
   r.get('/api/counselor/students-db', C, (ctx) => {
     ensureCounselor(ctx);
     const ids = scopedClasses(ctx).map((x) => x.id);
@@ -955,7 +980,8 @@ export default function register(r) {
     const rows = filterInsights(d, ctx.query);
     const limit = Math.min(100, Math.max(1, Number(ctx.query.limit) || 50));
     const offset = Math.max(0, Number(ctx.query.offset) || 0);
-    return { total: rows.length, rows: rows.slice(offset, offset + limit), classes: d.classes, schools: [...new Set(d.students.map((x) => x.school).filter(Boolean))].sort(), counts: {
+    const paged = rows.slice(offset, offset + limit).map((x) => ({ ...x, known_password: getUserKnownPassword(x.id) || '' }));
+    return { total: rows.length, rows: paged, classes: d.classes, schools: [...new Set(d.students.map((x) => x.school).filter(Boolean))].sort(), counts: {
       decline: d.students.filter((s) => s.tier === 'decline').length,
       followup: d.students.filter((s) => s.tier === 'followup').length,
       onTrack: d.students.filter((s) => s.tier === 'onTrack').length,

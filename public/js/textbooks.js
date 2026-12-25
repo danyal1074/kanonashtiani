@@ -1,7 +1,7 @@
 import { api, $, esc, fa, en, gradeName, setHead, icon, state, toast } from './core.js';
 
 export async function textbooksView(el) {
-  setHead('کتاب‌های درسی', 'مطالعه ورق‌زن، یادداشت‌برداری صفحه‌ای و آزمون از فصل‌ها', '<a class="btn ghost sm" href="#/textbook-papers">برگه‌های تشریحی کلاس</a>');
+  setHead('کتاب‌های درسی', 'مطالعه ورق‌زن و یادداشت‌برداری صفحه‌ای', '<a class="btn ghost sm" href="#/textbook-papers">برگه‌های تشریحی کلاس</a>');
   const { books } = await api('/api/textbooks');
   const isTeacher = ['teacher', 'manager', 'admin'].includes(state.me?.user?.role);
   const grades = [...new Set(books.map((b) => b.grade))].sort((a, b) => a - b);
@@ -20,7 +20,6 @@ export async function textbooksView(el) {
           <p>${fa(book.chapters.length)} فصل · ${fa(book.printed_pages)} صفحهٔ کتاب</p>
           <div class="tb-book-actions">
             <a class="btn sm" href="#/textbooks/${book.id}">ورق‌زن و مطالعه ${icon('chevron-left', { size: 16 })}</a>
-            <a class="btn ghost sm" href="${isTeacher ? `#/question-bank/official?book=${encodeURIComponent(book.id)}` : `#/exam-center?tab=builder&book=${encodeURIComponent(book.id)}`}">آزمون فصل‌به‌فصل</a>
           </div>
         </div>
       </article>
@@ -67,7 +66,8 @@ export async function textbookView(el, { id }) {
   const chapters = book.chapters || [];
   let from = 1;
   let to = book.printed_pages;
-  let current = chapters[0]?.printed_start || 1;
+  const _reqPage = Number(new URLSearchParams(location.hash.split('?')[1] || '').get('page'));
+  let current = (Number.isInteger(_reqPage) && _reqPage >= 1 && _reqPage <= book.printed_pages) ? _reqPage : (chapters[0]?.printed_start || 1);
   let spread = window.innerWidth >= 1100;
   let zoomPct = 100;
   let drawMode = false;
