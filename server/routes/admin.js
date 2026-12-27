@@ -789,7 +789,7 @@ export default function register(r) {
     } catch {}
     const teachers = all("SELECT id, full_name FROM users WHERE role='teacher' AND center_id=? AND active=1 ORDER BY full_name", cid);
     const panel_classes = all('SELECT id, name, grade FROM classes WHERE center_id=? ORDER BY grade, name', cid);
-    return { enabled: classroomEnabled(), classes, teachers, panel_classes };
+    return { enabled: true, classes, teachers, panel_classes };
   });
 
   r.post('/api/admin/online-classes', A, async (ctx) => {
@@ -816,23 +816,8 @@ export default function register(r) {
     let row = null;
     try { row = get('SELECT * FROM online_classes WHERE id=? AND archived=0', id); } catch {}
     if (!row) fail(404, 'کلاس آنلاین یافت نشد');
-    if (!classroomEnabled()) fail(400, 'سامانه class.kanonashtiani.ir متصل نیست');
-    const start = (ext) => classroomCall('POST', '/integrations/kanoon/panel/classes/start', { externalId: ext });
-    try {
-      let out;
-      try {
-        out = await start(row.ext_id);
-      } catch (e) {
-        if (e instanceof ClassroomError && e.status === 404) {
-          await pushOnlineClass(row);
-          out = await start(row.ext_id);
-        } else throw e;
-      }
-      logAudit(ctx, 'online.join', 'online_class', id, `ورود مدیر کل به کلاس آنلاین: ${row.title || row.ext_id}`);
-      return out;
-    } catch (e) {
-      fail(502, e instanceof ClassroomError ? e.message : 'ارتباط با سامانهٔ class.kanonashtiani.ir برقرار نشد');
-    }
+    logAudit(ctx, 'online.join', 'online_class', id, `ورود مدیر کل به کلاس آنلاین: ${row.title || row.ext_id}`);
+    return { url: `#/room/oc-${row.id}` };
   });
 
   r.del('/api/admin/online-classes/:id', A, async (ctx) => {

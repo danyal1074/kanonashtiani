@@ -25,6 +25,8 @@ import registerTextbooks from './routes/textbooks.js';
 import registerTextbookExercises from './routes/textbook-exercises.js';
 import registerQuestionBank from './routes/question-bank.js';
 import registerGroups from './routes/groups.js';
+import registerClassroom from './routes/classroom.js';
+import { livekitEnabled } from './livekit.js';
 
 ensureOnlineTable();
 const PORT = Number(process.env.PORT || 3000);
@@ -39,10 +41,16 @@ const USER_LIMIT = { burst: Number(process.env.ROSHD_USER_BURST || 60), perSecon
 const IP_LIMIT = { burst: Number(process.env.ROSHD_IP_BURST || 3000), perSecond: Number(process.env.ROSHD_IP_RPS || 300) };
 const ALLOWED_ORIGINS = new Set((process.env.ROSHD_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean));
 
-const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' https: data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
+const LK_ORIGIN = (() => {
+  try {
+    const u = new URL(String(process.env.LIVEKIT_URL || 'wss://rtc.class.kanonashtiani.ir').replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:'));
+    return `${u.origin} ${u.origin.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:')}`;
+  } catch { return 'https://rtc.class.kanonashtiani.ir wss://rtc.class.kanonashtiani.ir'; }
+})();
+const CSP = `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' https: data: blob:; font-src 'self'; connect-src 'self' ${LK_ORIGIN}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'`;
 
 const router = new Router();
-[registerCommon, registerStudent, registerTeacher, registerManager, registerAdmin, registerCounselor, registerTextbooks, registerTextbookExercises, registerQuestionBank, registerGroups].forEach((r) => r(router));
+[registerCommon, registerStudent, registerTeacher, registerManager, registerAdmin, registerCounselor, registerTextbooks, registerTextbookExercises, registerQuestionBank, registerGroups, registerClassroom].forEach((r) => r(router));
 router.get('/api/health', { auth: false }, () => {
   get('SELECT 1 x'); // اتصال به پایگاه داده زنده است
   return { ok: true, uptime_s: Math.round((Date.now() - metrics.started) / 1000) };

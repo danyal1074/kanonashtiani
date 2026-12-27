@@ -108,15 +108,37 @@ export default function register(r) {
       const start = Date.parse(x.starts_at);
       const end = start + (Number(x.duration_min) || 60) * 60e3;
       return {
-        title: x.title, classId: 'local-' + x.id, joinUrl: x.room_url,
+        title: x.title, classId: 'os-' + x.id, joinUrl: '#/room/os-' + x.id,
         scheduledAt: x.starts_at, durationMinutes: Number(x.duration_min) || 60,
         subject: '', topic: x.class_name, grade: '',
         live: Date.now() >= start - 10 * 60e3 && Date.now() <= end,
         local: true,
       };
     }) : [];
-    if (!classroomEnabled()) return { enabled: true, classes: local };
-    try { return { enabled: true, classes: [...local, ...(await listClasses(ctx.user.id))] }; } catch (e) { classroomFail(e); }
+    const nativeClasses = info.class_id ? all(`SELECT o.id, o.title, o.subject, o.starts_at, o.duration_min, c.name class_name, c.grade, t.full_name teacher_name
+      FROM online_classes o
+      JOIN classes c ON c.id=o.class_id
+      JOIN users t ON t.id=o.teacher_id
+      WHERE o.class_id=? AND o.archived=0
+      ORDER BY o.id DESC LIMIT 30`, info.class_id).map((o) => {
+      const start = o.starts_at ? Date.parse(o.starts_at) : NaN;
+      const dur = (Number(o.duration_min) || 60) * 60e3;
+      const live = Number.isNaN(start) ? true : (Date.now() >= start - 15 * 60e3 && Date.now() <= start + dur + 30 * 60e3);
+      return {
+        title: o.title || `${o.class_name} — ${o.subject}`,
+        classId: 'oc-' + o.id,
+        joinUrl: '#/room/oc-' + o.id,
+        scheduledAt: o.starts_at,
+        durationMinutes: Number(o.duration_min) || 60,
+        subject: o.subject,
+        topic: o.class_name,
+        grade: o.grade,
+        teacherName: o.teacher_name,
+        live,
+        local: true,
+      };
+    }) : [];
+    return { enabled: true, classes: [...local, ...nativeClasses] };
   });
   
   // تحلیل توصیفی جامع پیشرفت (دانش‌آموز)
@@ -272,12 +294,14 @@ export default function register(r) {
     run("UPDATE online_attendance SET left_at=datetime('now') WHERE session_id=? AND user_id=? AND left_at IS NULL", Number(ctx.params.id), ctx.user.id);
     return { ok: true };
   });
-  // «ورود به کلاس»: بلیت یک‌بارمصرف را هنگام کلیک می‌گیرد و نشانی ورود را برمی‌گرداند (مرورگر به آن می‌رود)
+  // «ورود به کلاس»: ورود مستقیم به اتاق کلاس آنلاین داخل پنل رشد
   r.post('/api/student/online-classes/:classId/join', S, async (ctx) => {
-    const classId = String(ctx.params.classId);
-    if (!/^[0-9a-fA-F-]{36}$/.test(classId)) fail(404, 'این کلاس پیدا نشد');
+    const raw = String(ctx.params.classId || '');
+    if (/^(oc|os)-\d+$/.test(raw)) return { url: `#/room/${raw}` };
+    if (/^\d+$/.test(raw)) return { url: `#/room/oc-${raw}` };
+    if (!/^[0-9a-fA-F-]{36}$/.test(raw)) fail(404, 'این کلاس پیدا نشد');
     try {
-      const out = await joinTicket(ctx.user.id, classId);
+      const out = await joinTicket(ctx.user.id, raw);
       if (!ONLINE_URL_OK(out?.url)) fail(502, 'پاسخ نامعتبر از سامانهٔ کلاس آنلاین');
       return { url: out.url };
     } catch (e) { classroomFail(e); }

@@ -350,13 +350,11 @@ export default function register(r) {
     if (row.teacher_id !== ctx.user.id) fail(403, 'این کلاس متعلق به شما نیست');
     return await archiveOnlineClass(ctx.user.center_id, row.id);
   });
-  // شروع/ورود به کلاس در سامانهٔ کلاس مجازی کانون (بدون لاگین دوم)
+  // شروع/ورود به کلاس آنلاین مستقیم داخل پنل رشد
   r.post('/api/teacher/online-classes/:id/start', T, async (ctx) => {
-    try { return await startOnlineClass(ctx.user.center_id, ctx.params.id, ctx.user.id); }
-    catch (e) {
-      console.warn('[online-classes] start:', e.message);
-      fail(502, 'ارتباط با سامانهٔ کلاس مجازی برقرار نشد؛ چند دقیقه بعد دوباره تلاش کنید');
-    }
+    const row = get('SELECT id FROM online_classes WHERE id=? AND center_id=? AND archived=0', Number(ctx.params.id), ctx.user.center_id);
+    if (!row) fail(404, 'کلاس آنلاین پیدا نشد');
+    return { url: `#/room/oc-${row.id}` };
   });
   r.get('/api/teacher/overview', EXAM, (ctx) => {
     const t = ctx.user, today = ymd();

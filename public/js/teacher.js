@@ -1,4 +1,5 @@
 import {examSubjectsHtml} from './exam-subjects.js';
+import { classroomRoomView } from './classroom.js';
 import { examFilesHtml } from './exam-builder-utils.js?v=20261224-pdf';
 // پنل معلم
 import { teacherTimetable } from './timetable.js';
@@ -1400,4 +1401,5 @@ export const routes = [
   { path: '/messages/:id', view: messagesView },
   { path: '/announcements', view: announcementsView },
   { path: '/account', view: accountView },
+  { path: '/room/:id', view: classroomRoomView },
 ];

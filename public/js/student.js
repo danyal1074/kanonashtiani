@@ -40,6 +40,7 @@ import { messagesView, announcementsView, passwordCard, bindPassword } from './c
 import { gamesHub, mathRush, storyView } from './games.js';
 import { panelShop } from './shop.js';
 import { mountOnlineClasses } from './online-classes.js';
+import { classroomRoomView } from './classroom.js';
 import { textbooksView, textbookView } from './textbooks.js';
 import { exerciseView, attemptView, papersView, paperView } from './textbook-exercises.js';
 import * as L from './legacy.js';
@@ -876,6 +877,7 @@ const baseRoutes = [
   { path: '/counselor', view: L.counselor },
   { path: '/records', view: L.records },
   { path: '/barpa/:id', view: L.barpaView },
+  { path: '/room/:id', view: classroomRoomView },
 ];
 
 export const routes = baseRoutes.map(r => ({ ...r, view: async (el, params, me) => {

@@ -1,5 +1,6 @@
 // پنل مدیر کانون
 import * as L from './legacy.js';
+import { classroomRoomView } from './classroom.js';
 import { classSplitView } from './class-split.js';
 import { api, post, put, del, esc, fa, num, money, pct, $, $$, on, toast, busy, modal, confirmBox, setHead, avatar, nameAvatar, progress, empty, jdate, jtime, jshort,
   subjIcon, gradeName, dateField, readDate, fileToData, barChart, lineChart, donut, WEEKDAYS, addDays, formData, state, en, logoHtml, timeAgo, printOverlay, icon, hasIcon, JMONTHS } from './core.js';
@@ -2244,4 +2245,5 @@ export const routes = [
   { path: '/support', view: (el) => supportTicketsView(el, { apiBase: '/api/manager/support/tickets', title: 'پشتیبانی آنلاین کانون' }) },
   { path: '/messages/:id', view: messagesView },
   { path: '/account', view: accountView },
+  { path: '/room/:id', view: classroomRoomView },
 ];

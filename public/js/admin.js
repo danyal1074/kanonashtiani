@@ -1,4 +1,5 @@
 // پنل مدیریت کل سامانه: دسترسی یک‌کلیکی به پنل همه نقش‌ها، مدیریت کامل کاربران، مانیتورینگ زنده، اعلان و پیامک، تنظیمات و پشتیبان‌گیری
+import { classroomRoomView } from './classroom.js';
 import {
   api, post, put, del, esc, fa, num, $, on, toast, busy, modal, confirmBox,
   setHead, empty, jdate, jdatetime, logoHtml, formData, ROLE_NAMES, fileToData,
@@ -1332,4 +1333,5 @@ export const routes = [
   { path: '/settings', view: settings },
   { path: '/backup', view: backup },
   { path: '/account', view: accountView },
+  { path: '/room/:id', view: classroomRoomView },
 ];
