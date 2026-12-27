@@ -7,12 +7,12 @@ import { studentHooshStudioView, studentHooshExamView } from './hoosh-student.js
 matchMedia('(min-width:1100px)').addEventListener('change', () => {
   if (document.body.classList.contains('student-ui')) document.querySelector('.scrim')?.click();
 });
-import * as elementary from './elementary.js?v=20261220d';
+import * as elementary from './elementary.js?v=20261227video';
 import { assignmentAttachments } from './assignment-attachments.js?v=20261220d';
 import { isElementary } from './student-variant.js';
 export { isElementary };
-import * as studentDesign from './student-design.js';
-export { studentLogo } from './student-design.js';
+import * as studentDesign from './student-design.js?v=20261227video';
+export { studentLogo } from './student-design.js?v=20261227video';
 export const shellHeader = me => isElementary(me) ? elementary.shellHeader(me) : studentDesign.shellHeader(me);
 export const navIcon = (name,size=24) => isElementary(state.me) ? elementary.navIcon(name) : studentDesign.navIcon(name,size);
 export const leavePage = () => elementary.leave();
@@ -784,7 +784,7 @@ async function profile(el, _p, me) {
       <div class="table-wrap" style="max-height:420px;overflow:auto"><table class="table"><thead><tr><th>امتیاز</th><th>بابت</th><th>دسته</th><th>تاریخ</th></tr></thead><tbody>
       ${d.ledger.map((l) => `<tr><td class="${l.amount > 0 ? 'pos' : 'neg'}">${sgn(l.amount)}</td><td class="small">${esc(l.reason)}</td><td><span class="badge ${l.amount > 0 ? 'green' : 'red'}">${esc(l.category)}</span></td><td class="tiny">${jshort(l.created_at)}</td></tr>`).join('')}</tbody></table></div></div>
     <div class="card"><div class="card-title"><span class="ib sun">${icon('video', { size: 18 })}</span>ویدیوها و جزوه‌ها</div>
-      <div class="list">${d.materials.map((m) => `<div class="list-item"><div class="avatar sm" style="background:${m.kind === 'video' ? 'var(--red-soft)' : 'var(--blue-soft)'};color:${m.kind === 'video' ? 'var(--red-700)' : 'var(--slate-700)'}">${icon(m.kind === 'video' ? 'video' : 'file-text', { size: 18 })}</div><div class="grow"><div class="small bold ellipsis">${esc(m.title)}</div><div class="tiny muted">${esc(m.subject || '')}${m.size_kb ? ` • ${fa(m.size_kb)} کیلوبایت` : ''} • ${jdate(m.created_at)}</div></div><a class="btn sm soft" href="${esc(m.url)}" target="_blank" download>${icon('download', { size: 16 })} دانلود</a></div>`).join('') || empty('inbox', 'هنوز فایلی بارگذاری نشده')}</div></div>
+      <div class="list">${d.materials.map((m) => `<div class="list-item"><div class="avatar sm" style="background:${m.kind === 'video' ? 'var(--red-soft)' : 'var(--blue-soft)'};color:${m.kind === 'video' ? 'var(--red-700)' : 'var(--slate-700)'}">${icon(m.kind === 'video' ? 'video' : 'file-text', { size: 18 })}</div><div class="grow"><div class="small bold ellipsis">${esc(m.title)}</div><div class="tiny muted">${esc(m.subject || '')}${m.size_kb ? ` • ${fa(m.size_kb)} کیلوبایت` : ''} • ${jdate(m.created_at)}</div></div><a class="btn sm soft" href="${esc(m.url)}" target="_blank" download>${icon('download', { size: 16 })} دانلود</a></div>${m.kind === 'video' ? `<details style="margin:0 0 12px;padding:8px 12px"><summary style="cursor:pointer">پخش ویدیو</summary><video controls playsinline preload="none" style="display:block;width:100%;max-height:65vh;background:#000;border-radius:10px;margin-top:8px" src="${esc(m.url)}"></video></details>` : ''}`).join('') || empty('inbox', 'هنوز فایلی بارگذاری نشده')}</div></div>
   </div>
   <div class="grid c2" style="margin-top:18px"><div class="card tint-yellow row wrap"><span class="ib">${icon('card', { size: 18 })}</span><div class="grow"><b>حق عضویت</b><div class="small muted">پرداخت کارت‌به‌کارت و بارگذاری رسید</div></div><a class="btn" href="#/payment">مشاهده</a></div>${passwordCard()}</div>`;
   bindPassword(el);

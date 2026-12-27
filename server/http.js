@@ -179,7 +179,7 @@ export async function serveFile(req, res, file, { download = null, sandbox = fal
     headers['Content-Security-Policy'] = safeMedia.has(ext) ? "frame-ancestors 'self'" : "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
   }
 
-  if (req.headers['if-none-match'] === e.etag) { delete headers['Content-Type']; res.writeHead(304, headers); return res.end(); }
+  if (!req.headers.range && req.headers['if-none-match'] === e.etag) { delete headers['Content-Type']; res.writeHead(304, headers); return res.end(); }
 
   let body = e.raw, enc = null;
   if (e.br && acceptsEnc(req, 'br')) { body = e.br; enc = 'br'; } else if (e.gz && acceptsEnc(req, 'gzip')) { body = e.gz; enc = 'gzip'; }
