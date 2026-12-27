@@ -167,7 +167,10 @@ async function showPreJoinLobby(el, roomInfo, backHref, cleanupFns, onJoin) {
   syncUi();
 
   if (navigator.mediaDevices?.getUserMedia) {
-    navigator.mediaDevices.getUserMedia({ audio: true, video: { width: 640, height: 360 } })
+    navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: { width: 640, height: 360 }
+    })
       .then((s) => {
         if (!el.isConnected) { s.getTracks().forEach((t) => t.stop()); return; }
         stream = s;
@@ -215,6 +218,18 @@ async function enterClassroom(el, roomInfo, joinOpts, backHref, cleanupFns) {
   const room = new LK.Room({
     adaptiveStream: true,
     dynacast: true,
+    audioCaptureDefaults: {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+      channelCount: 1,
+      sampleRate: 48000,
+    },
+    publishDefaults: {
+      audioPreset: LK.AudioPresets?.speech,
+      dtx: true,
+      red: true,
+    },
   });
 
   let stage = roomInfo.state?.stage || 'board';
@@ -800,9 +815,21 @@ async function enterClassroom(el, roomInfo, joinOpts, backHref, cleanupFns) {
         onOpen: (m) => {
           const applyVol = (v) => {
             masterVol = v;
-            for (const { gain, audioEl } of audioElements.values()) {
-              if (gain) gain.gain.value = Math.max(0, Math.min(4, v));
-              else if (audioEl) audioEl.volume = Math.min(1, v);
+            for (const item of audioElements.values()) {
+              if (v <= 1) {
+                if (item.gain) item.gain.gain.value = 0;
+                item.audioEl.muted = false;
+                item.audioEl.volume = Math.max(0, v);
+              } else {
+                ensureBoostChain(item);
+                if (item.gain) {
+                  item.audioEl.muted = true;
+                  item.gain.gain.value = Math.min(4, v);
+                } else {
+                  item.audioEl.muted = false;
+                  item.audioEl.volume = 1;
+                }
+              }
             }
             renderControls();
           };
@@ -894,22 +921,33 @@ async function enterClassroom(el, roomInfo, joinOpts, backHref, cleanupFns) {
   });
   $('#cr-audio-unblock', el).onclick = () => room.startAudio();
 
-  room.on(LK.RoomEvent.TrackSubscribed, (track, _pub, participant) => {
+  const ensureBoostChain = (item) => {
+    if (item.gain) return;
+    try {
+      if (!audioCtx) audioCtx = new AudioContext();
+      const src = audioCtx.createMediaStreamSource(new MediaStream([item.track.mediaStreamTrack]));
+      const comp = audioCtx.createDynamicsCompressor();
+      comp.threshold.value = -12;
+      comp.knee.value = 18;
+      comp.ratio.value = 6;
+      const gain = audioCtx.createGain();
+      gain.gain.value = masterVol;
+      src.connect(gain).connect(comp).connect(audioCtx.destination);
+      item.gain = gain;
+    } catch {}
+  };
+
+  room.on(LK.RoomEvent.TrackSubscribed, (track) => {
     if (track.kind === LK.Track.Kind.Audio) {
       const audioEl = track.attach();
       audioEl.autoplay = true;
-      let gain = null;
-      try {
-        if (!audioCtx) audioCtx = new AudioContext();
-        const src = audioCtx.createMediaStreamSource(new MediaStream([track.mediaStreamTrack]));
-        gain = audioCtx.createGain();
-        gain.gain.value = masterVol;
-        src.connect(gain).connect(audioCtx.destination);
-        audioEl.muted = true;
-      } catch {
-        audioEl.volume = Math.min(1, masterVol);
+      audioEl.volume = Math.min(1, masterVol);
+      const item = { audioEl, track, gain: null };
+      if (masterVol > 1) {
+        ensureBoostChain(item);
+        if (item.gain) audioEl.muted = true;
       }
-      audioElements.set(track.sid, { audioEl, gain });
+      audioElements.set(track.sid, item);
     }
     renderStage();
   });
