@@ -730,12 +730,12 @@ const AVATARS = AVATAR_ICONS;
 async function profile(el, _p, me) {
   const d = await api('/api/student/profile');
   setHead('پروفایل من', `${esc(d.info.full_name)} • پایه ${gradeName(d.info.grade)}`, '<button class="btn sm primary" id="editMyInfo">ویرایش اطلاعات</button>');
-  $('#editMyInfo').onclick = () => modal({
+  const openEditInfo = () => modal({
     title: 'ویرایش اطلاعات من',
     body: `<form class="stack" id="stEditInfoForm">
       <div class="form-grid">
         <div class="field"><label>مدرسه</label><input class="input" name="school" value="${esc(d.info.school || '')}"></div>
-        <div class="field"><label>تاریخ تولد</label><input class="input ltr" name="birth_date" value="${esc(d.info.birth_date || '')}" placeholder="1390/01/01"></div>
+        <div class="field"><label>تاریخ تولد</label><input class="input ltr" name="birth_date" value="${esc(d.info.birth_date ? jdate(d.info.birth_date) : '')}" placeholder="1390/01/01"></div>
         <div class="field"><label>نام پدر</label><input class="input" name="father_name" value="${esc(d.info.father_name || '')}"></div>
         <div class="field"><label>نام مادر</label><input class="input" name="mother_name" value="${esc(d.info.mother_name || '')}"></div>
         <div class="field"><label>جنسیت</label><select class="input" name="gender"><option value="m" ${d.info.gender === 'm' ? 'selected' : ''}>پسر</option><option value="f" ${d.info.gender === 'f' ? 'selected' : ''}>دختر</option></select></div>
@@ -744,6 +744,12 @@ async function profile(el, _p, me) {
       </div>
       <div class="field"><label>نشانی</label><input class="input" name="address" value="${esc(d.info.address || '')}"></div>
     </form>`,
+    onOpen: (m) => {
+      $('#stEditInfoForm', m)?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        m.querySelector('[data-act="1"]')?.click();
+      });
+    },
     actions: [{ label: 'انصراف', cls: 'ghost', value: false }, {
       label: 'ذخیره',
       onClick: async (m) => {
@@ -755,6 +761,8 @@ async function profile(el, _p, me) {
       },
     }],
   });
+  const headEditBtn = $('#editMyInfo');
+  if (headEditBtn) headEditBtn.onclick = openEditInfo;
   const today = faWeekday(me.today);
   const cats = {};
   d.ledger.forEach((l) => { cats[l.category] = (cats[l.category] || 0) + l.amount; });
@@ -785,6 +793,8 @@ async function profile(el, _p, me) {
     onOpen: (m, close) => on(m, 'click', '[data-av]', async (e, b) => { await put('/api/me/avatar', { avatar: b.dataset.av }); close(); toast('آواتار عوض شد', 'ok'); window.roshdRefresh(); }),
   });
   $('#avBtn', el).onclick = () => openPhotoPicker(me); $('#avBtn2', el).onclick = pickAv; $('#photoBtn', el).onclick = () => openPhotoPicker(me);
+  const cardEditBtn = $('#editMyInfoCard', el);
+  if (cardEditBtn) cardEditBtn.onclick = openEditInfo;
 }
 
 // ================= حق عضویت =================
