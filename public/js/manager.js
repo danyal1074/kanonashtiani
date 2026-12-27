@@ -4,6 +4,7 @@ import { classSplitView } from './class-split.js';
 import { api, post, put, del, esc, fa, num, money, pct, $, $$, on, toast, busy, modal, confirmBox, setHead, avatar, nameAvatar, progress, empty, jdate, jtime, jshort,
   subjIcon, gradeName, dateField, readDate, fileToData, barChart, lineChart, donut, WEEKDAYS, addDays, formData, state, en, logoHtml, timeAgo, printOverlay, icon, hasIcon, JMONTHS } from './core.js';
 import { messagesView, accountView } from './common.js';
+import { supportTicketsView } from './admin.js';
 import { pointRulesView } from './point-rules.js';
 import { studentDetailHtml } from './teacher.js';
 import { progressReportHtml } from './progress-ui.js';
@@ -82,6 +83,7 @@ export const nav = (me) => [
   { path: '/performance', icon: 'trend', label: 'عملکرد دانش‌آموزان' },
   { path: '/shop', icon: 'bag', label: 'مدیریت فروشگاه' },
   { path: '/messages', icon: 'message', label: 'پیام‌ها', badge: me.unread },
+  { path: '/support', icon: 'message', label: 'پشتیبانی آنلاین' },
   { path: '/point-rules', icon: 'award', label: 'تنظیمات امتیازها و برپا' },
   { path: '/settings', icon: 'sliders', label: 'تنظیمات کانون' },
   { path: '/account', icon: 'key', label: 'حساب کاربری' },
@@ -2239,6 +2241,7 @@ export const routes = [
   { path: '/point-rules', view: (el) => pointRulesView(el, { isAdmin: false }) },
   { path: '/settings', view: settings },
   { path: '/messages', view: messagesView },
+  { path: '/support', view: (el) => supportTicketsView(el, { apiBase: '/api/manager/support/tickets', title: 'پشتیبانی آنلاین کانون' }) },
   { path: '/messages/:id', view: messagesView },
   { path: '/account', view: accountView },
 ];

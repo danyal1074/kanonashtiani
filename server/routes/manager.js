@@ -1,4 +1,5 @@
 import { ACTIVE_STUDENT_SQL } from '../student-roster.js';
+import { listSupportTickets, getSupportThread, replySupportTicket, updateSupportTicketStatus } from '../support-tickets.js';
 // پنل مدیر کانون
 import fs from 'node:fs';
 import path from 'node:path';
@@ -2148,4 +2149,19 @@ export default function register(r) {
     ok: true,
     ...syncAllBarpaPoints(ctx.user.center_id),
   }));
+
+  // ---------- پشتیبانی آنلاین کانون ----------
+  r.get('/api/manager/support/tickets', M, (ctx) => listSupportTickets({
+    status: String(ctx.query?.status || '').trim(),
+    centerId: ctx.user.center_id,
+  }));
+  r.get('/api/manager/support/tickets/:id/messages', M, (ctx) => getSupportThread(ctx.params.id, ctx.user.center_id));
+  r.post('/api/manager/support/tickets/:id/messages', M, (ctx) => {
+    const out = replySupportTicket(ctx.params.id, ctx.user, ctx.body, ctx.user.center_id);
+    return { ok: true, message: out.message };
+  });
+  r.put('/api/manager/support/tickets/:id', M, (ctx) => {
+    const out = updateSupportTicketStatus(ctx.params.id, ctx.user, ctx.body, ctx.user.center_id);
+    return { ok: true, ticket: out.ticket };
+  });
 }

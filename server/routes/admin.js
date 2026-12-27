@@ -8,6 +8,7 @@ import { all, get, run, tx, DB_PATH, DATA_DIR, UPLOAD_DIR, closeDb, openDb, migr
 import { fail, hashPassword, clampStr, toEnDigits, normalizeIranianMobile, normalizeNationalCode, isValidNationalCode, parseBirthDate, saveUpload } from '../util.js';
 import { setSession } from './common.js';
 import { makeBackup, pruneBackups, BACKUP_DIR } from '../backup.js';
+import { addPoints, totalPoints } from '../logic.js';
 import { getPointRulesMeta, savePointRules, syncAllBarpaPoints } from '../point-rules.js';
 import { snapshot } from '../metrics.js';
 import { staticCacheStats } from '../http.js';
@@ -283,6 +284,7 @@ export default function register(r) {
              u.is_counselor, u.must_change_password, ${archSel} u.created_at,
              c.name center, s.grade, s.class_id, cl.name class_name, s.school, s.parent_phone,
              s.birth_date, s.father_name, s.mother_name, s.address,
+             (SELECT MAX(0, COALESCE(SUM(p.amount),0)) FROM points p WHERE p.student_id=u.id) total_points,
              (SELECT CASE WHEN sp.last_seen_at >= datetime('now','-5 minutes') THEN 1 ELSE 0 END FROM student_presence sp WHERE sp.user_id=u.id) is_online,
              (SELECT sp.last_seen_at FROM student_presence sp WHERE sp.user_id=u.id) last_seen_at
       FROM users u
@@ -906,6 +908,31 @@ export default function register(r) {
     } finally { for (const ext of ['', '-wal', '-shm']) fs.rmSync(candidate + ext, { force: true }); }
     logAudit(ctx, 'backup.restore', 'backup', null, ctx.body.name || 'uploaded.db');
     return { ok: true };
+  });
+
+  // ---------- تغییر دستی امتیاز دانش‌آموز توسط مدیر سامانه ----------
+  r.get('/api/admin/students/:id/points', A, (ctx) => {
+    const id = Number(ctx.params.id);
+    const stu = get("SELECT u.id, u.full_name, s.grade, cl.name class_name FROM users u LEFT JOIN students s ON s.user_id=u.id LEFT JOIN classes cl ON cl.id=s.class_id WHERE u.id=? AND u.role='student'", id);
+    if (!stu) fail(404, 'دانش‌آموز یافت نشد');
+    const rows = all('SELECT id, amount, category, reason, created_at FROM points WHERE student_id=? ORDER BY id DESC LIMIT 30', id);
+    return { student: stu, total: totalPoints(id), rows };
+  });
+
+  r.post('/api/admin/students/:id/points', A, (ctx) => {
+    const id = Number(ctx.params.id);
+    const stu = get("SELECT id, full_name FROM users WHERE id=? AND role='student'", id);
+    if (!stu) fail(404, 'دانش‌آموز یافت نشد');
+    const raw = Number(ctx.body?.amount);
+    if (!Number.isFinite(raw) || raw === 0) fail(400, 'مقدار امتیاز را وارد کنید (مثبت یا منفی)');
+    const amount = Math.trunc(raw);
+    if (Math.abs(amount) > 1000) fail(400, 'حداکثر ۱۰۰۰ امتیاز در هر ثبت مجاز است');
+    const reason = clampStr(ctx.body?.reason, 160) || (amount > 0 ? 'امتیاز مثبت مدیر سامانه' : 'کسر امتیاز توسط مدیر سامانه');
+    const category = amount > 0 ? 'امتیاز مثبت مدیر' : 'امتیاز منفی مدیر';
+    addPoints(stu.id, amount, category, `${reason} — ${ctx.user.full_name || 'مدیر سامانه'}`, null);
+    const total = totalPoints(stu.id);
+    logAudit(ctx, 'student.points', 'user', stu.id, `${amount > 0 ? '+' : ''}${amount} (${reason})`);
+    return { ok: true, student: stu.full_name, amount, total };
   });
 
   // ---------- پشتیبانی آنلاین (چت زنده و پیگیری تیکت‌های همه کاربران) ----------

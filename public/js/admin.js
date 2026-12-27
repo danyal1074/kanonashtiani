@@ -292,7 +292,7 @@ async function users(el, _params) {
               const roleKey = u.role === 'teacher' && u.is_counselor ? 'counselor' : u.role;
               const roleLabel = u.role === 'teacher' && u.is_counselor ? 'معلم و مشاور' : (ROLE_NAMES[u.role] || u.role);
               const subInfo = u.role === 'student'
-                ? `${u.grade ? `پایه ${gradeName(u.grade)}` : ''}${u.class_name ? ` • ${esc(u.class_name)}` : ''}${u.parent_phone ? `<div class="tiny muted ltr" style="text-align:right">${fa(u.parent_phone)}</div>` : ''}`
+                ? `${u.grade ? `پایه ${gradeName(u.grade)}` : ''}${u.class_name ? ` • ${esc(u.class_name)}` : ''}<div class="tiny" style="color:#0f766e;font-weight:700;margin-top:2px">⭐ ${fa(u.total_points || 0)} امتیاز</div>${u.parent_phone ? `<div class="tiny muted ltr" style="text-align:right">${fa(u.parent_phone)}</div>` : ''}`
                 : (u.mobile ? `<span class="num">${fa(u.mobile)}</span>` : '<span class="tiny muted">—</span>');
               const loginId = u.username || u.national_code || '—';
               const isArch = !!u.archived_at;
@@ -327,6 +327,7 @@ async function users(el, _params) {
                   <div class="adm-actions">
                     ${u.role !== 'admin' ? `
                       ${!isArch ? `<button class="adm-imp-btn" data-imp="${u.id}" ${!u.active ? 'disabled title="ابتدا کاربر را فعال کنید"' : ''}>${icon('eye', { size: 14 })} ورود به پنل</button>` : ''}
+                      ${u.role === 'student' ? `<button class="adm-ic-btn" data-pts="${u.id}" title="افزایش یا کاهش امتیاز">${icon('award', { size: 15 })}</button>` : ''}
                       <button class="adm-ic-btn" data-edit="${u.id}" title="ویرایش کامل">${icon('edit', { size: 15 })}</button>
                       <button class="adm-ic-btn" data-pw="${u.id}" title="ویرایش نام کاربری و رمز عبور">${icon('key', { size: 15 })}</button>
                       <button class="adm-ic-btn" data-fpw="${u.id}" title="اجبار به تغییر رمز در ورود بعدی">${icon('shield', { size: 15 })}</button>
@@ -499,6 +500,70 @@ async function users(el, _params) {
     toast('تغییر رمز در ورود بعدی برای این کاربر فعال شد', 'ok');
     load();
   }));
+  on(el, 'click', '[data-pts]', async (e, b) => {
+    const uid = b.dataset.pts;
+    let info;
+    try { info = await api(`/api/admin/students/${uid}/points`); } catch (err) { return toast(err.message || 'خطا در دریافت امتیازها', 'err'); }
+    const ledgerHtml = (rows) => (rows || []).map((r) => `
+      <div class="list-item" style="padding:7px 10px">
+        <div class="grow">
+          <div class="small bold">${esc(r.reason || r.category || 'امتیاز')}</div>
+          <div class="tiny muted">${esc(r.category || '')} • ${jdate(r.created_at)}</div>
+        </div>
+        <b dir="ltr" style="color:${r.amount >= 0 ? '#047857' : '#b91c1c'}">${r.amount >= 0 ? '+' : ''}${fa(r.amount)}</b>
+      </div>
+    `).join('') || '<div class="tiny muted" style="padding:8px">هنوز امتیازی ثبت نشده است</div>';
+
+    modal({
+      title: `مدیریت امتیاز: ${esc(info.student?.full_name || '')}`,
+      wide: true,
+      body: `
+        <div class="stack" style="gap:12px">
+          <div class="card" style="padding:12px 14px;background:#f0fdfa;border:1px solid #99f6e4;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <div>
+              <div class="small muted">مجموع امتیاز فعلی دانش‌آموز</div>
+              <div style="font-size:22px;font-weight:900;color:#0f766e" id="admPtsTotal">${fa(info.total || 0)} امتیاز</div>
+            </div>
+            <div class="row wrap" style="gap:6px">
+              ${[5, 10, 20, 50, -5, -10, -20].map((v) => `<button type="button" class="btn sm ${v > 0 ? 'soft' : 'ghost'}" data-preset="${v}" style="${v < 0 ? 'color:#b91c1c;border:1px solid #fecaca' : ''}">${v > 0 ? '+' : ''}${fa(v)}</button>`).join('')}
+            </div>
+          </div>
+          <form id="admPtsForm" class="form-grid">
+            <div class="field"><label>مقدار امتیاز (مثبت برای افزایش، منفی برای کسر)</label><input class="input ltr" type="number" name="amount" min="-1000" max="1000" step="1" required placeholder="مثلاً 10 یا -5"></div>
+            <div class="field"><label>توضیح / دلیل (نمایش در تاریخچهٔ دانش‌آموز)</label><input class="input" name="reason" maxlength="160" placeholder="مثلاً تشویق فعالیت کلاسی یا کسر امتیاز انضباطی"></div>
+            <div class="field" style="justify-content:flex-end"><button class="btn primary" type="submit">${icon('check', { size: 15 })} ثبت امتیاز</button></div>
+          </form>
+          <div>
+            <div class="small bold" style="margin-bottom:6px">آخرین امتیازهای ثبت‌شده</div>
+            <div class="list" id="admPtsLedger" style="max-height:240px;overflow:auto">${ledgerHtml(info.rows)}</div>
+          </div>
+        </div>
+      `,
+      actions: [{ label: 'بستن', cls: 'ghost', value: false }],
+      onOpen: (m) => {
+        const amtInp = m.querySelector('input[name="amount"]');
+        m.querySelectorAll('[data-preset]').forEach((pb) => {
+          pb.onclick = () => { amtInp.value = pb.dataset.preset; amtInp.focus(); };
+        });
+        m.querySelector('#admPtsForm').onsubmit = async (ev) => {
+          ev.preventDefault();
+          const f = ev.target;
+          const amount = Math.trunc(Number(f.amount.value));
+          if (!amount) return toast('مقدار امتیاز نباید صفر باشد', 'err');
+          await busy(f.querySelector('button[type="submit"]'), async () => {
+            const res = await post(`/api/admin/students/${uid}/points`, { amount, reason: f.reason.value.trim() });
+            toast(`امتیاز ثبت شد (مجموع جدید: ${fa(res.total)})`, 'ok');
+            const fresh = await api(`/api/admin/students/${uid}/points`);
+            m.querySelector('#admPtsTotal').textContent = `${fa(fresh.total || 0)} امتیاز`;
+            m.querySelector('#admPtsLedger').innerHTML = ledgerHtml(fresh.rows);
+            f.reset();
+            load();
+          });
+        };
+      }
+    });
+  });
+
   on(el, 'click', '[data-tg]', (e, b) => busy(b, async () => {
     await post(`/api/admin/users/${b.dataset.tg}/toggle`);
     toast('وضعیت کاربر تغییر کرد', 'ok');
@@ -1011,8 +1076,8 @@ async function onlineClasses(el) {
   });
 }
 
-async function supportTicketsView(el) {
-  setHead('پشتیبانی آنلاین و چت زنده', 'پاسخگویی مستقیم به دانش‌آموزان، معلمان و کاربران به همراه اسکرین‌شات و مشخصات پایه و کلاس');
+export async function supportTicketsView(el, { apiBase = '/api/admin/support/tickets', title = 'پشتیبانی آنلاین و چت زنده' } = {}) {
+  setHead(title, 'پاسخگویی مستقیم به دانش‌آموزان، معلمان و کاربران به همراه اسکرین‌شات و مشخصات پایه و کلاس');
   let currentStatus = '';
   let searchQuery = '';
   let selectedId = null;
@@ -1052,7 +1117,7 @@ async function supportTicketsView(el) {
       pane.innerHTML = '<div style="padding:48px 20px;text-align:center;color:#64748b;">یک گفتگو را از فهرست انتخاب کنید تا پیام‌ها، اسکرین‌شات‌ها و مشخصات کامل کاربر نمایش داده شود.</div>';
       return;
     }
-    const data = await api(`/api/admin/support/tickets/${ticketId}/messages`);
+    const data = await api(`${apiBase}/${ticketId}/messages`);
     const t = data.ticket;
     const msgs = data.messages || [];
     const stuInfo = studentTag(t);
@@ -1103,7 +1168,7 @@ async function supportTicketsView(el) {
 
     pane.querySelectorAll('button[data-stset]').forEach((b) => {
       b.addEventListener('click', async () => {
-        await api(`/api/admin/support/tickets/${ticketId}`, { method: 'PUT', body: { status: b.dataset.stset } });
+        await api(`${apiBase}/${ticketId}`, { method: 'PUT', body: { status: b.dataset.stset } });
         toast('وضعیت گفتگو تغییر کرد', 'ok');
         await load(true);
       });
@@ -1133,7 +1198,7 @@ async function supportTicketsView(el) {
       const sendBtn = pane.querySelector('#admSupSend');
       sendBtn.disabled = true;
       try {
-        await api(`/api/admin/support/tickets/${ticketId}/messages`, {
+        await api(`${apiBase}/${ticketId}/messages`, {
           method: 'POST',
           body: { body, file: adminFileObj }
         });
@@ -1156,7 +1221,7 @@ async function supportTicketsView(el) {
 
   async function load(alsoReloadThread = true) {
     const q = currentStatus ? `?status=${encodeURIComponent(currentStatus)}` : '';
-    const data = await api(`/api/admin/support/tickets${q}`);
+    const data = await api(`${apiBase}${q}`);
     const c = data.counts || {};
     let items = data.items || [];
     if (searchQuery) {
@@ -1233,7 +1298,7 @@ async function supportTicketsView(el) {
       if (!document.body.contains(el)) { stopPoll(); return; }
       if (!selectedId) return;
       try {
-        const data = await api(`/api/admin/support/tickets/${selectedId}/messages`);
+        const data = await api(`${apiBase}/${selectedId}/messages`);
         const msgsEl = el.querySelector('#admSupMsgs');
         if (!msgsEl) return;
         const msgs = data.messages || [];
