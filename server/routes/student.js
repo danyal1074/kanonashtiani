@@ -1091,6 +1091,7 @@ export default function register(r) {
     const { picked } = resolveHooshSelection(bookId, topicIds, b.chapter_id);
     const count = Math.max(5, Math.min(30, Number(b.count || 10)));
     const questions = generateHooshQuestions({ bookId, topics: picked, count });
+    if (!questions.length) fail(400, 'برای این مبحث فعلاً کلید پاسخ ثبت نشده است؛ مبحث دیگری انتخاب کنید');
     const scopeLabel = picked.length === 1
       ? `${picked[0].chapterTitle} · ${picked[0].title}`
       : `${picked[0]?.chapterTitle || 'چند مبحث'} (${picked.length} مبحث)`;

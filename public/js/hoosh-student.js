@@ -342,6 +342,7 @@ export async function studentHooshExamView(el, { id }) {
         <span class="tiny muted">تصحیح خودکار</span>
       </div>
       <div class="hz-omr-list" id="hzOmrList"></div>
+      <button type="button" class="btn green" id="hzSubmitBtnBottom" style="width:100%;margin-top:10px">${icon('check', { size: 16 })} ثبت نهایی و مشاهده پاسخ‌های صحیح</button>
     </aside>
   </div>`;
 
@@ -467,6 +468,7 @@ export async function studentHooshExamView(el, { id }) {
   };
 
   $('#hzSubmitBtn', el).onclick = (e) => doSubmit(e.currentTarget);
+  $('#hzSubmitBtnBottom', el)?.addEventListener('click', (e) => doSubmit(e.currentTarget));
 
   const tmr = setInterval(() => {
     const node = $('#hzTimer', el);
