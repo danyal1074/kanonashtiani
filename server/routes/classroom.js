@@ -191,7 +191,7 @@ function buildActivities(roomKey, user) {
 export default function register(r) {
   ensureClassroomTables();
 
-  r.get('/api/classroom/rooms/:roomKey', (ctx) => {
+  r.get('/api/classroom/rooms/:roomKey', {}, (ctx) => {
     const info = resolveRoom(ctx.params.roomKey, ctx.user);
     const cfg = getLivekitConfig();
     if (!cfg) fail(503, 'سرور صوت و تصویر (LiveKit) پیکربندی نشده است');
@@ -243,7 +243,7 @@ export default function register(r) {
     };
   });
 
-  r.post('/api/classroom/rooms/:roomKey/leave', (ctx) => {
+  r.post('/api/classroom/rooms/:roomKey/leave', {}, (ctx) => {
     const info = resolveRoom(ctx.params.roomKey, ctx.user);
     if (info.sessionId) {
       run("UPDATE online_attendance SET left_at=datetime('now') WHERE session_id=? AND user_id=? AND left_at IS NULL", info.sessionId, ctx.user.id);
@@ -251,7 +251,7 @@ export default function register(r) {
     return { ok: true };
   });
 
-  r.post('/api/classroom/rooms/:roomKey/end', async (ctx) => {
+  r.post('/api/classroom/rooms/:roomKey/end', {}, async (ctx) => {
     const info = resolveRoom(ctx.params.roomKey, ctx.user);
     if (!info.isTeacher) fail(403, 'فقط معلم یا مدیر می‌تواند کلاس را پایان دهد');
     if (info.sessionId) {
@@ -262,7 +262,7 @@ export default function register(r) {
     return { ok: true };
   });
 
-  r.post('/api/classroom/rooms/:roomKey/controls', async (ctx) => {
+  r.post('/api/classroom/rooms/:roomKey/controls', {}, async (ctx) => {
     const info = resolveRoom(ctx.params.roomKey, ctx.user);
     if (!info.isTeacher) fail(403, 'فقط معلم مجاز به تغییر تنظیمات کلاس است');
     const st = getOrCreateRoomState(info.roomKey);
@@ -337,7 +337,7 @@ export default function register(r) {
     fail(400, 'عملیات نامعتبر است');
   });
 
-  r.post('/api/classroom/rooms/:roomKey/whiteboard', (ctx) => {
+  r.post('/api/classroom/rooms/:roomKey/whiteboard', {}, (ctx) => {
     const info = resolveRoom(ctx.params.roomKey, ctx.user);
     const st = getOrCreateRoomState(info.roomKey);
     const identity = `u-${ctx.user.id}`;
@@ -355,7 +355,7 @@ export default function register(r) {
     return { ok: true };
   });
 
-  r.post('/api/classroom/rooms/:roomKey/whiteboard/image', (ctx) => {
+  r.post('/api/classroom/rooms/:roomKey/whiteboard/image', {}, (ctx) => {
     const info = resolveRoom(ctx.params.roomKey, ctx.user);
     if (!info.isTeacher) fail(403, 'فقط معلم می‌تواند تصویر روی تخته قرار دهد');
     if (!ctx.body?.file) fail(400, 'تصویر انتخاب نشده است');
@@ -363,7 +363,7 @@ export default function register(r) {
     return { ok: true, url: `/uploads/${saved.path}` };
   });
 
-  r.post('/api/classroom/rooms/:roomKey/chat', (ctx) => {
+  r.post('/api/classroom/rooms/:roomKey/chat', {}, (ctx) => {
     const info = resolveRoom(ctx.params.roomKey, ctx.user);
     const body = clampStr(ctx.body?.body, 1000);
     if (!body) fail(400, 'متن پیام خالی است');
@@ -378,7 +378,7 @@ export default function register(r) {
     };
   });
 
-  r.post('/api/classroom/rooms/:roomKey/activities', (ctx) => {
+  r.post('/api/classroom/rooms/:roomKey/activities', {}, (ctx) => {
     const info = resolveRoom(ctx.params.roomKey, ctx.user);
     if (!info.isTeacher) fail(403, 'فقط معلم می‌تواند فعالیت کلاسی بسازد');
     const title = clampStr(ctx.body?.title, 240);
@@ -397,7 +397,7 @@ export default function register(r) {
     return { ok: true, id: Number(res.lastInsertRowid), activities: buildActivities(info.roomKey, ctx.user) };
   });
 
-  r.post('/api/classroom/rooms/:roomKey/activities/:actId/answer', (ctx) => {
+  r.post('/api/classroom/rooms/:roomKey/activities/:actId/answer', {}, (ctx) => {
     const info = resolveRoom(ctx.params.roomKey, ctx.user);
     const actId = Number(ctx.params.actId);
     const act = get('SELECT * FROM classroom_activities WHERE id=? AND room_key=?', actId, info.roomKey);
@@ -414,7 +414,7 @@ export default function register(r) {
     return { ok: true, activities: buildActivities(info.roomKey, ctx.user) };
   });
 
-  r.post('/api/classroom/rooms/:roomKey/activities/:actId/close', (ctx) => {
+  r.post('/api/classroom/rooms/:roomKey/activities/:actId/close', {}, (ctx) => {
     const info = resolveRoom(ctx.params.roomKey, ctx.user);
     if (!info.isTeacher) fail(403, 'فقط معلم مجاز است');
     run("UPDATE classroom_activities SET status='closed' WHERE id=? AND room_key=?", Number(ctx.params.actId), info.roomKey);
