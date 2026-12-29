@@ -175,8 +175,13 @@ export async function serveFile(req, res, file, { download = null, sandbox = fal
   if (COMPRESSIBLE.has(ext)) headers.Vary = 'Accept-Encoding';
   if (download) headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(download)}`;
   if (sandbox) {
-    const safeMedia = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif']);
-    headers['Content-Security-Policy'] = safeMedia.has(ext) ? "frame-ancestors 'self'" : "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
+    const safeDoc = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif']);
+    const safeMedia = new Set(['.mp4', '.webm', '.mov', '.m4v', '.ogv', '.ogg', '.mp3', '.wav', '.m4a', '.aac']);
+    headers['Content-Security-Policy'] = safeDoc.has(ext)
+      ? "frame-ancestors 'self'"
+      : safeMedia.has(ext)
+        ? "default-src 'none'; media-src 'self' blob:; style-src 'unsafe-inline'; frame-ancestors 'self'"
+        : "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
   }
 
   if (!req.headers.range && req.headers['if-none-match'] === e.etag) { delete headers['Content-Type']; res.writeHead(304, headers); return res.end(); }

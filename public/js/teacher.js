@@ -593,14 +593,13 @@ function openClassScoreModal(sid, sname, onDone) {
 }
 
 // ================= کلاس آنلاین معلم =================
-// کلاس‌های آنلاین تعریف‌شده توسط مدیر — همه‌چیز در سامانهٔ کلاس مجازی کانون (class.kanonashtiani.ir)
 async function teacherOnlineClassesView(el) {
   const d = await api('/api/teacher/online-classes');
   const rows = d.classes || [];
   const myCls = d.my_classes || [];
   setHead(
-    'کلاس‌های آنلاین (کانون)',
-    'ساخت و ورود مستقیم به کلاس‌های مجازی در سامانه class.kanonashtiani.ir',
+    'کلاس‌های آنلاین',
+    'ساخت و ورود مستقیم به کلاس آنلاین داخل پنل رشد',
     `<button class="btn sm green" id="newVirtualClass">${icon('video', { size: 16 })} ایجاد کلاس آنلاین</button>`
   );
   el.innerHTML = rows.length
@@ -612,33 +611,36 @@ async function teacherOnlineClassesView(el) {
           <button class="btn sm ghost" type="button" data-del-vc="${x.id}" title="حذف کلاس">${icon('trash', { size: 15 })}</button>
         </div>
       </div></div>`).join('')}</div>`
-    : `<div class="card">${empty('video', 'هنوز کلاس آنلاینی در سامانه class.kanonashtiani.ir تعریف نشده است. با دکمهٔ «ایجاد کلاس آنلاین» بسازید.')}</div>`;
+    : `<div class="card">${empty('video', 'هنوز کلاس آنلاینی تعریف نشده است. با دکمهٔ «ایجاد کلاس آنلاین» بسازید.')}</div>`;
 
   const newBtn = $('#newVirtualClass');
   if (newBtn) newBtn.onclick = () => {
     if (!myCls.length) return toast('کلاسی برای شما تعریف نشده است', 'err');
     modal({
-      title: 'ایجاد کلاس آنلاین در class.kanonashtiani.ir',
+      title: 'ایجاد کلاس آنلاین جدید',
       body: `<form class="stack" id="vcForm">
         <div class="field"><label>کلاس</label><select class="input" name="class_id">${myCls.map((c) => `<option value="${c.id}">${gradeName(c.grade)} ${esc(c.name)}</option>`).join('')}</select></div>
         <div class="field"><label>درس</label><select class="input" name="subject"><option value="MATH">ریاضی</option><option value="SCIENCE">علوم</option><option value="IQ">هوش و استعداد</option><option value="ENGLISH">زبان انگلیسی</option><option value="PERSIAN">فارسی و نگارش</option></select></div>
         <div class="field"><label>عنوان کلاس</label><input class="input" name="title" placeholder="مثلاً: رفع اشکال ریاضی" maxlength="120"></div>
         <div class="field"><label>مدت (دقیقه)</label><input class="input ltr" type="number" name="duration_min" value="60" min="10" max="240"></div>
       </form>`,
+      onOpen: (m) => {
+        $('#vcForm', m)?.addEventListener('submit', (e) => { e.preventDefault(); m.querySelector('[data-act="1"]')?.click(); });
+      },
       actions: [
         { label: 'انصراف', cls: 'ghost', value: false },
         {
-          label: 'ساخت کلاس در کانون', primary: true,
+          label: 'ساخت کلاس آنلاین', cls: 'primary',
           onClick: async (m) => {
             const f = formData($('#vcForm', m));
-            const r = await post('/api/teacher/online-classes', {
+            await post('/api/teacher/online-classes', {
               class_id: Number(f.class_id),
               subject: f.subject,
               title: f.title,
               duration_min: Number(f.duration_min) || 60,
               starts_at: new Date().toISOString(),
             });
-            toast(r.pushed ? 'کلاس آنلاین در class.kanonashtiani.ir ساخته شد' : ('کلاس ذخیره شد (همگام‌سازی: ' + (r.push_error || 'در انتظار') + ')'), r.pushed ? 'ok' : '');
+            toast('کلاس آنلاین با موفقیت ساخته شد', 'ok');
             teacherOnlineClassesView(el);
             return true;
           },

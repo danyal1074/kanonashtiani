@@ -15,7 +15,7 @@ import { staticCacheStats } from '../http.js';
 import { adminActivityStats } from '../activity.js';
 import { saveUserPasswordVault, getUserKnownPassword } from '../credentials-vault.js';
 import { classroomEnabled, classroomCall, ClassroomError } from '../classroom.js';
-import { ensureOnlineTable, listOnlineClasses, createOnlineClass, archiveOnlineClass, pushOnlineClass } from '../online-classes.js';
+import { ensureOnlineTable, listOnlineClasses, listAllOnlineClasses, createOnlineClass, archiveOnlineClass, pushOnlineClass } from '../online-classes.js';
 
 const A = { roles: ['admin'] };
 export { makeBackup };
@@ -779,32 +779,32 @@ export default function register(r) {
     return { ok: true, removed, freed };
   });
 
-  // ---------- کلاس‌های آنلاین (فقط بر بستر class.kanonashtiani.ir) ----------
+  // ---------- کلاس‌های آنلاین (بومی داخل پنل رشد) ----------
   r.get('/api/admin/online-classes', A, () => {
-    const cid = get('SELECT id FROM centers ORDER BY id LIMIT 1')?.id || 1;
     let classes = [];
     try {
       ensureOnlineTable();
-      classes = listOnlineClasses(cid);
+      classes = listAllOnlineClasses();
     } catch {}
-    const teachers = all("SELECT id, full_name FROM users WHERE role='teacher' AND center_id=? AND active=1 ORDER BY full_name", cid);
-    const panel_classes = all('SELECT id, name, grade FROM classes WHERE center_id=? ORDER BY grade, name', cid);
+    const teachers = all("SELECT id, full_name, role, center_id FROM users WHERE role IN ('teacher','counselor','manager','admin') AND active=1 ORDER BY CASE role WHEN 'teacher' THEN 0 WHEN 'counselor' THEN 1 ELSE 2 END, full_name");
+    const panel_classes = all('SELECT c.id, c.name, c.grade, c.center_id, cn.name center_name FROM classes c LEFT JOIN centers cn ON cn.id=c.center_id ORDER BY c.center_id, c.grade, c.name');
     return { enabled: true, classes, teachers, panel_classes };
   });
 
   r.post('/api/admin/online-classes', A, async (ctx) => {
-    const cid = get('SELECT id FROM centers ORDER BY id LIMIT 1')?.id || 1;
     const b = ctx.body || {};
+    const cls = get('SELECT id, center_id FROM classes WHERE id=?', Number(b.class_id));
+    if (!cls) fail(400, 'کلاس انتخاب‌شده معتبر نیست');
     try {
-      const res = await createOnlineClass(cid, {
-        class_id: Number(b.class_id),
-        teacher_id: Number(b.teacher_id),
+      const res = await createOnlineClass(cls.center_id, {
+        class_id: cls.id,
+        teacher_id: Number(b.teacher_id) || ctx.user.id,
         subject: b.subject || 'MATH',
         title: b.title || '',
         duration_min: Number(b.duration_min) || 60,
         starts_at: b.starts_at || new Date().toISOString(),
       });
-      logAudit(ctx, 'online.create', 'online_class', res.id, `ایجاد کلاس آنلاین در class.kanonashtiani.ir: ${b.title || b.subject || ''}`);
+      logAudit(ctx, 'online.create', 'online_class', res.id, `ایجاد کلاس آنلاین: ${b.title || b.subject || ''}`);
       return res;
     } catch (e) {
       fail(400, e.message || 'خطا در ایجاد کلاس آنلاین');
@@ -812,7 +812,15 @@ export default function register(r) {
   });
 
   r.post('/api/admin/online-classes/:id/join', A, async (ctx) => {
-    const id = Number(ctx.params.id);
+    const raw = String(ctx.params.id || '');
+    if (raw.startsWith('os-')) {
+      const sid = Number(raw.slice(3));
+      const row = get('SELECT id, title FROM online_sessions WHERE id=?', sid);
+      if (!row) fail(404, 'جلسه آنلاین یافت نشد');
+      logAudit(ctx, 'online.join', 'online_session', sid, `ورود مدیر کل به جلسه آنلاین: ${row.title || sid}`);
+      return { url: `#/room/os-${row.id}` };
+    }
+    const id = Number(raw.replace(/^oc-/, ''));
     let row = null;
     try { row = get('SELECT * FROM online_classes WHERE id=? AND archived=0', id); } catch {}
     if (!row) fail(404, 'کلاس آنلاین یافت نشد');
@@ -821,10 +829,16 @@ export default function register(r) {
   });
 
   r.del('/api/admin/online-classes/:id', A, async (ctx) => {
-    const cid = get('SELECT id FROM centers ORDER BY id LIMIT 1')?.id || 1;
-    const id = Number(ctx.params.id);
+    const raw = String(ctx.params.id || '');
+    if (raw.startsWith('os-')) {
+      const sid = Number(raw.slice(3));
+      run("UPDATE online_sessions SET ended_at=datetime('now') WHERE id=?", sid);
+      logAudit(ctx, 'online.end', 'online_session', sid, `بستن جلسه آنلاین #${sid}`);
+      return { ok: true };
+    }
+    const id = Number(raw.replace(/^oc-/, ''));
     try {
-      const res = await archiveOnlineClass(cid, id);
+      const res = await archiveOnlineClass(null, id);
       logAudit(ctx, 'online.end', 'online_class', id, `حذف کلاس آنلاین #${id}`);
       return res;
     } catch (e) {
