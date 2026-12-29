@@ -176,7 +176,7 @@ export function feeStatus(sid) {
   const fee = get('SELECT amount, lock_date FROM fee_settings WHERE center_id=? AND grade=?', st.center_id, st.grade) || { amount: 0, lock_date: null };
   const cen = get('SELECT system_fee, system_fee_enabled FROM centers WHERE id=?', st.center_id);
   const sysFee = fee.amount && cen?.system_fee_enabled ? (cen.system_fee ?? 0) : 0;
-  const pays = all('SELECT id, amount, system_fee, status, reject_reason, receipt_path, created_at, reviewed_at, period, manual FROM payments WHERE student_id=? AND invoice_id IS NULL ORDER BY id DESC', sid);
+  const pays = all('SELECT id, amount, system_fee, status, reject_reason, receipt_path, created_at, reviewed_at, period, manual, reversed_at FROM payments WHERE student_id=? AND invoice_id IS NULL ORDER BY id DESC', sid);
   const activePays = pays.filter((p) => p.status !== 'reversed');
   const curPays = activePays.filter((p) => isPaymentForPeriod(p, ctx.curName, ctx.curStart));
 
@@ -191,12 +191,27 @@ export function feeStatus(sid) {
   const prevUnpaid = !!fee.amount && !!stCreated && stCreated < ctx.curStart && !prevPaid;
 
   const deadlinePassed = !!fee.lock_date && ymd() > fee.lock_date;
-  const locked = deadlinePassed && !['paid', 'free'].includes(status);
+  const azarPeriod = 'آذر 1405';
+  const azarEnd = recentJalaliMonths(1, '2026-12-01')[0].end;
+  const labelOf = (p) => String(p.period || '').trim().replace(/\s+/g, ' ');
+  const confirmedOrUnclear = activePays.some((p) => {
+    if (p.reversed_at) return false;
+    const label = labelOf(p);
+    if (p.status === 'pending') return !label;
+    if (p.status !== 'approved' || !(p.amount > 0)) return false;
+    const parts = label.split(' ');
+    return label === azarPeriod || parts.length !== 2 || !JMONTHS.includes(parts[0]) || !/^[0-9]{4}$/.test(parts[1]);
+  });
+  const debt_period = st.center_id === 1 && Number(sid) !== 405 && fee.amount > 0 && stCreated
+    && stCreated < azarEnd && ymd() >= azarEnd && !confirmedOrUnclear ? azarPeriod : null;
+  const pending_debt_receipt = !!debt_period && activePays.some((p) => !p.reversed_at && p.status === 'pending' && labelOf(p) === debt_period);
+  const lock_message = debt_period ? 'به علت بدهی واریزی آذر ماه پنل شما بسته شده' : null;
+  const locked = !!debt_period || (deadlinePassed && !['paid', 'free'].includes(status));
   return {
     grade: st.grade, amount: fee.amount, system_fee_enabled: !!cen?.system_fee_enabled,
     period: curPays.find((p) => p.status === 'approved')?.period || null,
     current_period: ctx.curLabel, prev_period: ctx.prevLabel, prev_unpaid: prevUnpaid,
-    system_fee: sysFee, total: fee.amount + sysFee, lock_date: fee.lock_date, status, locked, payments: pays,
+    system_fee: sysFee, total: fee.amount + sysFee, lock_date: fee.lock_date, status, locked, debt_period, lock_message, pending_debt_receipt, payments: pays,
   };
 }
 

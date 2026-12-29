@@ -455,16 +455,33 @@ const timer = (() => {
   try { t = JSON.parse(localStorage.getItem('roshd-pomo') || 'null'); } catch { /* */ }
   return { get: () => t, set: (v) => { t = v; try { v ? localStorage.setItem('roshd-pomo', JSON.stringify(v)) : localStorage.removeItem('roshd-pomo'); } catch { /* */ } } };
 })();
+let pomoSaving = false;
 // تیک سراسری: اتمام دوره حتی وقتی صفحه دیگری باز است
 setInterval(async () => {
   const t = timer.get();
-  if (!t || t.paused || Date.now() < t.endAt || t.finishing) return;
+  if (!t || t.paused || Date.now() < t.endAt || Date.now() < (t.retryAt || 0) || pomoSaving) return;
+  const user = state.me?.user;
+  if (!user || user.role !== 'student' || (t.owner && t.owner !== user.id)) return;
+  pomoSaving = true;
+  t.owner = user.id;
+  t.sessionKey ||= crypto.randomUUID();
   t.finishing = true; timer.set(t);
+  try {
   beep(t.phase === 'focus' ? 4 : 2);
   if (t.phase === 'focus') {
     if (!t.demo) {
-      try { const r = await post('/api/student/pomodoro', { subject: t.subject, minutes: 25, tests: t.tests ?? null }); toast(`یک پومودورو ${t.subject} ثبت شد! ${r.points_awarded > 0 ? '+' + fa(r.points_awarded) + ' امتیاز' : 'امتیاز مطالعه بدون تکرار محاسبه شد'} (امروز: ${fa(r.today)} دقیقه)`, 'ok'); } catch (e) { toast(e.message, 'err'); }
+      try { const r = await post('/api/student/pomodoro', { subject: t.subject, minutes: 25, tests: t.tests ?? null, session_key: t.sessionKey }); toast(`یک پومودورو ${t.subject} ثبت شد! ${r.points_awarded > 0 ? '+' + fa(r.points_awarded) + ' امتیاز' : 'امتیاز مطالعه بدون تکرار محاسبه شد'} (امروز: ${fa(r.today)} دقیقه)`, 'ok'); } catch (e) {
+        if (timer.get() === t) {
+          t.finishing = false;
+          t.retryAt = Date.now() + 60000;
+          timer.set(t);
+        }
+        toast('ثبت پومودورو انجام نشد و دوباره تلاش می‌شود. ' + e.message, 'err');
+        window.dispatchEvent(new Event('roshd:pomo'));
+        return;
+      }
     } else toast(' دوره تمرکز (حالت تست) تمام شد — در حالت تست، زمان ثبت نمی‌شود', 'ok');
+    if (timer.get() !== t) return;
     if (document.hidden && 'Notification' in window && Notification.permission === 'granted') new Notification('پایان پومودورو ', { body: 'آفرین! حالا ۵ دقیقه استراحت کن.' });
     timer.set({ ...t, phase: 'break', finishing: false, endAt: Date.now() + (t.demo ? POMO.demoBreak : POMO.brk) * 1000, total: t.demo ? POMO.demoBreak : POMO.brk, count: (t.count || 0) + 1 });
   } else {
@@ -472,6 +489,7 @@ setInterval(async () => {
     timer.set(null);
   }
   window.dispatchEvent(new Event('roshd:pomo'));
+  } finally { pomoSaving = false; }
 }, 500);
 
 async function study(el) {
@@ -648,7 +666,7 @@ async function study(el) {
   const R = 130, C = 2 * Math.PI * R;
   const drawPomo = () => {
     const t = timer.get();
-    if (!t) {
+    if (!t || (t.owner && t.owner !== state.me?.user?.id)) {
       pomoEl.className = 'pomo';
       pomoEl.innerHTML = `<div class="pomo-ring"><svg viewBox="0 0 290 290"><circle cx="145" cy="145" r="${R}" fill="none" stroke="#F0ECE2" stroke-width="16"/></svg>
         <div class="inner"><div><div style="color:var(--teal-600)">${icon('timer', { size: 40 })}</div><div class="time">${fa(demo ? '00:10' : '25:00')}</div><div class="phase">آماده تمرکز</div></div></div></div>
@@ -658,7 +676,7 @@ async function study(el) {
       $('#demoMode', pomoEl).onchange = (e) => { demo = e.target.checked; drawPomo(); };
       $('#pStart', pomoEl).onclick = () => {
         const total = demo ? POMO.demoFocus : POMO.focus;
-        timer.set({ phase: 'focus', subject: $('#pSubj', pomoEl).value, demo, endAt: Date.now() + total * 1000, total, count: 0 });
+        timer.set({ phase: 'focus', owner: state.me?.user?.id, sessionKey: crypto.randomUUID(), subject: $('#pSubj', pomoEl).value, demo, endAt: Date.now() + total * 1000, total, count: 0 });
         drawPomo();
       };
       return;
@@ -804,7 +822,7 @@ async function payment(el, _p, me) {
   setHead('حق عضویت', `پایه ${gradeName(d.grade)}`);
   const st = { paid: [d.period ? `حق عضویت ${d.period} پرداخت شد` : ' پرداخت‌شده و تأییدشده', 'green'], pending: [' در انتظار تأیید مدیر', 'orange'], rejected: [' رسید رد شد', 'red'], unpaid: [' پرداخت نشده', 'red'], free: [' معاف از پرداخت', 'green'] }[d.status];
   const card = (d.card_number || '').replace(/(\d{4})(?=\d)/g, '$1-');
-  el.innerHTML = `${d.locked ? `<div class="lock-banner"><span class="lk">${icon('lock', { size: 16 })}</span><div><h3>پنل تو موقتاً قفل است</h3><div class="small">مهلت پرداخت حق عضویت (${jdate(d.lock_date)}) تمام شده. بعد از پرداخت و بارگذاری رسید، با تأیید مدیر کانون پنل دوباره باز می‌شود. اطلاعیه‌ها همچنان در دسترس است.</div></div></div>` : ''}
+  el.innerHTML = `${d.locked ? `<div class="lock-banner"><span class="lk">${icon('lock', { size: 16 })}</span><div><h3>${esc(d.lock_message || 'پنل تو موقتاً قفل است')}</h3><div class="small">${d.debt_period ? (d.pending_debt_receipt ? 'رسید آذر در انتظار تأیید مدیر است.' : 'رسید آذر را از همین صفحه بارگذاری کنید.') : `مهلت پرداخت حق عضویت (${jdate(d.lock_date)}) تمام شده.`} بعد از پرداخت و بارگذاری رسید، با تأیید مدیر کانون پنل دوباره باز می‌شود. اطلاعیه‌ها همچنان در دسترس است.</div></div></div>` : ''}
   <div class="grid c2"><div class="card tint-violet"><div class="card-title"><span class="ib">${icon('wallet', { size: 18 })}</span>وضعیت پرداخت</div>
     <div class="row between"><span>حق عضویت کانون</span><b style="font-size:18px">${money(d.amount)}</b></div>
     ${d.system_fee ? `<div class="row between" style="margin-top:8px"><span>اشتراک استفاده از سامانه رشد</span><b style="font-size:18px">${money(d.system_fee)}</b></div><div class="row between" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--line-strong)"><span><b>مجموع قابل پرداخت</b></span><b style="font-size:22px">${money(d.total)}</b></div><p class="small muted" style="margin:8px 0 0">اشتراک سامانه مبلغی جدا از حق عضویت است و برای استفاده از پنل آموزشی دریافت می‌شود. هر دو مبلغ با هم و در یک واریز پرداخت می‌شوند.</p>` : ''}
@@ -814,7 +832,7 @@ async function payment(el, _p, me) {
   <div class="card"><div class="card-title"><span class="ib slate">${icon('building', { size: 18 })}</span>پرداخت کارت‌به‌کارت</div>
     <div style="background:var(--teal-800);color:#fff;border-radius:20px;padding:20px;box-shadow:var(--shadow)"><div class="small" style="opacity:.8">شماره کارت کانون</div>
       <div style="font-size:22px;font-weight:900;letter-spacing:2px;direction:ltr;text-align:left;margin:8px 0">${fa(card || '—')}</div><div class="row between"><span class="small">${esc(d.card_holder || '')}</span><button class="btn sm ghost" id="copyCard">${icon('copy', { size: 16 })} کپی شماره کارت</button></div></div>
-    ${['paid', 'pending', 'free'].includes(d.status) ? '' : `<form id="payForm" class="stack" style="margin-top:14px"><div class="field"><label>تصویر رسید پرداخت (حداکثر ۶ مگابایت)</label><input class="input" type="file" name="file" accept="image/*,.pdf" required></div><button class="btn green">${icon('upload', { size: 16 })} بارگذاری رسید</button></form>`}</div></div>
+    ${(d.debt_period ? d.pending_debt_receipt : ['paid', 'pending', 'free'].includes(d.status)) ? '' : `<form id="payForm" class="stack" style="margin-top:14px"><div class="field"><label>تصویر رسید پرداخت (حداکثر ۶ مگابایت)</label><input class="input" type="file" name="file" accept="image/*,.pdf" required></div><button class="btn green">${icon('upload', { size: 16 })} بارگذاری رسید</button></form>`}</div></div>
   <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('receipt', { size: 18 })}</span>سابقه رسیدها</div>
     <div class="list">${d.payments.map((p) => `<div class="list-item"><span style="font-size:22px">${{ approved: '', pending: '', rejected: '' }[p.status]}</span><div class="grow"><b class="small">${money(p.amount)}</b>${p.system_fee ? `<div class="tiny">حق عضویت ${money(p.amount - p.system_fee)} + اشتراک سامانه ${money(p.system_fee)}</div>` : ''}<div class="tiny muted">${p.period ? `${esc(p.period)} • ` : ''}${jdatetime_(p.created_at)}${p.reject_reason ? ` • ${esc(p.reject_reason)}` : ''}</div></div>
       <span class="badge ${{ approved: 'green', pending: 'orange', rejected: 'red' }[p.status]}">${{ approved: 'تأیید شد', pending: 'در انتظار تأیید', rejected: 'رد شد' }[p.status]}</span>${p.receipt_path ? `<a class="btn sm ghost" href="/uploads/${esc(p.receipt_path)}" target="_blank">رسید</a>` : ''}</div>`).join('') || empty('receipt', 'رسیدی ثبت نشده')}</div></div>`;

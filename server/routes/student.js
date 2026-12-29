@@ -632,6 +632,11 @@ export default function register(r) {
     if (!subject) fail(400, 'درس را انتخاب کن');
     if (reqMin !== 25) fail(400, 'مدت هر پومودورو باید دقیقاً ۲۵ دقیقه باشد');
     const minutes = 25;
+    const sessionKey = ctx.body.session_key;
+    if (sessionKey != null && (typeof sessionKey !== 'string' || !/^[a-f0-9-]{36}$/.test(sessionKey))) fail(400, 'شناسه پومودورو نامعتبر است');
+    const ref = sessionKey ? `pomodoro:${sessionKey}` : null;
+    const existing = ref && get('SELECT 1 FROM points WHERE student_id=? AND ref=?', ctx.user.id, ref);
+    if (existing) return { ok: true, duplicate: true, today: get('SELECT COALESCE(SUM(minutes),0) m FROM pomodoros WHERE student_id=? AND date=?', ctx.user.id, ymd()).m, points: totalPoints(ctx.user.id), points_awarded: 0 };
     const last = get('SELECT created_at FROM pomodoros WHERE student_id=? ORDER BY id DESC LIMIT 1', ctx.user.id);
     if (last && Date.now() - new Date(last.created_at.replace(' ', 'T') + 'Z').getTime() < (minutes - 1) * 60e3) fail(429, 'پومودوروی قبلی تازه ثبت شده است');
     const today = ymd();
@@ -640,7 +645,7 @@ export default function register(r) {
       const before = get('SELECT COALESCE(SUM(amount),0) n FROM points WHERE student_id=?', ctx.user.id).n;
       run('INSERT INTO pomodoros (student_id, subject, minutes, tests, date) VALUES (?,?,?,?,?)', ctx.user.id, subject, minutes, tests, today);
       const pomoPts = getPointRules(ctx.user.center_id).pomodoro;
-      if (pomoPts > 0) addPoints(ctx.user.id, pomoPts, 'ساعت مطالعه', `یک پومودوروی ${minutes} دقیقه‌ای ${subject}`);
+      if (pomoPts > 0 || ref) addPoints(ctx.user.id, pomoPts, 'ساعت مطالعه', `یک پومودوروی ${minutes} دقیقه‌ای ${subject}`, ref);
       syncStudyPoints(ctx.user.id, today);
       pointsAwarded = get('SELECT COALESCE(SUM(amount),0) n FROM points WHERE student_id=?', ctx.user.id).n - before;
     });
@@ -790,11 +795,11 @@ export default function register(r) {
     }
 
     const fs_ = feeStatus(ctx.user.id);
-    if (fs_.status === 'paid') fail(400, 'حق عضویت شما قبلاً تأیید شده است');
-    if (fs_.status === 'pending') fail(400, 'رسید قبلی شما در انتظار تأیید است');
+    if (!fs_.debt_period && fs_.status === 'paid') fail(400, 'حق عضویت شما قبلاً تأیید شده است');
+    if (fs_.pending_debt_receipt || (!fs_.debt_period && fs_.status === 'pending')) fail(400, 'رسید قبلی شما در انتظار تأیید است');
     if (!ctx.body.file) fail(400, 'تصویر رسید را بارگذاری کنید');
     const file = saveUpload(ctx.body.file, 6);
-    run('INSERT INTO payments (student_id, amount, system_fee, receipt_path, fee_type) VALUES (?,?,?,?,?)', ctx.user.id, fs_.total, fs_.system_fee, file, 'tuition');
+    run('INSERT INTO payments (student_id, amount, system_fee, receipt_path, fee_type, period) VALUES (?,?,?,?,?,?)', ctx.user.id, fs_.total, fs_.system_fee, file, 'tuition', fs_.debt_period || null);
     return { ok: true };
   });
 
