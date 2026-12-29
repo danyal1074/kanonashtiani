@@ -74,10 +74,21 @@ function buildQuestionFromEntry({ topic, bookId, entry, minQ = 1, maxQ = 1 }) {
   const pEnd = Number(topic.pdfEndPage || topic.bookEndPage || pStart);
   const span = Math.max(1, pEnd - pStart + 1);
   const qNum = Number(entry.qNum || 1);
+  // صفحه اول هر مبحث معمولاً عنوان و مثال دارد (سؤالات کمتر) و صفحات بعدی سؤالات بیشتری دارند
   const range = Math.max(1, maxQ - minQ + 1);
-  const ratio = Math.min(0.999, Math.max(0, (qNum - minQ) / range));
-  const pdfPage = Math.min(pEnd, pStart + Math.floor(ratio * span));
+  const pos = (qNum - minQ) / range;
+  let pageOffset = 0;
+  if (span > 1) {
+    const firstPageShare = Math.min(0.32, 0.7 / span);
+    if (pos < firstPageShare) pageOffset = 0;
+    else {
+      const restPos = (pos - firstPageShare) / Math.max(0.01, 1 - firstPageShare);
+      pageOffset = Math.min(span - 1, 1 + Math.floor(restPos * (span - 1)));
+    }
+  }
+  const pdfPage = Math.min(pEnd, pStart + pageOffset);
   const bookStart = Number(topic.bookStartPage || Math.max(1, pStart - 1));
+  const bookEnd = Number(topic.bookEndPage || (bookStart + span - 1));
   const bookPage = bookStart + (pdfPage - pStart);
   const ansPdfPage = entry.ansPdfPage ? Number(entry.ansPdfPage) : null;
 
@@ -89,13 +100,15 @@ function buildQuestionFromEntry({ topic, bookId, entry, minQ = 1, maxQ = 1 }) {
     chapterTitle: topic.chapterTitle || '',
     sectionTitle: topic.sectionTitle || '',
     bookPage,
+    bookStartPage: bookStart,
+    bookEndPage: bookEnd,
     pdfPage,
     pdfStartPage: pStart,
     pdfEndPage: pEnd,
     pageUrl: `/api/student/hoosh/books/${bookId}/pages/${pdfPage}`,
     ansPdfPage,
     ansPageUrl: ansPdfPage ? `/api/student/hoosh/books/${bookId}/pages/${ansPdfPage}` : null,
-    stem: `سؤال شماره ${faNum(qNum)} از مبحث «${topic.title}» (صفحه ${faNum(bookPage)} کتاب)`,
+    stem: `سؤال شماره ${faNum(qNum)} از مبحث «${topic.title}» (صفحات ${faNum(bookStart)} تا ${faNum(bookEnd)} کتاب)`,
     options: ['گزینه ۱', 'گزینه ۲', 'گزینه ۳', 'گزینه ۴'],
     answer: Number(entry.answer),
     explanation: cleanExplanation(entry.explanation, qNum, entry.answer),
@@ -113,23 +126,31 @@ function cleanTopicEntries(topic, rawList) {
     valid.push(e);
   }
   if (!valid.length) return [];
-  // حذف شماره‌های پرت OCR با مقایسه نسبت به میانه شماره‌های همین مبحث
-  const nums = valid.map((e) => Number(e.qNum)).sort((a, b) => a - b);
-  const med = nums[Math.floor(nums.length / 2)];
+
+  // هر مبحث در کتاب هوش بر اساس تعداد صفحاتش سقف منطقی تعداد سؤال دارد (حدود ۱۰ تا ۱۲ سؤال در هر صفحه)
   const pStart = Number(topic.pdfStartPage || topic.bookStartPage || 27);
   const pEnd = Number(topic.pdfEndPage || topic.bookEndPage || pStart);
-  const maxSpread = Math.max(30, (pEnd - pStart + 1) * 18);
+  const span = Math.max(1, pEnd - pStart + 1);
+  const maxQuestionsForTopic = Math.max(16, span * 11);
 
   const byQ = new Map();
   for (const e of valid) {
     const qn = Number(e.qNum);
-    if (Math.abs(qn - med) > maxSpread) continue;
     const prev = byQ.get(qn);
     const curScore = (e.ansPdfPage && e.ansPdfPage < 680 ? 10 : 0) + (String(e.explanation || '').length > 30 ? 5 : 0);
     const prevScore = prev ? ((prev.ansPdfPage && prev.ansPdfPage < 680 ? 10 : 0) + (String(prev.explanation || '').length > 30 ? 5 : 0)) : -1;
     if (!prev || curScore > prevScore) byQ.set(qn, e);
   }
-  return [...byQ.values()].sort((a, b) => Number(a.qNum) - Number(b.qNum));
+
+  const sorted = [...byQ.values()].sort((a, b) => Number(a.qNum) - Number(b.qNum));
+  // پیدا کردن بازه اصلی مبحث (معمولاً از ۱ شروع می‌شود؛ حذف شماره‌های سرریز OCR از مباحث بعدی)
+  const lowStart = sorted.filter((e) => Number(e.qNum) <= maxQuestionsForTopic);
+  if (lowStart.length >= 3) {
+    return lowStart;
+  }
+  // اگر شماره‌گذاری پیوسته از فصل قبلی ادامه داشته، فقط بازه متراکم به طول maxQuestionsForTopic را نگه می‌داریم
+  const firstQ = Number(sorted[0].qNum);
+  return sorted.filter((e) => Number(e.qNum) - firstQ < maxQuestionsForTopic);
 }
 
 export function generateHooshQuestions({ bookId, topics, count = 10 }) {

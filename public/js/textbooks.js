@@ -86,65 +86,20 @@ export async function textbookView(el, { id }) {
 
   el.innerHTML = `
     <div class="tb-reader">
-      <aside class="tb-settings">
-        <div class="tb-book-head">
-          <span class="tb-demo">پایهٔ ${gradeName(book.grade)}</span>
-          <h2>${esc(book.title)}</h2>
-          <p class="tb-muted">${fa(chapters.length)} فصل · ${fa(book.printed_pages)} صفحه</p>
-        </div>
-
-        <form id="tbRange">
-          <label for="tbChapter">فصل کتاب</label>
-          <select class="input" id="tbChapter">
-            <option value="all">کل کتاب (۱ تا ${fa(book.printed_pages)})</option>
-            ${chapters.map((c) => `<option value="${c.number}">فصل ${fa(c.number)}: ${esc(c.title)} (${fa(c.printed_start)}-${fa(c.printed_end)})</option>`).join('')}
-          </select>
-
-          <div class="tb-fields">
-            <div><label for="tbFrom">از صفحه</label><input class="input" id="tbFrom" type="text" inputmode="numeric" value="${from}"></div>
-            <div><label for="tbTo">تا صفحه</label><input class="input" id="tbTo" type="text" inputmode="numeric" value="${to}"></div>
-          </div>
-          <p class="tb-error" id="tbError" role="alert" hidden></p>
-          <button class="btn sm" type="submit">اعمال بازه</button>
-        </form>
-
-        <div class="tb-actions-stack">
-          <a class="btn" id="tbChapterExam" href="${['teacher', 'manager', 'admin'].includes(role) ? `#/question-bank/official?book=${encodeURIComponent(book.id)}&chapter=1` : `#/exam-center?tab=builder&book=${encodeURIComponent(book.id)}&chapter=1`}">آزمون این فصل</a>
-          <a class="btn soft" id="tbPractice" href="#/textbooks/${book.id}/practice?from=${from}&to=${to}">${role === 'teacher' ? 'برگهٔ تشریحی و سؤال' : 'تست از این صفحات'}</a>
-          <a class="btn ghost" href="/api/textbooks/${book.id}/file" download>دریافت PDF کتاب ${icon('download', { size: 16 })}</a>
-        </div>
-
-        <div class="tb-notes-box">
-          <div class="tb-notes-head">
-            <strong>یادداشت این صفحه <span id="tbNotePageBadge"></span></strong>
-            <span class="tb-muted" id="tbNoteStatus"></span>
-          </div>
-          <textarea class="input" id="tbNoteText" rows="4" placeholder="نکته‌ها و خلاصهٔ این صفحه را بنویس..."></textarea>
-          <div class="tb-draw-tools">
-            <button class="btn ghost sm" type="button" id="tbDrawToggle">قلم طراحی روی صفحه</button>
-            <input type="color" id="tbPenColor" value="#c62828" title="رنگ قلم">
-            <button class="btn ghost sm" type="button" id="tbDrawUndo" title="پاک کردن آخرین خط">برگشت</button>
-            <button class="btn ghost sm" type="button" id="tbDrawClear" title="پاک کردن کل طراحی">پاک</button>
-          </div>
-          <button class="btn sm" type="button" id="tbSaveNote" style="width:100%;margin-top:8px">ذخیره یادداشت و طراحی</button>
-        </div>
-      </aside>
-
-      <section class="tb-viewer" aria-label="کتاب‌خوان ورق‌زن">
-        <nav class="tb-pagination" aria-label="کنترل ورق‌زن">
+      <section class="tb-viewer" aria-label="کتاب‌خوان">
+        <nav class="tb-pagination" aria-label="کنترل صفحات">
           <div class="tb-nav-group">
-            <button class="btn ghost sm" type="button" id="tbPrev">${icon('chevron-right', { size: 17 })} صفحه قبل</button>
+            <button class="btn ghost sm" type="button" id="tbPrev">${icon('chevron-right', { size: 16 })} قبلی</button>
             <div class="tb-jump">
-              <span>صفحه</span>
               <input class="input" id="tbPageInput" type="text" inputmode="numeric" value="${current}" aria-label="شماره صفحه">
-              <span id="tbPageTotal">از ${fa(book.printed_pages)}</span>
+              <span id="tbPageTotal">/ ${fa(book.printed_pages)}</span>
             </div>
-            <button class="btn ghost sm" type="button" id="tbNext">صفحه بعد ${icon('chevron-left', { size: 17 })}</button>
+            <button class="btn ghost sm" type="button" id="tbNext">بعدی ${icon('chevron-left', { size: 16 })}</button>
           </div>
-          <div class="tb-nav-group">
-            <button class="btn ghost sm" type="button" id="tbSpreadToggle">${spread ? 'تک‌صفحه‌ای' : 'ورق‌زن دوصفحه‌ای'}</button>
-            <button class="btn ghost sm" type="button" id="tbZoomOut" title="کوچک‌نمایی">-</button>
-            <span id="tbZoomLabel" class="tb-muted">۱۰۰٪</span>
+          <div class="tb-nav-group tb-desktop-only">
+            <button class="btn ghost sm" type="button" id="tbSpreadToggle">${spread ? 'تک‌صفحه‌ای' : 'دوصفحه‌ای'}</button>
+            <button class="btn ghost sm" type="button" id="tbZoomOut" title="کوچک‌نمایی">−</button>
+            <span id="tbZoomLabel" class="tb-muted" style="margin:0">۱۰۰٪</span>
             <button class="btn ghost sm" type="button" id="tbZoomIn" title="بزرگ‌نمایی">+</button>
           </div>
         </nav>
@@ -156,20 +111,63 @@ export async function textbookView(el, { id }) {
             <div class="tb-page-slot tb-page-primary">
               <p class="tb-loading" id="tbLoading">در حال دریافت صفحه…</p>
               <div class="tb-canvas-wrap" id="tbCanvasWrap" style="width:${zoomPct}%">
-                <img class="tb-page" id="tbPage" alt="">
+                <img class="tb-page" id="tbPage" alt="" draggable="false">
                 <canvas class="tb-draw-canvas" id="tbCanvas"></canvas>
               </div>
               <span class="tb-page-num" id="tbNum1"></span>
             </div>
             <div class="tb-page-slot tb-page-secondary" id="tbSecondSlot" ${spread ? '' : 'hidden'}>
               <div class="tb-canvas-wrap" style="width:${zoomPct}%">
-                <img class="tb-page" id="tbPage2" alt="">
+                <img class="tb-page" id="tbPage2" alt="" draggable="false">
               </div>
               <span class="tb-page-num" id="tbNum2"></span>
             </div>
           </div>
         </div>
+        <div class="tb-pinch-hint tiny muted">برای بزرگ‌نمایی صفحه کتاب از دو انگشت (Pinch) استفاده کنید</div>
       </section>
+
+      <aside class="tb-settings">
+        <div class="tb-book-head">
+          <span class="tb-demo">پایهٔ ${gradeName(book.grade)}</span>
+          <h2>${esc(book.title)}</h2>
+          <p class="tb-muted">${fa(chapters.length)} فصل · ${fa(book.printed_pages)} صفحه</p>
+        </div>
+
+        <form id="tbRange">
+          <label for="tbChapter">انتخاب فصل</label>
+          <select class="input" id="tbChapter">
+            <option value="all">کل کتاب (۱ تا ${fa(book.printed_pages)})</option>
+            ${chapters.map((c) => `<option value="${c.number}">فصل ${fa(c.number)}: ${esc(c.title)} (${fa(c.printed_start)}-${fa(c.printed_end)})</option>`).join('')}
+          </select>
+          <input id="tbFrom" type="hidden" value="${from}">
+          <input id="tbTo" type="hidden" value="${to}">
+          <p class="tb-error" id="tbError" role="alert" hidden></p>
+        </form>
+
+        <div class="tb-actions-stack">
+          <a class="btn primary" id="tbChapterExam" href="${['teacher', 'manager', 'admin'].includes(role) ? `#/question-bank/official?book=${encodeURIComponent(book.id)}&chapter=1` : `#/exam-center?tab=builder&book=${encodeURIComponent(book.id)}&chapter=1`}">آزمون این فصل</a>
+          <a class="btn ghost" id="tbPractice" href="#/textbooks/${book.id}/practice?from=${from}&to=${to}">${role === 'teacher' ? 'برگهٔ تشریحی و سؤال' : 'تمرین این فصل'}</a>
+          <a class="btn ghost" href="/api/textbooks/${book.id}/file" download>دریافت PDF کتاب ${icon('download', { size: 15 })}</a>
+        </div>
+
+        <details class="tb-notes-box">
+          <summary class="tb-notes-summary">
+            <strong>یادداشت و قلم روی صفحه <span id="tbNotePageBadge"></span></strong>
+            <span class="tb-muted" id="tbNoteStatus"></span>
+          </summary>
+          <div style="margin-top:10px">
+            <textarea class="input" id="tbNoteText" rows="3" placeholder="نکته‌های این صفحه را بنویس..."></textarea>
+            <div class="tb-draw-tools">
+              <button class="btn ghost sm" type="button" id="tbDrawToggle">قلم طراحی</button>
+              <input type="color" id="tbPenColor" value="#c62828" title="رنگ قلم">
+              <button class="btn ghost sm" type="button" id="tbDrawUndo">برگشت</button>
+              <button class="btn ghost sm" type="button" id="tbDrawClear">پاک</button>
+            </div>
+            <button class="btn sm" type="button" id="tbSaveNote" style="width:100%;margin-top:8px">ذخیره یادداشت</button>
+          </div>
+        </details>
+      </aside>
     </div>`;
 
   const img1 = $('#tbPage', el);
@@ -352,11 +350,32 @@ export async function textbookView(el, { id }) {
   };
   const applyZoom = () => {
     el.querySelectorAll('.tb-canvas-wrap').forEach((w) => { w.style.width = `${zoomPct}%`; });
-    $('#tbZoomLabel', el).textContent = `${fa(zoomPct)}٪`;
+    const zLbl = $('#tbZoomLabel', el);
+    if (zLbl) zLbl.textContent = `${fa(Math.round(zoomPct))}٪`;
     setTimeout(syncCanvasSize, 60);
   };
-  $('#tbZoomIn', el).onclick = () => { zoomPct = Math.min(160, zoomPct + 15); applyZoom(); };
-  $('#tbZoomOut', el).onclick = () => { zoomPct = Math.max(70, zoomPct - 15); applyZoom(); };
+  $('#tbZoomIn', el)?.addEventListener('click', () => { zoomPct = Math.min(280, zoomPct + 25); applyZoom(); });
+  $('#tbZoomOut', el)?.addEventListener('click', () => { zoomPct = Math.max(100, zoomPct - 25); applyZoom(); });
+
+  // زوم روان با دو انگشت (Pinch-to-Zoom) روی صفحه کتاب — بدون زوم با کلیک
+  const stageEl = $('#tbStage', el);
+  let pinchDist0 = 0;
+  let pinchZoom0 = 100;
+  stageEl.addEventListener('touchstart', (e) => {
+    if (!drawMode && e.touches.length === 2) {
+      pinchDist0 = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      pinchZoom0 = zoomPct;
+    }
+  }, { passive: true });
+  stageEl.addEventListener('touchmove', (e) => {
+    if (!drawMode && e.touches.length === 2 && pinchDist0 > 10) {
+      e.preventDefault();
+      const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      zoomPct = Math.max(100, Math.min(300, Math.round(pinchZoom0 * (d / pinchDist0))));
+      applyZoom();
+    }
+  }, { passive: false });
+  stageEl.addEventListener('touchend', () => { pinchDist0 = 0; }, { passive: true });
 
   $('#tbDrawToggle', el).onclick = (e) => {
     drawMode = !drawMode;

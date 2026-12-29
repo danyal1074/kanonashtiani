@@ -361,8 +361,8 @@ export async function studentHooshExamView(el, { id }) {
     const pgBook = onThisPage[0]?.bookPage || curBookPage;
     $('#hzPgLabel', el).textContent = `صفحه ${fa(pgBook)} کتاب`;
     $('#hzPageQuestionsHint', el).innerHTML = onThisPage.length
-      ? `📌 سؤالات این صفحه در آزمون شما: ${onThisPage.map((q) => `<span class="badge" style="margin-inline-end:4px;background:#ecfdf5;color:#065f46">سؤال شماره ${fa(q.qNum)}</span>`).join('')}`
-      : 'برای مشاهده سؤالات آزمون، روی شماره سؤال در پاسخ‌برگ کلیک کنید یا ورق بزنید.';
+      ? `📌 سؤالات پیشنهادی حوالی این صفحه: ${onThisPage.map((q) => `<span class="badge" style="margin-inline-end:4px;background:#ecfdf5;color:#065f46">سؤال ${fa(q.qNum)}</span>`).join('')} <span class="tiny muted">(در صورت نیاز صفحه قبل/بعد را ورق بزنید)</span>`
+      : 'برای دیدن سؤال، صفحه قبل/بعد را ورق بزنید یا روی شماره سؤال در پاسخ‌برگ بزنید.';
   };
 
   const renderOmr = () => {
@@ -398,8 +398,27 @@ export async function studentHooshExamView(el, { id }) {
     renderViewer();
     renderOmr();
   };
-  $('#hzZoomIn', el).onclick = () => { zoomPct = Math.min(220, zoomPct + 25); renderViewer(); };
-  $('#hzZoomOut', el).onclick = () => { zoomPct = Math.max(75, zoomPct - 25); renderViewer(); };
+  $('#hzZoomIn', el).onclick = () => { zoomPct = Math.min(260, zoomPct + 25); renderViewer(); };
+  $('#hzZoomOut', el).onclick = () => { zoomPct = Math.max(100, zoomPct - 25); renderViewer(); };
+
+  // زوم دو انگشتی روی تصویر کتاب هوش
+  const hzStage = el.querySelector('.hz-img-stage');
+  let hzPinch0 = 0, hzZoom0 = 100;
+  hzStage?.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) {
+      hzPinch0 = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      hzZoom0 = zoomPct;
+    }
+  }, { passive: true });
+  hzStage?.addEventListener('touchmove', (e) => {
+    if (e.touches.length === 2 && hzPinch0 > 10) {
+      e.preventDefault();
+      const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      zoomPct = Math.max(100, Math.min(280, Math.round(hzZoom0 * (dist / hzPinch0))));
+      renderViewer();
+    }
+  }, { passive: false });
+  hzStage?.addEventListener('touchend', () => { hzPinch0 = 0; }, { passive: true });
 
   on(el, 'click', '[data-omr-q]', (e, row) => {
     if (e.target.closest('[data-bub-q]')) return;

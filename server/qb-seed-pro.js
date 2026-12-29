@@ -1,15 +1,26 @@
 // تولیدکننده حرفه‌ای حداقل ۲۰۰ سؤال استاندارد، متنوع و سه‌سطحی برای هر فصل از تمام ۱۲ کتاب درسی (ریاضی و علوم چهارم تا نهم)
 
 function pick4(pool, correctVal, seed) {
-  const uniq = [...new Set(pool.map(String))].filter((x) => x !== String(correctVal));
-  const distractors = [];
-  for (let i = 0; i < uniq.length && distractors.length < 3; i++) {
-    distractors.push(uniq[(seed + i * 3) % uniq.length]);
+  const corrStr = String(correctVal);
+  const uniq = [...new Set(pool.map(String))].filter((x) => x !== corrStr);
+  const shuffled = [...uniq];
+  let s = ((Number(seed) || 1) * 2654435761) >>> 0;
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
   }
-  while (distractors.length < 3) distractors.push(String(Number(correctVal || 0) + distractors.length + 1));
-  const corrIdx = seed % 4;
+  const distractors = shuffled.slice(0, 3);
+  let bump = 1;
+  while (distractors.length < 3) {
+    const baseNum = Number(correctVal);
+    const cand = Number.isFinite(baseNum) ? String(baseNum + bump) : `${corrStr} (${bump})`;
+    bump++;
+    if (cand !== corrStr && !distractors.includes(cand)) distractors.push(cand);
+  }
+  const corrIdx = Math.abs(Number(seed) || 0) % 4;
   const opts = [...distractors];
-  opts.splice(corrIdx, 0, String(correctVal));
+  opts.splice(corrIdx, 0, corrStr);
   return { opts, corrIdx };
 }
 
@@ -26,6 +37,72 @@ function mathQuestionFor(bookId, ch, idx, pages) {
   const b = 2 + ((idx * 11 + ch * 5) % 17);
   const c = 1 + ((idx * 5 + ch * 2) % 13);
   const variant = idx % 8;
+
+  // ریاضی ششم: منطبق با فصل‌بندی دقیق کتاب ریاضی ششم
+  if (grade === 6) {
+    if (ch === 3) {
+      const d1 = (10 + (idx % 40)) / 10;
+      const d2 = (12 + ((idx * 3) % 35)) / 10;
+      const sum = Math.round((d1 + d2) * 10) / 10;
+      const { opts, corrIdx } = pick4([sum, Math.round((sum + 0.2) * 10) / 10, Math.round((sum - 0.1) * 10) / 10, Math.round((sum + 1) * 10) / 10], sum, idx);
+      return { page, diff, topic: 'اعداد اعشاری', type: 'sc', stem: `حاصل جمع $${d1} + ${d2}$ کدام است؟`, opts: opts.map(faNum), corrIdx, exp: `${faNum(d1)} + ${faNum(d2)} = ${faNum(sum)}.` };
+    }
+    if (ch === 4) {
+      if (variant < 3) {
+        const x = 1 + (idx % 8);
+        const y = 1 + ((idx * 3) % 8);
+        const dx = 1 + (idx % 4);
+        const ans = `(${faNum(x + dx)}، ${faNum(y)})`;
+        const { opts, corrIdx } = pick4([ans, `(${faNum(x)}، ${faNum(y + dx)})`, `(${faNum(Math.max(0, x - dx))}، ${faNum(y)})`, `(${faNum(y)}، ${faNum(x + dx)})`], ans, idx);
+        return { page, diff, topic: 'مختصات و انتقال', type: 'sc', stem: `اگر نقطه (${faNum(x)}، ${faNum(y)}) را ${faNum(dx)} واحد به سمت راست منتقل کنیم، مختصات جدید آن کدام است؟`, opts, corrIdx, exp: `انتقال به راست فقط طول نقطه را زیاد می‌کند: ${faNum(x)} + ${faNum(dx)} = ${faNum(x + dx)}، پس مختصات جدید ${ans} است.` };
+      }
+      if (variant < 6) {
+        const shapes = [
+          ['مربع', 4, 'مربع ۴ خط تقارن و تقارن مرکزی دارد.'],
+          ['مستطیل غیرمربع', 2, 'مستطیل ۲ خط تقارن دارد (قطرها خط تقارن نیستند).'],
+          ['مثلث متساوی‌الاضلاع', 3, 'مثلث متساوی‌الاضلاع ۳ خط تقارن دارد.'],
+          ['لوزی غیرمربع', 2, 'لوزی ۲ خط تقارن (روی دو قطر) دارد.'],
+          ['پنج‌ضلعی منتظم', 5, 'پنج‌ضلعی منتظم ۵ خط تقارن دارد.'],
+          ['شش‌ضلعی منتظم', 6, 'شش‌ضلعی منتظم ۶ خط تقارن دارد.'],
+        ];
+        const [name, sym, exp] = shapes[idx % shapes.length];
+        const { opts, corrIdx } = pick4([sym, sym + 1, Math.max(0, sym - 1), sym + 2], sym, idx);
+        return { page, diff, topic: 'تقارن و دوران', type: 'sc', stem: `شکل «${name}» چند خط تقارن دارد؟`, opts: opts.map(faNum), corrIdx, exp };
+      }
+      const degs = [90, 180, 270, 360];
+      const d = degs[idx % degs.length];
+      const isHalf = d === 180;
+      return { page, diff, topic: 'تقارن و دوران', type: 'tf', stem: `دوران ${faNum(d)} درجه یک شکل حول یک نقطه، همان تقارن مرکزی آن شکل است.`, val: isHalf, exp: isHalf ? 'دوران ۱۸۰ درجه حول یک نقطه دقیقاً معادل تقارن مرکزی است.' : `دوران ${faNum(d)} درجه با تقارن مرکزی (دوران ۱۸۰ درجه) متفاوت است.` };
+    }
+    if (ch === 5) {
+      if (variant < 4) {
+        const len = 4 + (idx % 16);
+        const wid = 3 + ((idx + ch) % 12);
+        const area = len * wid;
+        const perim = 2 * (len + wid);
+        const askArea = idx % 2 === 0;
+        return { page, diff, topic: 'اندازه‌گیری (محیط و مساحت)', type: 'num', stem: `${askArea ? 'مساحت' : 'محیط'} مستطیلی به طول ${faNum(len)} و عرض ${faNum(wid)} سانتی‌متر چند است؟`, val: askArea ? area : perim, exp: askArea ? `مساحت = ${faNum(len)} × ${faNum(wid)} = ${faNum(area)}.` : `محیط = ۲ × (${faNum(len)} + ${faNum(wid)}) = ${faNum(perim)}.` };
+      }
+      const ang1 = 30 + (idx % 50);
+      const ang2 = 35 + ((idx * 3) % 55);
+      const ang3 = 180 - ang1 - ang2;
+      const { opts, corrIdx } = pick4([ang3, ang3 + 10, Math.max(5, ang3 - 10), 180 - ang1, ang1 + ang2], ang3, idx);
+      return { page, diff, topic: 'اندازه‌گیری زاویه', type: 'sc', stem: `اگر دو زاویه یک مثلث ${faNum(ang1)} و ${faNum(ang2)} درجه باشند، زاویه سوم چند درجه است؟`, opts: opts.map((o) => `${faNum(o)} درجه`), corrIdx, exp: `مجموع زوایای مثلث ۱۸۰ درجه است: ۱۸۰ − (${faNum(ang1)} + ${faNum(ang2)}) = ${faNum(ang3)}.` };
+    }
+    if (ch === 6) {
+      const p = (10 + (idx % 25)) * 4;
+      const pct = [10, 20, 25, 50][idx % 4];
+      const ans = (p * pct) / 100;
+      const { opts, corrIdx } = pick4([ans, ans + 5, Math.max(1, ans - 5), ans * 2], ans, idx);
+      return { page, diff, topic: 'تناسب و درصد', type: 'sc', stem: `${faNum(pct)} درصد از عدد ${faNum(p)} برابر کدام عدد است؟`, opts: opts.map(faNum), corrIdx, exp: `(${faNum(p)} × ${faNum(pct)}) ÷ ۱۰۰ = ${faNum(ans)}.` };
+    }
+    if (ch === 7) {
+      const base = 100 + (idx * 37) % 850;
+      const rounded = Math.round(base / 10) * 10;
+      const { opts, corrIdx } = pick4([rounded, rounded + 10, Math.max(0, rounded - 10), Math.floor(base / 100) * 100], rounded, idx);
+      return { page, diff, topic: 'تقریب و گرد کردن', type: 'sc', stem: `تقریب عدد ${faNum(base)} با روش گرد کردن تا رقم دهگان کدام است؟`, opts: opts.map(faNum), corrIdx, exp: `با توجه به رقم یکان عدد ${faNum(base)}، گردشده تا دهگان برابر ${faNum(rounded)} است.` };
+    }
+  }
 
   // ریاضی چهارم و پنجم و ششم (ابتدایی)
   if (grade <= 6) {

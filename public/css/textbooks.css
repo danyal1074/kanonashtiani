@@ -107,8 +107,8 @@
 
 .tb-reader {
   display: grid;
-  grid-template-columns: 310px minmax(0, 1fr);
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  gap: 16px;
   align-items: start;
 }
 
@@ -133,8 +133,23 @@
 
 .tb-notes-box {
   border-top: 1px solid var(--tb-line);
-  padding-top: 12px;
+  padding-top: 10px;
   margin-top: 8px;
+}
+.tb-notes-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+  font-size: 12.5px;
+  list-style: none;
+  padding: 4px 0;
+}
+.tb-pinch-hint {
+  text-align: center;
+  padding: 6px 10px;
+  background: #fff;
+  border-top: 1px solid var(--tb-line);
 }
 
 .tb-notes-head {
@@ -203,17 +218,17 @@
 }
 
 .tb-flip-stage {
-  padding: 18px;
-  perspective: 1600px;
-  overflow-x: auto;
+  padding: 12px;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  max-height: 78dvh;
 }
 
 .tb-book-spread {
   display: grid;
   gap: 12px;
   justify-content: center;
-  transform-style: preserve-3d;
-  transition: transform 0.28s ease;
+  transition: transform 0.22s ease;
 }
 
 .tb-book-spread.is-single {
@@ -251,11 +266,13 @@
 .tb-canvas-wrap {
   position: relative;
   margin: 0 auto;
-  max-width: 100%;
+  min-width: 100%;
+  max-width: none;
   background: #fff;
-  border-radius: 8px;
+  border-radius: 10px;
   box-shadow: 0 6px 20px rgba(16, 58, 48, 0.12);
   overflow: hidden;
+  transition: width 0.08s linear;
 }
 
 .tb-page {
@@ -289,16 +306,14 @@
 .tb-reader select, .tb-reader input { max-width: 100%; min-width: 0; }
 .tb-reader .tb-fields .input { width: 100%; }
 
-@media (max-width: 1050px) {
+@media (max-width: 960px) {
   .tb-book-grid { grid-template-columns: 1fr; }
-  .tb-reader { grid-template-columns: 270px minmax(0, 1fr); }
+  .tb-reader { grid-template-columns: 1fr; gap: 12px; }
+  .tb-settings { position: static; padding: 14px; }
+  .tb-desktop-only { display: none !important; }
   .tb-book-spread.is-spread { grid-template-columns: 1fr; }
-}
-
-@media (max-width: 760px) {
-  .tb-reader { grid-template-columns: 1fr; }
-  .tb-settings { position: static; }
-  .tb-flip-stage { padding: 8px; }
+  .tb-pagination { justify-content: center; padding: 8px 10px; }
+  .tb-flip-stage { padding: 8px; max-height: 68dvh; }
   .tb-book { padding: 14px; gap: 12px; }
   .tb-cover { width: 88px; }
   .tb-book h3 { font-size: 17px; }

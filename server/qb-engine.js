@@ -60,6 +60,16 @@ export function selectQuestionsForExam({
   }
 
   let pool = all(`SELECT q.* FROM questions q WHERE ${where.join(' AND ')}`, ...params);
+  // فیلتر ایمنی: حذف سؤال‌های چندگزینه‌ای که گزینه‌های تکراری دارند
+  pool = pool.filter((q) => {
+    if (q.type !== 'single_choice' && q.type !== 'multiple_choice') return true;
+    try {
+      const opts = JSON.parse(q.options_json || '[]');
+      if (!Array.isArray(opts) || opts.length < 2) return false;
+      const texts = opts.map((o) => String(o?.text || '').trim().replace(/\s+/g, ' '));
+      return new Set(texts).size === texts.length;
+    } catch { return false; }
+  });
   if (!pool.length) return { selected: [], availableCount: 0, shortage: Number(count) };
 
   // سابقهٔ دیده‌شدن سؤال توسط دانش‌آموز برای اولویت‌بندی سؤالات تازه‌تر
