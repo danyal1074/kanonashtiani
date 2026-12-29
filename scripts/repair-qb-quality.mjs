@@ -73,8 +73,8 @@ const rows = all("SELECT id, book_id, chapter_id, primary_page, topic, options_j
 let fixedOpts = 0;
 let fixedMath6Pages = 0;
 
-const ch4 = get("SELECT id FROM chapters WHERE book_id='math-6' AND chapter_number=4");
-const ch5 = get("SELECT id FROM chapters WHERE book_id='math-6' AND chapter_number=5");
+const ch4 = get("SELECT chapter_id AS id FROM questions WHERE book_id='math-6' AND primary_page BETWEEN 63 AND 86 LIMIT 1");
+const ch5 = get("SELECT chapter_id AS id FROM questions WHERE book_id='math-6' AND primary_page BETWEEN 87 AND 108 LIMIT 1");
 
 tx(() => {
   for (const q of rows) {
