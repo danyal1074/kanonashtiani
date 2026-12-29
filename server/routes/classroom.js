@@ -11,6 +11,7 @@ function ensureClassroomTables() {
       students_can_draw INTEGER NOT NULL DEFAULT 0,
       board_allowed_json TEXT NOT NULL DEFAULT '[]',
       mic_blocked_json TEXT NOT NULL DEFAULT '[]',
+      mic_allowed_json TEXT NOT NULL DEFAULT '[]',
       updated_at TEXT DEFAULT (datetime('now'))
     );
     CREATE TABLE IF NOT EXISTS classroom_whiteboard_events (
@@ -53,6 +54,7 @@ function ensureClassroomTables() {
       UNIQUE(activity_id, user_id)
     );
   `);
+  try { db.exec("ALTER TABLE classroom_room_state ADD COLUMN mic_allowed_json TEXT NOT NULL DEFAULT '[]'"); } catch {}
 }
 
 function resolveRoom(roomKey, user) {
@@ -79,6 +81,9 @@ function resolveRoom(roomKey, user) {
     return {
       roomKey: `oc-${row.id}`,
       livekitRoom: `roshd-oc-${row.id}`,
+      centerId: row.center_id,
+      classId: row.class_id,
+      grade: row.grade,
       title: row.title || `${row.class_name} — ${row.subject}`,
       subject: row.subject || 'MATH',
       topic: row.class_name || '',
@@ -112,6 +117,9 @@ function resolveRoom(roomKey, user) {
     return {
       roomKey: `os-${row.id}`,
       livekitRoom: `roshd-os-${row.id}`,
+      centerId: row.center_id,
+      classId: row.class_id,
+      grade: row.grade,
       title: row.title || `کلاس آنلاین ${row.class_name}`,
       subject: 'MATH',
       topic: row.class_name || '',
@@ -161,6 +169,7 @@ function getOrCreateRoomState(roomKey) {
     studentsCanDraw: !!st?.students_can_draw,
     boardAllowed: parseArr(st?.board_allowed_json),
     micBlocked: parseArr(st?.mic_blocked_json),
+    micAllowed: parseArr(st?.mic_allowed_json),
   };
 }
 
@@ -199,13 +208,13 @@ export default function register(r) {
     const state = getOrCreateRoomState(info.roomKey);
     const identity = `u-${ctx.user.id}`;
     const roleLabel = info.isTeacher ? 'TEACHER' : 'STUDENT';
-    const micBlocked = !info.isTeacher && state.micBlocked.includes(identity);
+    const micAllowed = info.isTeacher || state.micAllowed.includes(identity);
     const token = createJoinToken({
       identity,
       name: ctx.user.full_name || 'کاربر',
       roomName: info.livekitRoom,
-      metadata: { role: roleLabel, userId: ctx.user.id, boardAllowed: state.boardAllowed.includes(identity) },
-      canPublish: info.isTeacher || !micBlocked,
+      metadata: { role: roleLabel, userId: ctx.user.id, boardAllowed: state.boardAllowed.includes(identity), micAllowed },
+      canPublish: true,
       canPublishData: true,
       roomAdmin: info.isTeacher,
     });
@@ -233,6 +242,7 @@ export default function register(r) {
         userId: ctx.user.id,
         name: ctx.user.full_name,
         role: roleLabel,
+        micAllowed,
       },
       livekitUrl: cfg.url,
       token,
@@ -299,39 +309,39 @@ export default function register(r) {
     if (b.action === 'studentMic') {
       const id = String(b.identity || '');
       const allowed = !!b.allowed;
-      const set = new Set(st.micBlocked);
-      if (allowed) set.delete(id); else set.add(id);
+      const set = new Set(st.micAllowed);
+      if (allowed) set.add(id); else set.delete(id);
       const arr = [...set];
-      run("UPDATE classroom_room_state SET mic_blocked_json=?, updated_at=datetime('now') WHERE room_key=?", JSON.stringify(arr), info.roomKey);
+      run("UPDATE classroom_room_state SET mic_allowed_json=?, updated_at=datetime('now') WHERE room_key=?", JSON.stringify(arr), info.roomKey);
       try {
         await livekitTwirp('UpdateParticipant', {
           room: info.livekitRoom,
           identity: id,
-          permission: { canSubscribe: true, canPublish: allowed, canPublishData: true },
+          metadata: JSON.stringify({ role: 'STUDENT', boardAllowed: st.boardAllowed.includes(id), micAllowed: allowed }),
         });
       } catch {}
-      return { ok: true, micBlocked: arr };
+      return { ok: true, micAllowed: arr };
     }
 
     if (b.action === 'allStudentsMic') {
       const allowed = !!b.allowed;
+      const nextArr = [];
       try {
         const res = await livekitTwirp('ListParticipants', { room: info.livekitRoom });
-        const blocked = new Set(allowed ? [] : st.micBlocked);
         for (const p of res?.participants || []) {
           let meta = {};
           try { meta = JSON.parse(p.metadata || '{}'); } catch {}
           if (meta.role === 'TEACHER') continue;
-          if (!allowed) blocked.add(p.identity);
+          if (allowed) nextArr.push(p.identity);
           await livekitTwirp('UpdateParticipant', {
             room: info.livekitRoom,
             identity: p.identity,
-            permission: { canSubscribe: true, canPublish: allowed, canPublishData: true },
+            metadata: JSON.stringify({ role: 'STUDENT', boardAllowed: st.boardAllowed.includes(p.identity), micAllowed: allowed }),
           }).catch(() => {});
         }
-        run("UPDATE classroom_room_state SET mic_blocked_json=?, updated_at=datetime('now') WHERE room_key=?", JSON.stringify([...blocked]), info.roomKey);
       } catch {}
-      return { ok: true };
+      run("UPDATE classroom_room_state SET mic_allowed_json=?, updated_at=datetime('now') WHERE room_key=?", JSON.stringify(nextArr), info.roomKey);
+      return { ok: true, micAllowed: nextArr };
     }
 
     fail(400, 'عملیات نامعتبر است');
@@ -361,6 +371,27 @@ export default function register(r) {
     if (!ctx.body?.file) fail(400, 'تصویر انتخاب نشده است');
     const saved = saveUpload(ctx.body.file, 5);
     return { ok: true, url: `/uploads/${saved.path}` };
+  });
+
+  r.post('/api/classroom/rooms/:roomKey/whiteboard/publish-pdf', {}, (ctx) => {
+    const info = resolveRoom(ctx.params.roomKey, ctx.user);
+    if (!info.isTeacher) fail(403, 'فقط معلم یا مدیر می‌تواند خروجی تخته را برای دانش‌آموزان ارسال کند');
+    if (!ctx.body?.file) fail(400, 'فایل PDF ارسال نشده است');
+    const saved = saveUpload(ctx.body.file, 25);
+    const title = clampStr(ctx.body?.title, 160) || `جزوه تخته — ${info.title}`;
+    const url = `/uploads/${saved.path}`;
+    const sizeKb = Math.max(1, Math.round((saved.size || 0) / 1024));
+    const centerId = info.centerId || ctx.user.center_id || 1;
+    const subjLabels = { MATH: 'ریاضی', SCIENCE: 'علوم', IQ: 'هوش و استعداد', ENGLISH: 'زبان انگلیسی', PERSIAN: 'فارسی و نگارش' };
+    const subjectName = subjLabels[info.subject] || info.subject || 'عمومی';
+    if (info.classId) {
+      run(
+        `INSERT INTO materials (center_id, grade, class_id, title, kind, subject, url, size_kb, created_by)
+         VALUES (?,?,?,?,?,?,?,?,?)`,
+        centerId, info.grade || null, info.classId, title, 'pdf', subjectName, url, sizeKb, ctx.user.id
+      );
+    }
+    return { ok: true, url, title, size_kb: sizeKb };
   });
 
   r.post('/api/classroom/rooms/:roomKey/chat', {}, (ctx) => {
