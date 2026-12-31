@@ -2,17 +2,17 @@ import {comprehensiveAnalysisHtml} from './comprehensive-report.js';
 import {examSubjectsHtml} from './exam-subjects.js';
 import { examFilesHtml } from './exam-builder-utils.js?v=20261224-pdf';
 import { studentAvatarAsset } from './student-avatars.js';
-import { studentExamCenterView } from './exam-center-student.js';
-import { studentHooshStudioView, studentHooshExamView } from './hoosh-student.js?v=20261224-no-points';
+import { studentExamCenterView } from './exam-center-student.js?v=20261231-unified';
+import { studentHooshStudioView, studentHooshExamView } from './hoosh-student.js?v=20261231-unified';
 matchMedia('(min-width:1100px)').addEventListener('change', () => {
   if (document.body.classList.contains('student-ui')) document.querySelector('.scrim')?.click();
 });
-import * as elementary from './elementary.js?v=20261227video';
+import * as elementary from './elementary.js?v=20261231unified';
 import { assignmentAttachments } from './assignment-attachments.js?v=20261220d';
 import { isElementary } from './student-variant.js';
 export { isElementary };
-import * as studentDesign from './student-design.js?v=20261227video';
-export { studentLogo } from './student-design.js?v=20261227video';
+import * as studentDesign from './student-design.js?v=20261231unified';
+export { studentLogo } from './student-design.js?v=20261231unified';
 export const shellHeader = me => isElementary(me) ? elementary.shellHeader(me) : studentDesign.shellHeader(me);
 export const navIcon = (name,size=24) => isElementary(state.me) ? elementary.navIcon(name) : studentDesign.navIcon(name,size);
 export const leavePage = () => elementary.leave();
@@ -55,7 +55,6 @@ export const nav = (me) => [
   { path: '/classes', icon: 'video', label: 'کلاس آنلاین' },
   { path: '/assignments', icon: 'clipboard', label: 'تکالیف' },
   { path: '/exams', icon: 'file-check', label: 'آزمون‌ها' },
-  { path: '/qb-builder', icon: 'sparkles', label: 'ساخت آزمون' },
   { path: '/progress', icon: 'trend', label: 'تحلیل پیشرفت' },
   { path: '/plan', icon: 'clipboard', label: 'برنامهٔ مشاور' },
   { path: '/agenda', icon: 'calendar', label: 'برنامهٔ من' },
@@ -65,7 +64,6 @@ export const nav = (me) => [
   { path: '/path', icon: 'sparkles', label: 'مسیر یادگیری هوشمند' },
   { path: '/games', icon: 'gamepad', label: 'بازی و داستان' },
   { path: '/exam-center', icon: 'target', label: 'مرکز آزمون' },
-  { path: '/hoosh-studio', icon: 'sparkles', label: 'استودیوی هوش' },
   { path: '/weekly-top', icon: 'trophy', label: 'نفرات برتر هفتگی' },
   { path: '/roadmap', icon: 'award', label: 'نقشه راه رشد' },
   { path: '/records', icon: 'receipt', label: 'فاکتورها و کارنامه‌ها' },

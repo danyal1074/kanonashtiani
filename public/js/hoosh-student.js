@@ -2,11 +2,9 @@
 import { api, post, esc, fa, num, pct, $, $$, on, toast, busy, setHead, empty, icon, progress, jdate } from './core.js';
 import { renderMathHtml } from './qb-math.js';
 
-export async function studentHooshStudioView(el) {
-  setHead('استودیوی هوش و استعداد تحلیلی', 'انتخاب فصل یا مبحث، دانلود PDF، آزمون با پاسخ‌برگ هوشمند و کارنامه دقیق');
-  const [books, attempts, mastery] = await Promise.all([
+export async function renderHooshBuilderEmbedded(el) {
+  const [books, mastery] = await Promise.all([
     api('/api/student/hoosh/books'),
-    api('/api/student/hoosh/attempts').catch(() => []),
     api('/api/student/hoosh/mastery').catch(() => ({ topics: [], mistakes_count: 0 })),
   ]);
   if (!books.length) {
@@ -53,47 +51,22 @@ export async function studentHooshStudioView(el) {
     $('#hzSelInfo', el).textContent = `${fa(selectedIds.size)} مبحث انتخاب شده`;
   };
 
-  const avgPct = attempts.length ? Math.round(attempts.reduce((a, b) => a + Number(b.percent || 0), 0) / attempts.length) : 0;
-  const mTopics = mastery?.topics || [];
   const mistakesCount = Number(mastery?.mistakes_count || 0);
 
   el.innerHTML = `<style>
-    .hz-hero { background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 52%, #0b6b70 100%); color:#fff; border-radius:20px; padding:20px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px; box-shadow: 0 14px 34px rgba(15, 23, 42, 0.16); }
-    .hz-hero h2 { margin:0 0 4px; font-size:20px; font-weight:900; color:#fff; }
-    .hz-hero p { margin:0; font-size:13px; color:rgba(255,255,255,0.88); }
-    .hz-kpis { display:flex; gap:10px; flex-wrap:wrap; }
-    .hz-kpi { background:rgba(255,255,255,0.14); backdrop-filter:blur(6px); border:1px solid rgba(255,255,255,0.2); border-radius:14px; padding:10px 14px; min-width:92px; text-align:center; }
-    .hz-kpi b { display:block; font-size:18px; font-weight:900; }
-    .hz-kpi span { font-size:11px; opacity:0.9; }
     .hz-topic-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:8px; max-height:310px; overflow-y:auto; padding:4px; }
     .hz-action-card { border-radius:18px !important; transition: transform .18s ease, box-shadow .18s ease; }
     .hz-action-card:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(15,23,42,0.08); }
   </style>
-  <div class="stack" style="gap:16px">
-    <section class="hz-hero">
-      <div>
-        <h2>✨ استودیوی هوش و استعداد تحلیلی</h2>
-        <p>پاسخ‌برگ هوشمند کنار صفحه کتاب، تصحیح خودکار با پاسخ‌نامه انتهای کتاب و امتیاز رشد روزانه (+۲ تا +۳ امتیاز، تا ۲ آزمون در روز)</p>
+  <div class="stack" style="gap:14px">
+    ${mistakesCount > 0 ? `<section class="card" style="border-radius:16px;border-right:4px solid #dc2626;background:#fef2f2">
+      <div class="row between wrap" style="gap:10px;align-items:center">
+        <div>
+          <b style="font-size:14px;color:#991b1b">🔁 ${fa(mistakesCount)} سؤال غلط یا نزده در هوش کمپلکس داری</b>
+          <div class="tiny muted">می‌توانی یک آزمون جبرانی اختصاصی فقط از اشتباهات قبلی‌ات بسازی.</div>
+        </div>
+        <button type="button" class="btn sm" id="hzRetryAllMistakes" style="background:#dc2626;color:#fff">شروع آزمون جبرانی هوش</button>
       </div>
-      <div class="hz-kpis">
-        <div class="hz-kpi"><b>${fa(books.length)}</b><span>کتاب فعال</span></div>
-        <div class="hz-kpi"><b>${fa(attempts.length)}</b><span>آزمون ثبت‌شده</span></div>
-        <div class="hz-kpi"><b>${attempts.length ? pct(avgPct) : '—'}</b><span>میانگین هوش</span></div>
-      </div>
-    </section>
-
-    ${(mTopics.length || mistakesCount > 0) ? `<section class="card" style="border-radius:18px">
-      <div class="row between wrap" style="gap:10px;margin-bottom:10px">
-        <div class="card-title" style="margin:0">${icon('target', { size: 18 })} نقشه تسلط و بانک اشتباهات هوش</div>
-        ${mistakesCount > 0 ? `<button type="button" class="btn sm" id="hzRetryAllMistakes" style="background:#dc2626;color:#fff">🔁 تمرین مجدد غلط‌ها و نزده‌ها (${fa(mistakesCount)} سؤال)</button>` : ''}
-      </div>
-      ${mTopics.length ? `<div class="grid c2" style="gap:10px">${mTopics.slice(0, 6).map((t) => {
-        const cls = t.percent >= 70 ? 'green' : t.percent >= 45 ? 'orange' : 'red';
-        return `<div style="padding:10px 12px;border:1px solid #e2e8f0;border-radius:12px;background:#f8fafc">
-          <div class="row between wrap small" style="margin-bottom:4px"><b>${esc(t.label)}</b><span class="badge ${cls}">${pct(t.percent)} (${fa(t.correct)}/${fa(t.total)})</span></div>
-          ${progress(t.percent, cls)}
-        </div>`;
-      }).join('')}</div>` : ''}
     </section>` : ''}
 
     <section class="card" style="border-radius:18px">
@@ -117,14 +90,8 @@ export async function studentHooshStudioView(el) {
     </section>
 
     <div class="grid c2" style="gap:14px">
-      <section class="card hz-action-card" style="border-right:4px solid #2563eb;background:linear-gradient(135deg,#f8faff 0%,#eff6ff 100%)">
-        <div class="card-title">${icon('download', { size: 18 })} ۲) دانلود PDF مبحث انتخاب‌شده</div>
-        <p class="small muted">صفحات واقعی کتاب هوش کمپلکس دقیقاً مطابق مباحث انتخاب‌شده به‌صورت یک فایل PDF مرتب برای مطالعه آفلاین دانلود می‌شود.</p>
-        <button type="button" class="btn soft" id="hzDownloadPdfBtn">${icon('file-text', { size: 16 })} دانلود PDF مباحث انتخاب‌شده</button>
-      </section>
-
       <section class="card hz-action-card" style="border-right:4px solid #0b6b70;background:linear-gradient(135deg,#f6fbfa 0%,#ecfdf5 100%)">
-        <div class="card-title">${icon('award', { size: 18 })} ۳) آزمون با پاسخ‌برگ هوشمند + کارنامه دقیق</div>
+        <div class="card-title">${icon('award', { size: 18 })} ۲) شروع آزمون با پاسخ‌برگ هوشمند</div>
         <p class="small muted">صفحه کتاب بدون تکرار نمایش داده می‌شود و در کنار آن پاسخ‌برگ تستی (۱ تا ۴) با تصحیح خودکار و کلید پاسخ‌نامه انتهای کتاب قرار دارد.</p>
         <div class="row wrap" style="gap:8px;align-items:center">
           <select class="input" id="hzCount" style="width:120px">${[5, 10, 15, 20, 30].map((n) => `<option value="${n}" ${n === 10 ? 'selected' : ''}>${fa(n)} سؤال</option>`).join('')}</select>
@@ -135,16 +102,13 @@ export async function studentHooshStudioView(el) {
           <button type="button" class="btn" id="hzStartExamBtn">${icon('play', { size: 16 })} شروع آزمون</button>
         </div>
       </section>
-    </div>
 
-    ${attempts.length ? `<section class="card" style="border-radius:18px">
-      <div class="card-title">${icon('chart', { size: 18 })} سوابق آزمون‌های استودیوی هوش</div>
-      <div class="stack" style="gap:8px">${attempts.map((a) => `
-        <a class="row between wrap" href="#/hoosh-exam/${a.id}" style="padding:10px 12px;border-radius:12px;background:var(--bg,#f8fafc);border:1px solid #e2e8f0;text-decoration:none">
-          <div><b>${esc(a.title)}</b><div class="tiny muted">${esc(a.scope_label || '')} · ${jdate(a.created_at)}</div></div>
-          <div class="row" style="gap:8px"><span class="badge ${a.percent >= 70 ? 'green' : a.percent >= 40 ? 'yellow' : 'red'}">${pct(a.percent)}</span><span class="tiny muted">${fa(a.correct_count)} درست</span></div>
-        </a>`).join('')}</div>
-    </section>` : ''}
+      <section class="card hz-action-card" style="border-right:4px solid #2563eb;background:linear-gradient(135deg,#f8faff 0%,#eff6ff 100%)">
+        <div class="card-title">${icon('download', { size: 18 })} ۳) دانلود PDF مبحث انتخاب‌شده</div>
+        <p class="small muted">صفحات واقعی کتاب هوش کمپلکس دقیقاً مطابق مباحث انتخاب‌شده به‌صورت یک فایل PDF مرتب برای مطالعه آفلاین دانلود می‌شود.</p>
+        <button type="button" class="btn soft" id="hzDownloadPdfBtn">${icon('file-text', { size: 16 })} دانلود PDF مباحث انتخاب‌شده</button>
+      </section>
+    </div>
   </div>`;
 
   renderTopics();
@@ -200,11 +164,15 @@ export async function studentHooshStudioView(el) {
   }));
 }
 
+export async function studentHooshStudioView(el) {
+  location.hash = '#/exam-center?tab=builder&source=hoosh';
+}
+
 export async function studentHooshExamView(el, { id }) {
   const d = await api(`/api/student/hoosh/attempts/${id}`);
   if (d.submitted) {
     setHead('کارنامه دقیق استودیوی هوش', `${esc(d.title)} · ${esc(d.scope_label || '')}`,
-      `<a class="btn ghost sm" href="#/hoosh-studio">بازگشت به استودیوی هوش</a>`);
+      `<a class="btn ghost sm" href="#/exam-center?tab=builder&source=hoosh">بازگشت به مرکز آزمون</a>`);
     const rawPct = d.raw_percent ?? (d.total_questions ? Math.round((d.correct_count / d.total_questions) * 1000) / 10 : 0);
     const hasMistakes = (d.wrong_count + d.blank_count) > 0;
     el.innerHTML = `<div class="stack" style="gap:16px">
@@ -310,7 +278,7 @@ export async function studentHooshExamView(el, { id }) {
       <span class="tiny muted">${isTimed ? '⏱ حالت زمان‌دار تیزهوشان' : '✨ روی گزینه انتخاب‌شده دوباره بزنید تا نزده شود'}</span>
     </div>
     <div class="row wrap" style="gap:6px">
-      <a class="btn ghost sm" href="#/hoosh-studio">انصراف</a>
+      <a class="btn ghost sm" href="#/exam-center?tab=builder&source=hoosh">انصراف</a>
       <button type="button" class="btn green sm" id="hzSubmitBtn">${icon('check', { size: 16 })} ثبت نهایی و کارنامه</button>
     </div>
   </div>
