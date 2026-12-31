@@ -1,5 +1,5 @@
 // ظاهر جدید پنل معلم: پوسته، خانه، کلاس‌های من، حضور و غیاب، گزارش‌ها و موارد بیشتر (داده‌ها همان APIهای موجودند)
-import { api, post, del, esc, fa, $, $$, on, busy, modal, confirmBox, toast, setHead, avatar, empty, jdate, timeAgo, subjIcon, gradeName, dateField, readDate, addDays, state, icon, logoHtml, jparts, JMONTHS } from './core.js';
+import { printOverlay, api, post, del, esc, fa, $, $$, on, busy, modal, confirmBox, toast, setHead, avatar, empty, jdate, timeAgo, subjIcon, gradeName, dateField, readDate, addDays, state, icon, logoHtml, jparts, JMONTHS } from './core.js';
 
 // آیکون‌های خطی منو و نوار پایین
 const csvDownload = (name, headers, rows) => {
@@ -229,7 +229,7 @@ export async function attendance(el, params, options = {}) {
   const NEXT = { present: 'late', late: 'absent', absent: 'excused', excused: 'present' };
   const LBL = { present: 'حاضر', late: 'تأخیر', absent: 'غایب', excused: 'با اطلاع' };
   const MARK = { present: 'tick', late: 'clock', absent: 'x', excused: 'dash' };
-  setHead('حضور و غیاب', 'با هر لمس وضعیت عوض می‌شود: حاضر ← تأخیر ← غایب ← با اطلاع', `<button type="button" class="tp-round tp-head-act tp-cal-btn" id="pickDate" aria-label="انتخاب تاریخ">${li('calendar', 24)}</button><button type="button" class="btn sm soft" id="excusebtn" style="margin-inline-start:8px">توجیه‌ها</button>`);
+  setHead('حضور و غیاب', 'با هر لمس وضعیت عوض می‌شود: حاضر ← تأخیر ← غایب ← با اطلاع', `<button type="button" class="tp-round tp-head-act tp-cal-btn" id="pickDate" aria-label="انتخاب تاریخ">${li('calendar', 24)}</button><button type="button" class="btn sm soft" id="excusebtn" style="margin-inline-start:8px">توجیه‌ها</button>${counselor ? '' : '<button class="btn sm soft" id="monthAttendance">گزارش ۳۰ روز اخیر</button>'}`);
   const showExcuses = async () => {
     if (counselor) { location.hash = '#/excuses'; return; }
     const xs = await api('/api/teacher/excuses');
@@ -347,6 +347,20 @@ export async function attendance(el, params, options = {}) {
   $('#prevDay', el).onclick = () => { date = addDays(date, -1); load(); };
   $('#nextDay', el).onclick = () => { if (date < state.me.today) { date = addDays(date, 1); load(); } };
   $('#attQ', el).oninput = (e) => { term = e.target.value.trim(); drawRows(); };
+  if (!counselor) $('#monthAttendance').onclick = async () => {
+    try {
+      const report = await api(`/api/teacher/attendance/month?class_id=${classId}`);
+      const title = 'گزارش حضور و غیاب ' + report.name;
+      const headers = ['تاریخ','دانش‌آموز','وضعیت'];
+      const records = report.rows.map(r => [jdate(r.date), r.full_name, LBL[r.status] || r.status]);
+      const table = `<h3>${esc(title)}</h3><p>${jdate(report.from)} تا ${jdate(report.to)}</p>${records.length ? '<table class="table"><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+records.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table>' : '<p>برای این کلاس در این بازه حضوری ثبت نشده است.</p>'}`;
+      modal({title:'گزارش ۳۰ روز اخیر',wide:true,body:table,actions:[
+        {label:'بستن',cls:'ghost'},
+        ...(records.length ? [{label:'دریافت CSV',onClick:()=>csvDownload(title+'-'+report.to+'.csv',headers,records.map(r=>r.map(v=>/^[=+@\-\t\r]/.test(v)?"'"+v:v)))},
+        {label:'چاپ / PDF',onClick:()=>printOverlay(table,title)}] : [])
+      ]});
+    } catch(error) { toast(error.message,'err'); }
+  };
   $('#excusebtn') && ($('#excusebtn').onclick = showExcuses);
   $('#pickDate').onclick = () => modal({ title: 'انتخاب تاریخ', body: dateField('attDate', date, { minYear: 1404, maxYear: 1406 }), actions: [{ label: 'انصراف', cls: 'ghost', value: false }, { label: 'نمایش', onClick: async (m) => { const d = readDate(m, 'attDate'); if (!d) throw new Error('تاریخ را کامل کنید'); if (d > state.me.today) throw new Error('ثبت حضور برای روزهای آینده ممکن نیست'); date = d; await load(); } }] });
   on(el, 'click', '.tp-att-row', (e, b) => { if (e.target.closest('[data-pts], [data-pts-quick]')) return; const r = rows.find((x) => x.id === Number(b.dataset.sid)); if (!r) return; r.status = NEXT[r.status]; drawStats(); drawRows(); });

@@ -1291,7 +1291,7 @@ export default function register(r) {
       const monthIndex = firstMonth - 1 + offset;
       return `${JMONTHS[monthIndex % 12]} ${firstYear + Math.floor(monthIndex / 12)}`;
     });
-    const stRows = all(`SELECT u.id, u.full_name, s.class_id,
+    const stRows = all(`SELECT u.id, u.full_name, s.class_id, COALESCE(NULLIF(s.parent_phone,''),s.phone2) contact,
       COALESCE(f.amount, 0) * ? effective_target,
       COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.student_id=u.id
         AND p.status='approved' AND p.invoice_id IS NULL AND p.reversed_at IS NULL
@@ -1325,6 +1325,13 @@ export default function register(r) {
     const type = b.type === 'income' ? 'income' : 'expense';
     run('INSERT INTO transactions (center_id, type, amount, title, category, date, ref) VALUES (?,?,?,?,?,?,?)', ctx.user.center_id, type, amount, title, clampStr(b.category, 40) || 'سایر', b.date, clampStr(b.ref, 40) || null);
     return { ok: true };
+  });
+  r.post('/api/manager/expenses/:id/edit', M, (ctx) => {
+    const b = ctx.body, amount = Number(toEnDigits(b.amount)), title = clampStr(b.title,150);
+    if (!title || !Number.isSafeInteger(amount) || amount<=0 || !isDate(b.date)) fail(400,'شرح، مبلغ یا تاریخ نامعتبر است');
+    const result = run("UPDATE transactions SET title=?,amount=?,category=?,date=? WHERE id=? AND center_id=? AND type='expense' AND COALESCE(ref,'')=''",title,amount,clampStr(b.category,40)||'سایر',b.date,Number(ctx.params.id),ctx.user.center_id);
+    if (!result.changes) fail(404,'سند هزینه قابل ویرایش پیدا نشد');
+    return {ok:true};
   });
   r.del('/api/manager/transactions/:id', M, (ctx) => {
     run(`DELETE FROM transactions WHERE id=? AND center_id=? AND (ref IS NULL OR ref NOT LIKE 'pay:%')`, Number(ctx.params.id), ctx.user.center_id);

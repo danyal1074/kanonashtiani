@@ -1076,14 +1076,33 @@ async function announcements(el) {
 }
 
 // ================= حسابداری =================
+function tomanWords(raw) {
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw))) return '';
+  const units='صفر یک دو سه چهار پنج شش هفت هشت نه ده یازده دوازده سیزده چهارده پانزده شانزده هفده هجده نوزده'.split(' ');
+  const tens='ـ ـ بیست سی چهل پنجاه شصت هفتاد هشتاد نود'.split(' ');
+  const hundreds='ـ صد دویست سیصد چهارصد پانصد ششصد هفتصد هشتصد نهصد'.split(' ');
+  const scales=['','هزار','میلیون','میلیارد','تریلیون','کوادریلیون'];
+  let n=Number(raw), parts=[];
+  for(let i=0;n;i++,n=Math.floor(n/1000)){
+    const group=n%1000, rest=group%100, words=[];
+    if(group>=100) words.push(hundreds[Math.floor(group/100)]);
+    if(rest>=20) words.push(tens[Math.floor(rest/10)]);
+    const u=rest>=20?rest%10:rest;
+    if(u) words.push(units[u]);
+    if(group) parts.unshift([words.join(' و '),scales[i]].filter(Boolean).join(' '));
+  }
+  return (parts.join(' و ') || 'صفر')+' تومان';
+}
 async function accounting(el, _p, me) {
   let period = 'month', type = '', from = addDays(me.today, -30), to = me.today;
   setHead('حسابداری', 'درآمد، هزینه، مانده صندوق و دفتر کل', '<button class="btn sm" id="addExp"> ثبت سند هزینه</button> <button class="btn soft sm" id="addInc"> ثبت درآمد</button> <details class="ad-dd"><summary class="btn ghost sm" aria-label="امکانات بیشتر">' + icon('more', { size: 17 }) + '</summary><div class="ad-dd-menu"><button type="button" id="delAllTx" class="danger">' + icon('trash', { size: 16 }) + ' حذف اسناد دستی…</button></div></details>');
   $('#delAllTx').onclick = () => deleteAll('transactions', 'اسناد دستی (هزینه/درآمد ثبت‌شده)', () => accounting(el, _p, me), 'اسناد مربوط به پرداخت حق عضویت و اصلاحیه‌ها حذف نمی‌شوند.');
   const ranges = { day: () => [me.today, me.today], week: () => [addDays(me.today, -6), me.today], month: () => [addDays(me.today, -29), me.today] };
+  let currentLedger = [];
   const load = async () => {
     if (period !== 'custom' && typeof ranges[period] === 'function') [from, to] = ranges[period]();
     const d = await api(`/api/manager/accounting?from=${from}&to=${to}${type ? `&type=${type}` : ''}`);
+    currentLedger = d.ledger;
     const pctDiff = (cur, prev) => prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null;
     const incDiff = pctDiff(d.range.income, d.prev_range?.income || 0);
     const expDiff = pctDiff(d.range.expense, d.prev_range?.expense || 0);
@@ -1117,7 +1136,7 @@ async function accounting(el, _p, me) {
         ${period === 'custom' ? `<div class="row wrap" style="margin-bottom:12px"><span class="small">از</span><div style="width:250px">${dateField('from', from, { minYear: 1403, maxYear: 1406 })}</div><span class="small">تا</span><div style="width:250px">${dateField('to', to, { minYear: 1403, maxYear: 1406 })}</div><button class="btn sm" id="applyR">اعمال</button></div>` : ''}
         <div class="row wrap small" style="margin-bottom:10px"><span class="badge green">ورودی بازه: ${money(d.range.income)}</span><span class="badge red">خروجی بازه: ${money(d.range.expense)}</span><span class="badge gray">${jdate(d.from)} تا ${jdate(d.to)}</span></div>
         <div class="table-wrap" style="max-height:520px"><table class="table"><thead><tr><th>تاریخ</th><th>شرح</th><th>دسته</th><th>مبلغ</th><th></th></tr></thead><tbody id="accBody">
-        ${d.ledger.map((t) => `<tr data-acc="${esc(t.title + ' ' + (t.category || ''))}"><td class="tiny">${jshort(t.date)}</td><td class="small">${esc(t.title)}</td><td><span class="badge gray">${esc(t.category || '')}</span></td><td class="${t.type === 'income' ? 'pos' : 'neg'}">${t.type === 'income' ? '+' : '−'} ${money(t.amount)}</td><td>${t.ref?.startsWith('pay:') || t.ref?.startsWith('RSH') ? '' : `<button class="icon-btn" data-dt="${t.id}" aria-label="حذف">${icon('trash', { size: 16 })}</button>`}</td></tr>`).join('') || `<tr><td colspan="5">${empty('inbox', 'تراکنشی در این بازه نیست')}</td></tr>`}</tbody></table></div></div>`;
+        ${d.ledger.map((t) => `<tr data-acc="${esc(t.title + ' ' + (t.category || ''))}"><td class="tiny">${jshort(t.date)}</td><td class="small">${esc(t.title)}</td><td><span class="badge gray">${esc(t.category || '')}</span></td><td class="${t.type === 'income' ? 'pos' : 'neg'}">${t.type === 'income' ? '+' : '−'} ${money(t.amount)}</td><td>${t.type === "expense" && !t.ref ? `<button class="btn sm" data-edit-exp="${t.id}">ویرایش</button>` : ""}${t.ref?.startsWith('pay:') || t.ref?.startsWith('RSH') ? '' : `<button class="icon-btn" data-dt="${t.id}" aria-label="حذف">${icon('trash', { size: 16 })}</button>`}</td></tr>`).join('') || `<tr><td colspan="5">${empty('inbox', 'تراکنشی در این بازه نیست')}</td></tr>`}</tbody></table></div></div>`;
     const { comboChart, donut: adDonut, compact } = await import('./admin-charts.js');
     comboChart($('#chAcc', el), { labels: d.months.map((m) => m.label), bars: [{ name: 'درآمد', color: 'var(--c1)', values: d.months.map((m) => m.income) }, { name: 'هزینه', color: 'var(--c3)', values: d.months.map((m) => m.expense) }], line: { name: 'مانده ماهانه', color: 'var(--c4)', values: d.months.map((m) => m.income - m.expense) }, tipFmt: money, label: 'نمودار درآمد و هزینه' });
     adDonut($('#chIncCat', el), { segments: (d.income_categories || []).map((x, i) => ({ name: x.category || 'سایر', value: x.total, color: ['var(--c1)', 'var(--c2)', 'var(--c4)', 'var(--c5)', 'var(--c6)', 'var(--c3)'][i % 6] })), center: { value: fa((d.income_categories || []).length), label: 'دسته' }, label: 'ترکیب درآمدها', emptyText: 'درآمدی در این بازه نیست', valueFmt: compact, tipFmt: money });
@@ -1128,9 +1147,9 @@ async function accounting(el, _p, me) {
       const clsHtml = (r.classes || []).map((c) => `
         <h3 style="margin:14px 0 6px;border-bottom:1px solid #cbd5e1;padding-bottom:4px">کلاس ${gradeName(c.grade)} — ${esc(c.name)} (${fa(c.student_count)} نفر)</h3>
         <p style="font-size:11px;margin:4px 0">جمع دریافتی: <b>${money(c.total_paid)}</b> | حق عضویت مورد انتظار: <b>${money(c.total_target)}</b> | مانده بدهی: <b>${money(c.total_debt)}</b></p>
-        <table class="table" style="width:100%;font-size:11px;margin-bottom:10px"><thead><tr><th>نام دانش‌آموز</th><th>پرداختی</th><th>مبلغ هدف (تومان)</th><th>بدهی</th><th>یادداشت</th></tr></thead><tbody>
-        ${c.students.map((s) => `<tr><td>${esc(s.full_name)}</td><td>${money(s.paid_total)}</td><td>${money(s.effective_target)}</td><td>${s.debt > 0 ? `<b style="color:#c62828">${money(s.debt)}</b>` : 'تسویه'}</td><td>${esc(s.last_note || '—')}</td></tr>`).join('') || '<tr><td colspan="5">دانش‌آموزی نیست</td></tr>'}
-        </tbody></table>`).join('');
+        <table class="table" style="width:100%;font-size:11px;margin-bottom:10px"><thead><tr><th>نام دانش‌آموز</th><th>شماره تماس</th><th>پرداختی</th><th>مبلغ هدف (تومان)</th><th>بدهی</th><th>یادداشت</th></tr></thead><tbody>
+        ${c.students.map((s) => `<tr><td>${esc(s.full_name)}</td><td dir="ltr">${esc(s.contact || "—")}</td><td>${money(s.paid_total)}</td><td>${money(s.effective_target)}</td><td>${s.debt > 0 ? `<b style="color:#c62828">${money(s.debt)}</b>` : 'تسویه'}</td><td>${esc(s.last_note || '—')}</td></tr>`).join('') || '<tr><td colspan="6">دانش‌آموزی نیست</td></tr>'}
+        </tbody><tfoot><tr><th colspan="2">جمع کلاس</th><th>${money(c.total_paid)}</th><th>${money(c.total_target)}</th><th>${money(c.total_debt)}</th><td></td></tr></tfoot></table>`).join('');
       printOverlay(`<div dir="rtl">
         <h2 style="margin:0 0 6px">گزارش جامع حسابداری (${jdate(r.from)} تا ${jdate(r.to)})</h2>
         <p style="font-size:12px">کل ورودی: <b>${money(r.range.income)}</b> | کل خروجی: <b>${money(r.range.expense)}</b> | سود خالص: <b>${money(r.range.net)}</b></p>
@@ -1145,12 +1164,19 @@ async function accounting(el, _p, me) {
   on(el, 'click', 'button[data-acc-period]', (e, b) => { period = b.dataset.accPeriod; load(); });
   on(el, 'click', '[data-ty]', (e, b) => { type = b.dataset.ty; load(); });
   on(el, 'click', '[data-dt]', async (e, b) => { if (await confirmBox('این سند حذف شود؟', 'حذف')) { await del(`/api/manager/transactions/${b.dataset.dt}`); load(); } });
-  const txModal = (kind) => modal({
-    title: kind === 'expense' ? ' ثبت سند هزینه' : ' ثبت درآمد',
-    body: `<form class="stack" id="txForm"><div class="field"><label>شرح</label><input class="input" name="title" required></div><div class="form-grid"><div class="field"><label>مبلغ (تومان)</label><input class="input ltr" name="amount" inputmode="numeric" required></div>
+  on(el, 'click', '[data-edit-exp]', (e,b) => txModal('expense', currentLedger.find(t => String(t.id) === b.dataset.editExp)));
+  const txModal = (kind, entry) => modal({
+    title: entry ? 'ویرایش سند هزینه' : kind === 'expense' ? ' ثبت سند هزینه' : ' ثبت درآمد',
+    body: `<form class="stack" id="txForm"><div class="field"><label>شرح</label><input class="input" name="title" required></div><div class="form-grid"><div class="field"><label>مبلغ (تومان)</label><input class="input ltr" name="amount" inputmode="numeric" required><small data-words aria-live="polite"></small></div>
       <div class="field"><label>دسته</label><input class="input" name="category" list="cats" placeholder="${kind === 'expense' ? 'اجاره، حقوق، قبوض…' : 'شهریه، کمک مردمی…'}"><datalist id="cats">${(kind === 'expense' ? ['اجاره', 'حقوق', 'قبوض', 'ملزومات', 'آزمون', 'تعمیرات', 'سایر'] : ['شهریه', 'کمک مردمی', 'فروشگاه', 'سایر']).map((c) => `<option value="${c}">`).join('')}</datalist></div></div>
-      <div class="field"><label>تاریخ</label>${dateField('txDate', me.today, { minYear: 1403, maxYear: 1406 })}</div></form>`,
-    actions: [{ label: 'انصراف', cls: 'ghost', value: false }, { label: ' ثبت', onClick: async (m) => { await post('/api/manager/expenses', { ...formData($('#txForm', m)), type: kind, amount: en($('#txForm [name=amount]', m).value).replace(/[,٬]/g, ''), date: readDate(m, 'txDate') }); toast('سند ثبت شد', 'ok'); load(); } }],
+      <div class="field"><label>تاریخ</label>${dateField('txDate', entry?.date || me.today, { minYear: 1403, maxYear: 1406 })}</div></form>`,
+    onOpen: m => {
+      const form = m.querySelector('#txForm');
+      for (const field of ['title','category','amount']) if(entry) form.elements[field].value = entry[field] ?? '';
+      const update = () => { form.querySelector('[data-words]').textContent = tomanWords(en(form.elements.amount.value).replace(/[,٬]/g,'')); };
+      form.elements.amount.addEventListener('input',update); update();
+    },
+    actions: [{ label: 'انصراف', cls: 'ghost', value: false }, { label: entry ? 'ذخیره تغییرات' : 'ثبت', onClick: async (m) => { await post(entry ? `/api/manager/expenses/${entry.id}/edit` : '/api/manager/expenses', { ...formData($('#txForm', m)), type: kind, amount: en($('#txForm [name=amount]', m).value).replace(/[,٬]/g, ''), date: readDate(m, 'txDate') }); toast('سند ثبت شد', 'ok'); load(); } }],
   });
   $('#addExp').onclick = () => txModal('expense');
   $('#addInc').onclick = () => txModal('income');

@@ -424,6 +424,14 @@ export default function register(r) {
   });
 
   // ---------- حضور و غیاب ----------
+  r.get('/api/teacher/attendance/month', T, (ctx) => {
+    const c = ownClass(ctx.user.id, ctx.query.class_id);
+    const to = ymd(), from = get("SELECT date(?, '-29 days') AS day", to).day;
+    const rows = all(`SELECT a.date,u.full_name,a.status FROM attendance a
+      JOIN users u ON u.id=a.student_id WHERE a.class_id=? AND u.center_id=? AND a.date BETWEEN ? AND ?
+      ORDER BY a.date DESC,u.full_name,u.id`,c.id,ctx.user.center_id,from,to);
+    return {name:c.name,from,to,rows};
+  });
   r.get('/api/teacher/attendance', T, (ctx) => readAttendance(ctx, ownClass(ctx.user.id, ctx.query.class_id)));
   r.post('/api/teacher/attendance', T, (ctx) => saveAttendance(ctx, ownClass(ctx.user.id, ctx.body.class_id)));
 
