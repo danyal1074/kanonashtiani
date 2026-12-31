@@ -1,7 +1,7 @@
 import { nextLevelText, eliteRuleText } from './level-progress.js';
 import { studentAvatarAsset } from './student-avatars.js';
 import { studentArt, studentIcon, studentLogo, studentCenterTitle } from './student-icons.js';
-import { api, esc, fa, num, pct, $, $$, on, setHead, icon, isProfilePhoto, gradeName, WEEKDAYS, faWeekday, jdate, empty } from './core.js';
+import { api, esc, fa, num, pct, sgn, $, $$, on, setHead, icon, isProfilePhoto, gradeName, WEEKDAYS, faWeekday, jdate, jshort, empty, modal } from './core.js';
 
 export const art = studentArt;
 export { studentLogo };
@@ -9,7 +9,7 @@ export const navIcon = (name, size=24) => studentIcon(name,{size,cls:'student-li
 const counter = n => n ? `<span class="student-counter">${num(n)}</span>` : '';
 export function shellHeader(me) {
   return `<header class="student-masthead no-print">
-    <a class="student-points" href="#/profile" aria-label="امتیازهای من">${art('coin')}<span><b data-student-points>${num(me.student.points)}</b><small>امتیاز</small></span></a>
+    <a class="student-points" href="#/roadmap" aria-label="امتیازهای من">${art('coin')}<span><b data-student-points>${num(me.student.points)}</b><small>امتیاز</small></span></a>
     <a class="student-brand" href="#/home">${studentLogo(me.center)}<span><b>کانون نخبه‌پروری</b><small>${esc(studentCenterTitle(me.center))}</small></span></a>
     <div class="student-header-actions"><a class="student-round" href="#/messages" aria-label="پیام‌ها">${navIcon('mail')}${counter(me.unread)}</a><a class="student-round" href="#/announcements" aria-label="اعلان‌ها">${navIcon('bell')}${counter(me.unseen?.length)}</a></div>
   </header>`;
@@ -203,17 +203,47 @@ export async function more(el) {
   $('#studentToolSearch',el).addEventListener('input',e=>{const q=e.target.value.trim().replace(/ي/g,'ی').replace(/ك/g,'ک');let any=false;$$('.student-more-group',el).forEach(g=>{let show=false;$$('.student-feature',g).forEach(t=>{const hit=t.textContent.includes(q);t.hidden=!hit;show ||= hit;});g.hidden=!show;any ||= show;});$('.student-no-results',el).hidden=any;});
 }
 
+export async function openPointsHistoryModal() {
+  const d = await api('/api/student/profile');
+  const cats = {};
+  (d.ledger || []).forEach((l) => { cats[l.category] = (cats[l.category] || 0) + l.amount; });
+  const net = (d.positive || 0) + (d.negative || 0);
+  modal({
+    title: 'ترازنامه و تاریخچه امتیازها',
+    wide: true,
+    body: `<div class="stack" style="gap:14px">
+      <div class="row" style="gap:8px">
+        <div class="card flat grow center" style="padding:10px"><div class="pos" style="font-size:20px;font-weight:900">${sgn(d.positive)}</div><div class="tiny muted">امتیاز مثبت</div></div>
+        <div class="card flat grow center" style="padding:10px"><div class="neg" style="font-size:20px;font-weight:900">${sgn(d.negative)}</div><div class="tiny muted">امتیاز منفی</div></div>
+        <div class="card flat grow center" style="padding:10px"><div style="font-size:20px;font-weight:900;color:var(--brand-700,#1d4ed8)">${num(net)}</div><div class="tiny muted">مجموع خالص</div></div>
+      </div>
+      <div class="card flat" style="padding:12px">
+        <div class="small bold" style="margin-bottom:8px">ترازنامه کلی به تفکیک بخش‌ها</div>
+        <div class="stack" style="gap:6px">${Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([c, v]) => `<div class="row between small"><span>${esc(c)}</span><b class="${v >= 0 ? 'pos' : 'neg'}">${sgn(v)}</b></div>`).join('') || '<div class="tiny muted center">هنوز امتیازی ثبت نشده است</div>'}</div>
+      </div>
+      <div>
+        <div class="small bold" style="margin-bottom:8px">ریز امتیازهای مثبت و منفی (${fa((d.ledger || []).length)} مورد)</div>
+        <div class="table-wrap" style="max-height:340px;overflow:auto"><table class="table"><thead><tr><th>امتیاز</th><th>بابت</th><th>دسته</th><th>تاریخ</th></tr></thead><tbody>
+        ${(d.ledger || []).map((l) => `<tr><td class="${l.amount > 0 ? 'pos' : 'neg'}">${sgn(l.amount)}</td><td class="small">${esc(l.reason)}</td><td><span class="badge ${l.amount > 0 ? 'green' : 'red'}">${esc(l.category)}</span></td><td class="tiny">${jshort(l.created_at)}</td></tr>`).join('') || '<tr><td colspan="4" class="tiny muted center">رکوردی وجود ندارد</td></tr>'}
+        </tbody></table></div>
+      </div>
+    </div>`,
+    actions: [{ label: 'بستن', cls: 'ghost', value: true }],
+  });
+}
+
 export async function roadmap(el) {
   const [d,dashboard] = await Promise.all([api('/api/student/roadmap'),api('/api/student/dashboard')]);
   setHead('مسیر پیشرفت','قدم به قدم تا قله موفقیت');
   const unlocked = d.badges.filter(b=>b.unlocked).length;
   const next = d.milestones.find(m=>m.level===d.level.index+1);
-  el.innerHTML = `<div class="student-roadmap"><section class="student-panel student-road-hero"><div><small>سطح فعلی من</small><h2>${esc(d.level.name)}</h2><b>${num(d.current_points)} امتیاز</b><div class="student-progress" role="progressbar" aria-label="پیشرفت سطح فعلی" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${d.level.progress}"><i style="width:${d.level.progress}%"></i></div></div><img src="/img/visual-refresh/learning-path.webp" alt="" aria-hidden="true"></section>
+  el.innerHTML = `<div class="student-roadmap"><section class="student-panel student-road-hero"><div><small>سطح فعلی من</small><h2>${esc(d.level.name)}</h2><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>${num(d.current_points)} امتیاز</b><button type="button" id="stPointsHistoryBtn" style="font-size:11px;padding:3px 9px;border-radius:999px;border:1px solid #cbd5e1;background:rgba(255,255,255,.85);color:#334155;cursor:pointer;font-family:inherit;font-weight:700">تاریخچه امتیازها</button></div><div class="student-progress" role="progressbar" aria-label="پیشرفت سطح فعلی" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${d.level.progress}"><i style="width:${d.level.progress}%"></i></div></div><img src="/img/visual-refresh/learning-path.webp" alt="" aria-hidden="true"></section>
     <div class="student-road-stats">${[['trophy','رتبه در پایه',num(dashboard.rank.rank)],['coin','امتیازهای من',num(d.current_points)],['crown','سطح رشد',num(d.level.index)],['target','نشان‌های من',num(unlocked)]].map(([image,label,value])=>`<div class="student-panel">${art(image)}<b>${label}</b><strong>${value}</strong></div>`).join('')}</div>
     <a class="student-panel student-next-level" href="#/path">${art('target')}<div><h2>${next ? 'گام بعدی: '+esc(next.name) : 'به قله رسیدی!'}</h2><p>${next ? nextLevelText(d.level, num) : 'حالا وقت کشف یک مسیر تازه است'}</p><small>مشاهده مسیر یادگیری من ‹</small></div></a>
     <p class="student-panel" role="note">${esc(eliteRuleText(d.level, num))}</p>
     <details class="student-panel student-level-details"><summary>سطح‌ها و امتیازها</summary><ol class="student-milestones">${d.milestones.map(m=>`<li class="${m.is_unlocked?'unlocked':''}" ${m.is_current?'aria-current="step"':''}><span>${m.is_unlocked?navIcon('check',18):icon('lock',{size:20})}</span><div><b>${esc(m.name)} ${m.is_current?'<small>سطح فعلی</small>':''}</b><p>${esc(m.privilege)}</p></div><strong>${num(m.min_points)} امتیاز${m.min_active_days ? `<small style="display:block">و ${num(m.min_active_days)} روز فعالیت امتیازدار</small>` : ''}</strong></li>`).join('')}</ol></details>
     <section class="student-panel"><h2>${art('trophy')}نشان‌های من</h2><div class="student-badges">${d.badges.map(b=>`<div class="${b.unlocked?'unlocked':''}">${b.unlocked?art('trophy'):icon('lock',{size:44})}<b>${esc(b.title)}</b><small>${esc(b.desc)}</small><span>${b.unlocked?'دریافت شده':'قفل'}</span></div>`).join('')}</div></section></div>`;
+  $('#stPointsHistoryBtn', el)?.addEventListener('click', () => openPointsHistoryModal());
 }
 
 export async function attendance(el) {
