@@ -2,7 +2,7 @@
 import { classroomRoomView } from './classroom.js';
 import {
   api, post, put, del, esc, fa, num, $, on, toast, busy, modal, confirmBox,
-  setHead, empty, jdate, jdatetime, logoHtml, formData, ROLE_NAMES, fileToData,
+  setHead, empty, jdate, jdatetime, jshort, logoHtml, formData, ROLE_NAMES, fileToData,
   icon, money, gradeName,
 } from './core.js';
 import { accountView, messagesView } from './common.js';
@@ -383,7 +383,7 @@ async function users(el, _params) {
           <div class="field"><label>کلاس</label><select class="input" name="class_id">${state.classes.map((c) => `<option value="${c.id}" ${Number(u?.class_id) === c.id ? 'selected' : ''}>پایه ${gradeName(c.grade)} — ${esc(c.name)}</option>`).join('')}</select></div>
           <div class="field"><label>مدرسه</label><input class="input" name="school" value="${esc(u?.school || '')}" maxlength="100"></div>
           <div class="field"><label>موبایل والدین</label><input class="input ltr num" name="parent_phone" value="${esc(u?.parent_phone || '')}" maxlength="11"></div>
-          <div class="field"><label>تاریخ تولد (مثلاً 1390/05/12)</label><input class="input ltr" name="birth_date" value="${esc(u?.birth_date ? jdate(u.birth_date) : '')}"></div>
+          <div class="field"><label>تاریخ تولد (مثلاً 1390/05/12)</label><input class="input ltr" name="birth_date" value="${esc(u?.birth_date ? jshort(u.birth_date) : '')}"></div>
           <div class="field"><label>نام پدر</label><input class="input" name="father_name" value="${esc(u?.father_name || '')}" maxlength="80"></div>
           <div class="field"><label>نام مادر</label><input class="input" name="mother_name" value="${esc(u?.mother_name || '')}" maxlength="80"></div>
         </div>
@@ -742,7 +742,7 @@ async function comms(el) {
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;">
             <div>
               <strong>${esc(a.emoji || '📢')} ${esc(a.title)}</strong>
-              <div style="font-size:11.5px;color:#64748b;">#${a.id} • ${esc(a.created_at || '')}</div>
+              <div style="font-size:11.5px;color:#64748b;">#${a.id} • ${a.created_at ? jdatetime(a.created_at) : '—'}</div>
             </div>
             <div style="display:flex;gap:8px;font-size:12px;">
               <span style="background:#dbeafe;color:#1e40af;padding:3px 10px;border-radius:999px;font-weight:700;">کل بازدید: ${fa(a.seen_count || 0)} نفر</span>
@@ -1153,7 +1153,7 @@ export async function supportTicketsView(el, { apiBase = '/api/admin/support/tic
       <div id="admSupMsgs" style="flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px;background:#f1f5f9;min-height:280px;max-height:460px;">
         ${msgs.map((m) => `
           <div style="max-width:82%;align-self:${m.is_staff ? 'flex-start' : 'flex-end'};background:${m.is_staff ? '#2563eb' : '#fff'};color:${m.is_staff ? '#fff' : '#0f172a'};border:${m.is_staff ? 'none' : '1px solid #e2e8f0'};padding:10px 13px;border-radius:14px;font-size:13px;line-height:1.65;box-shadow:0 1px 3px rgba(15,23,42,0.06);">
-            <div style="font-size:11px;opacity:0.8;margin-bottom:3px;font-weight:700;">${esc(m.sender_name || (m.is_staff ? 'پشتیبانی' : 'کاربر'))} • ${esc(m.created_at || '')}</div>
+            <div style="font-size:11px;opacity:0.8;margin-bottom:3px;font-weight:700;">${esc(m.sender_name || (m.is_staff ? 'پشتیبانی' : 'کاربر'))} • ${m.created_at ? jdatetime(m.created_at) : '—'}</div>
             ${m.body ? `<div style="white-space:pre-wrap;">${esc(m.body)}</div>` : ''}
             ${m.attachment_url ? `<a href="${esc(m.attachment_url)}" target="_blank" rel="noopener" style="display:block;margin-top:8px;"><img src="${esc(m.attachment_url)}" alt="اسکرین‌شات" style="max-width:100%;max-height:240px;border-radius:10px;border:1px solid rgba(0,0,0,0.12);display:block;"></a>` : ''}
           </div>
@@ -1312,7 +1312,7 @@ export async function supportTicketsView(el, { apiBase = '/api/admin/support/tic
         const wasAtBottom = msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight < 60;
         msgsEl.innerHTML = msgs.map((m) => `
           <div style="max-width:82%;align-self:${m.is_staff ? 'flex-start' : 'flex-end'};background:${m.is_staff ? '#2563eb' : '#fff'};color:${m.is_staff ? '#fff' : '#0f172a'};border:${m.is_staff ? 'none' : '1px solid #e2e8f0'};padding:10px 13px;border-radius:14px;font-size:13px;line-height:1.65;box-shadow:0 1px 3px rgba(15,23,42,0.06);">
-            <div style="font-size:11px;opacity:0.8;margin-bottom:3px;font-weight:700;">${esc(m.sender_name || (m.is_staff ? 'پشتیبانی' : 'کاربر'))} • ${esc(m.created_at || '')}</div>
+            <div style="font-size:11px;opacity:0.8;margin-bottom:3px;font-weight:700;">${esc(m.sender_name || (m.is_staff ? 'پشتیبانی' : 'کاربر'))} • ${m.created_at ? jdatetime(m.created_at) : '—'}</div>
             ${m.body ? `<div style="white-space:pre-wrap;">${esc(m.body)}</div>` : ''}
             ${m.attachment_url ? `<a href="${esc(m.attachment_url)}" target="_blank" rel="noopener" style="display:block;margin-top:8px;"><img src="${esc(m.attachment_url)}" alt="اسکرین‌شات" style="max-width:100%;max-height:240px;border-radius:10px;border:1px solid rgba(0,0,0,0.12);display:block;"></a>` : ''}
           </div>

@@ -1,7 +1,7 @@
 // پنل مدیر کانون
 import * as L from './legacy.js';
 import { classSplitView } from './class-split.js';
-import { api, post, put, del, esc, fa, num, money, pct, $, $$, on, toast, busy, modal, confirmBox, setHead, avatar, nameAvatar, progress, empty, jdate, jtime, jshort,
+import { api, post, put, del, esc, fa, num, money, pct, $, $$, on, toast, busy, modal, confirmBox, setHead, avatar, nameAvatar, progress, empty, jdate, jtime, jshort, jdatetime,
   subjIcon, gradeName, dateField, readDate, fileToData, barChart, lineChart, donut, WEEKDAYS, addDays, formData, state, en, logoHtml, timeAgo, printOverlay, icon, hasIcon, JMONTHS } from './core.js';
 import { messagesView, accountView } from './common.js';
 import { studentDetailHtml } from './teacher.js';
@@ -1915,7 +1915,8 @@ async function centerDatabase(el) {
   const fmtCell = (k, val) => {
     if (val == null || val === '') return '—';
     if (k === 'grade') return `پایه ${gradeName(val)}`;
-    if (['national_code', 'parent_phone', 'phone2', 'mobile', 'birth_date', 'student_count', 'male_count', 'female_count'].includes(k)) return fa(val);
+    if (k === 'birth_date') return jshort(val);
+    if (['national_code', 'parent_phone', 'phone2', 'mobile', 'student_count', 'male_count', 'female_count'].includes(k)) return fa(val);
     return esc(val);
   };
 
@@ -2179,7 +2180,7 @@ document.addEventListener('click', async (e) => {
     }
     downloadCsv('receipts-' + new Date().toISOString().slice(0, 10) + '.csv',
       ['نام', 'پایه', 'کلاس', 'مبلغ', 'وضعیت', 'دوره', 'کد پیگیری', 'تاریخ'],
-      all.map((r) => [r.full_name || '', gradeName(r.grade), r.class_name || '', r.amount || 0, r.status || '', r.period || '', r.tracking_code || '', r.created_at || '']));
+      all.map((r) => [r.full_name || '', gradeName(r.grade), r.class_name || '', r.amount || 0, r.status || '', r.period || '', r.tracking_code || '', r.created_at ? jdatetime(r.created_at) : '']));
   } catch (err) { toast(err.message || 'خروجی ناموفق بود', 'err'); }
   finally { b.disabled = false; }
 });

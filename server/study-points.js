@@ -1,6 +1,14 @@
 import { get, run } from './db.js';
 import { getPointRules, getStudentCenterId } from './point-rules.js';
-import { ymd, addDays } from './util.js';
+import { ymd, addDays, g2j } from './util.js';
+
+const toFaDigits = (s) => String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
+function formatJalaliYmd(dateStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ''));
+  if (!m) return String(dateStr || '');
+  const [jy, jm, jd] = g2j(Number(m[1]), Number(m[2]), Number(m[3]));
+  return toFaDigits(`${jy}/${String(jm).padStart(2, '0')}/${String(jd).padStart(2, '0')}`);
+}
 
 // A manual report describes the whole study day, including timed sessions.
 // Timer rewards remain intact; the manual report only tops up their credit.
@@ -23,7 +31,7 @@ export function syncStudyPoints(studentId, date) {
   const credit = studyCredit(studentId, date);
   const ref = `manual_study:${date}`;
   const previous = get('SELECT id FROM points WHERE student_id=? AND ref=?', studentId, ref);
-  const reason = `امتیاز تکمیلی مطالعه ${date} پس از لحاظ پومودورو`;
+  const reason = `امتیاز تکمیلی مطالعه ${formatJalaliYmd(date)} پس از لحاظ پومودورو`;
   if (previous) {
     run('UPDATE points SET amount=?, reason=? WHERE id=?', credit.topup, reason, previous.id);
   } else if (credit.topup > 0) {

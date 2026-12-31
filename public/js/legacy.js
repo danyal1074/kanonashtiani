@@ -2095,7 +2095,7 @@ export async function mgrSeminars(el) {
         <div class="card-title"><span class="ib">${icon('megaphone', { size: 18 })}</span>ثبت همایش جدید</div>
         <div class="grid c3" style="gap:10px">
           <div class="field"><label class="tiny muted">عنوان همایش</label><input class="input" id="semTitle" placeholder="مثلاً همایش نقش خانواده در موفقیت تحصیلی"></div>
-          <div class="field"><label class="tiny muted">تاریخ برگزاری</label><input class="input" id="semDate" type="date"></div>
+          <div class="field"><label class="tiny muted">تاریخ برگزاری</label>${dateField('semDate', ymdOf(new Date()))}</div>
           <div class="field"><label class="tiny muted">مکان</label><input class="input" id="semPlace" placeholder="سالن کانون"></div>
           <div class="field"><label class="tiny muted">امتیاز هر حضور</label><input class="input" id="semPoints" type="number" min="1" max="50" value="10"></div>
         </div>
@@ -2107,7 +2107,7 @@ export async function mgrSeminars(el) {
         <div class="table-wrap"><table class="table"><thead><tr><th>عنوان</th><th>تاریخ</th><th>مکان</th><th>امتیاز</th><th>حاضر / غایب / موجه</th><th></th></tr></thead><tbody>
           ${list.map((s) => `<tr>
             <td><b>${esc(s.title)}</b></td>
-            <td class="small">${esc(s.held_at || '—')}</td>
+            <td class="small">${s.held_at ? jdate(s.held_at) : '—'}</td>
             <td class="small muted">${esc(s.location || '—')}</td>
             <td><span class="badge yellow">${num(s.points)}</span></td>
             <td class="small"><span class="pos">${num(s.present || 0)}</span> / <span class="neg">${num(s.absent || 0)}</span> / ${num(s.excused || 0)}</td>
@@ -2140,7 +2140,7 @@ export async function mgrSeminars(el) {
       if (!title) return toast('عنوان همایش را وارد کنید', 'err');
       const body = {
         title,
-        held_at: $('#semDate', el).value || undefined,
+        held_at: readDate(el, 'semDate') || undefined,
         location: $('#semPlace', el).value.trim(),
         points: Number($('#semPoints', el).value) || 10,
       };

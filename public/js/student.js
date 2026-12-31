@@ -754,7 +754,7 @@ async function profile(el, _p, me) {
     body: `<form class="stack" id="stEditInfoForm">
       <div class="form-grid">
         <div class="field"><label>مدرسه</label><input class="input" name="school" value="${esc(d.info.school || '')}"></div>
-        <div class="field"><label>تاریخ تولد</label><input class="input ltr" name="birth_date" value="${esc(d.info.birth_date ? jdate(d.info.birth_date) : '')}" placeholder="1390/01/01"></div>
+        <div class="field"><label>تاریخ تولد</label><input class="input ltr" name="birth_date" value="${esc(d.info.birth_date ? jshort(d.info.birth_date) : '')}" placeholder="1390/01/01"></div>
         <div class="field"><label>نام پدر</label><input class="input" name="father_name" value="${esc(d.info.father_name || '')}"></div>
         <div class="field"><label>نام مادر</label><input class="input" name="mother_name" value="${esc(d.info.mother_name || '')}"></div>
         <div class="field"><label>جنسیت</label><select class="input" name="gender"><option value="m" ${d.info.gender === 'm' ? 'selected' : ''}>پسر</option><option value="f" ${d.info.gender === 'f' ? 'selected' : ''}>دختر</option></select></div>

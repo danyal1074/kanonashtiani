@@ -195,14 +195,26 @@ export function normalizeNationalCode(code) {
   return nc;
 }
 
-// پارس و اعتبارسنجی تاریخ تولد (پشتیبانی از فرمت‌های YYYY/MM/DD و DD/MM/YYYY، با یا بدون صفر، شمسی یا میلادی)
+// پارس و اعتبارسنجی تاریخ تولد (پشتیبانی از فرمت‌های YYYY/MM/DD، DD/MM/YYYY و نام ماه فارسی، شمسی یا میلادی)
 export function parseBirthDate(v) {
-  v = toEnDigits(String(v || '')).replace(/\s+/g, '');
-  if (!v) return null;
-  let m = /^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})$/.exec(v);
+  const raw = toEnDigits(String(v || '')).trim();
+  if (!raw) return null;
+  let m = null;
+  const compact = raw.replace(/\s+/g, '');
+  m = /^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})$/.exec(compact);
   if (!m) {
-    m = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/.exec(v);
-    if (m) m = [, m[3], m[2], m[1]];
+    const dm = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/.exec(compact);
+    if (dm) m = [, dm[3], dm[2], dm[1]];
+  }
+  if (!m) {
+    const normalized = raw.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ');
+    for (let i = 0; i < JMONTHS.length; i++) {
+      const mn = JMONTHS[i];
+      const m1 = new RegExp(`^(\\d{1,2})\\s*${mn}\\s*(\\d{4})$`).exec(normalized);
+      if (m1) { m = [, m1[2], String(i + 1), m1[1]]; break; }
+      const m2 = new RegExp(`^(\\d{4})\\s*${mn}\\s*(\\d{1,2})$`).exec(normalized);
+      if (m2) { m = [, m2[1], String(i + 1), m2[2]]; break; }
+    }
   }
   if (!m) throw new Error('تاریخ تولد باید مانند ۱۳۹۳/۰۵/۱۲ یا ۱۳۹۳-۰۵-۱۲ باشد');
   let [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
