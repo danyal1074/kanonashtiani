@@ -1,5 +1,5 @@
 // پنل مشاور کانون؛ تمام شاخص‌ها از اطلاعات واقعی دانش‌آموزان همین کانون محاسبه می‌شوند.
-import { api, post, put, del, esc, fa, num, $, $$, on, busy, toast, modal, setHead, avatar, nameAvatar, empty, jdate, jtime, jdatetime, gradeName, dateField, readDate, ymdOf, addDays, faWeekday, WEEKDAYS, tehranIso, printOverlay, fileToData, confirmBox, state } from './core.js';
+import { api, post, put, del, esc, fa, num, $, $$, on, busy, toast, modal, setHead, avatar, nameAvatar, empty, jdate, jtime, jdatetime, gradeName, dateField, readDate, ymdOf, addDays, faWeekday, WEEKDAYS, tehranIso, printOverlay, fileToData, formData, confirmBox, state } from './core.js';
 import { makeStudentDbView, tierBadge } from './student-db-ui.js';
 import { examBuilderView } from './exam-builder.js';
 import { progressReportHtml } from './progress-ui.js';
