@@ -229,7 +229,7 @@ export function recalcInvoice(invoiceId) {
 // Older system-admin announcements stored a single grade (e.g. 7) instead
 // of an array. Never let an invalid audience break /api/me or widen access.
 export function parseTarget(a) {
-  if (!['grade', 'classes'].includes(a.target_type)) return [];
+  if (!['grade', 'classes', 'students'].includes(a.target_type)) return [];
   let raw;
   try { raw = JSON.parse(a.target_value || '[]'); } catch { return []; }
   const list = Array.isArray(raw) ? raw : [raw];
@@ -240,12 +240,12 @@ export function audienceMatcher(user) {
   if (user.role === 'student') {
     const s = get('SELECT grade, class_id FROM students WHERE user_id=?', user.id);
     const hasBarpa = !!get('SELECT 1 ok FROM comprehensive_exam_reports WHERE center_id=? AND student_id=? LIMIT 1', user.center_id, user.id);
-    return (a) => a.target_type === 'all' || (a.target_type === 'barpa' && hasBarpa) || (a.target_type === 'grade' && parseTarget(a).includes(s?.grade)) || (a.target_type === 'classes' && parseTarget(a).includes(s?.class_id));
+    return (a) => a.target_type === 'all' || (a.target_type === 'barpa' && hasBarpa) || (a.target_type === 'students' && parseTarget(a).includes(user.id)) || (a.target_type === 'grade' && parseTarget(a).includes(s?.grade)) || (a.target_type === 'classes' && parseTarget(a).includes(s?.class_id));
   }
   if (user.role === 'parent') {
     const kids = all('SELECT s.user_id, s.grade, s.class_id FROM parent_children pc JOIN students s ON s.user_id=pc.student_id WHERE pc.parent_id=?', user.id);
     const hasBarpaKid = kids.some((k) => !!get('SELECT 1 ok FROM comprehensive_exam_reports WHERE center_id=? AND student_id=? LIMIT 1', user.center_id, k.user_id));
-    return (a) => a.target_type === 'all' || (a.target_type === 'barpa' && hasBarpaKid) || kids.some((k) => (a.target_type === 'grade' && parseTarget(a).includes(k.grade)) || (a.target_type === 'classes' && parseTarget(a).includes(k.class_id)));
+    return (a) => a.target_type === 'all' || (a.target_type === 'barpa' && hasBarpaKid) || kids.some((k) => (a.target_type === 'students' && parseTarget(a).includes(k.user_id)) || (a.target_type === 'grade' && parseTarget(a).includes(k.grade)) || (a.target_type === 'classes' && parseTarget(a).includes(k.class_id)));
   }
   if (user.role === 'teacher') {
     const cls = all('SELECT DISTINCT c.id, c.grade FROM teacher_classes tc JOIN classes c ON c.id=tc.class_id WHERE tc.teacher_id=?', user.id);
@@ -266,6 +266,7 @@ export function announcementAudience(a) {
   let students;
   if (a.target_type === 'all') students = all(`SELECT u.id FROM users u WHERE u.center_id=? AND u.role='student' AND u.active=1`, a.center_id);
   else if (a.target_type === 'barpa') students = all(`SELECT DISTINCT u.id FROM users u JOIN comprehensive_exam_reports r ON r.student_id=u.id WHERE u.center_id=? AND r.center_id=? AND u.role='student' AND u.active=1`, a.center_id, a.center_id);
+  else if (a.target_type === 'students') students = all(`SELECT u.id FROM users u WHERE u.center_id=? AND u.role='student' AND u.active=1 AND u.id IN (${t.map(() => '?').join(',') || 'NULL'})`, a.center_id, ...t);
   else if (a.target_type === 'grade') students = all(`SELECT u.id FROM users u JOIN students s ON s.user_id=u.id WHERE u.center_id=? AND u.active=1 AND s.grade IN (${t.map(() => '?').join(',') || 'NULL'})`, a.center_id, ...t);
   else students = all(`SELECT u.id FROM users u JOIN students s ON s.user_id=u.id WHERE u.center_id=? AND u.active=1 AND s.class_id IN (${t.map(() => '?').join(',') || 'NULL'})`, a.center_id, ...t);
   const ids = students.map((s) => s.id);

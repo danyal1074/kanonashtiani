@@ -671,8 +671,11 @@ export default function register(r) {
   });
 
   r.post('/api/student/study-reports', S, (ctx) => {
-    const reportDate = /^\d{4}-\d{2}-\d{2}$/.test(String(ctx.body.report_date || '')) ? String(ctx.body.report_date) : ymd();
-    if (reportDate > ymd()) fail(400, 'تاریخ گزارش نمی‌تواند در آینده باشد');
+    const today = ymd();
+    const minAllowedDate = addDays(today, -2);
+    const reportDate = /^\d{4}-\d{2}-\d{2}$/.test(String(ctx.body.report_date || '')) ? String(ctx.body.report_date) : today;
+    if (reportDate > today) fail(400, 'تاریخ گزارش نمی‌تواند در آینده باشد');
+    if (reportDate < minAllowedDate) fail(400, 'ثبت گزارش مطالعه فقط برای امروز و حداکثر ۲ روز گذشته مجاز است');
     const rawItems = Array.isArray(ctx.body.items) ? ctx.body.items : [];
     const items = [];
     let totalMinutes = 0;

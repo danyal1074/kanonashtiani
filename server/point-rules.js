@@ -4,7 +4,7 @@ import { fail } from './util.js';
 
 export const DEFAULT_POINT_RULES = {
   // امتیازهای مثبت (+)
-  pomodoro: 2,
+  pomodoro: 5,
   manual_study_per_25: 2,
   manual_study_daily_cap: 20,
   assignment_default: 5,

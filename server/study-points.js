@@ -1,17 +1,19 @@
 import { get, run } from './db.js';
 import { getPointRules, getStudentCenterId } from './point-rules.js';
+import { ymd, addDays } from './util.js';
 
 // A manual report describes the whole study day, including timed sessions.
 // Timer rewards remain intact; the manual report only tops up their credit.
 export function studyCredit(studentId, date) {
   const rules = getPointRules(getStudentCenterId(studentId));
-  const pomoUnit = Math.max(0, Number(rules.pomodoro ?? 2));
+  const pomoUnit = Math.max(0, Number(rules.pomodoro ?? 5));
   const manualUnit = Math.max(0, Number(rules.manual_study_per_25 ?? 2));
   const manualCap = Math.max(0, Number(rules.manual_study_daily_cap ?? 20));
   const pomoCount = get('SELECT COUNT(*) n FROM pomodoros WHERE student_id=? AND date=?', studentId, date).n;
   const pomoPoints = pomoCount * pomoUnit;
   const report = get('SELECT total_minutes FROM study_reports WHERE student_id=? AND report_date=?', studentId, date);
-  const manualPoints = report ? Math.min(manualCap, Math.floor(report.total_minutes / 25) * manualUnit) : 0;
+  const tooOld = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && date < addDays(ymd(), -2);
+  const manualPoints = (!tooOld && report) ? Math.min(manualCap, Math.floor(report.total_minutes / 25) * manualUnit) : 0;
   return { pomo_points: pomoPoints, manual_points: manualPoints, topup: Math.max(0, manualPoints - pomoPoints), daily_points: Math.max(pomoPoints, manualPoints) };
 }
 
