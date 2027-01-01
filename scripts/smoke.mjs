@@ -12,6 +12,149 @@ const PORT = 3950 + Math.floor(Math.random() * 500);
 const env = { ...process.env, ROSHD_DATA_DIR: path.join(tmp, 'data'), ROSHD_UPLOAD_DIR: path.join(tmp, 'up'), PORT: String(PORT), ROSHD_USER_BURST: '2000', ROSHD_USER_RPS: '200' };
 if (spawnSync(process.execPath, ['server/seed.js'], { cwd: ROOT, env }).status !== 0) { console.error('ساخت داده نمونه ناموفق'); process.exit(1); }
 
+// Match columns already present in the production schema.
+const fixtureDb = new DatabaseSync(path.join(env.ROSHD_DATA_DIR, 'roshd.db'));
+for (const [table, columns] of Object.entries({
+  users: { archived_at: 'TEXT', archived_by: 'INTEGER', last_seen_at: 'TEXT' },
+  assignments: { attachment_path: 'TEXT', attachment_name: 'TEXT', target_students: 'TEXT' },
+  submissions: { files_json: 'TEXT' },
+  exams: {
+    negative_marking: 'INTEGER DEFAULT 0', single_attempt: 'INTEGER DEFAULT 0',
+    resume_allowed: 'INTEGER DEFAULT 1', late_entry_min: 'INTEGER DEFAULT 0',
+    share_token: 'TEXT', descriptive: 'INTEGER DEFAULT 0', report_mode: "TEXT DEFAULT 'full'",
+    pdf_paths: "TEXT DEFAULT '[]'", makeup_students: 'TEXT',
+  },
+  pomodoros: { tests: 'INTEGER' },
+  materials: { class_id: 'INTEGER', folder: 'TEXT', student_id: 'INTEGER' },
+  counselor_sessions: {
+    kind: "TEXT DEFAULT 'in_person'", duration_min: 'INTEGER DEFAULT 30', attendee: "TEXT DEFAULT 'student'",
+    outcome: 'TEXT', next_action: 'TEXT', next_action_at: 'TEXT', reminded_at: 'TEXT',
+  },
+})) {
+  const existing = new Set(fixtureDb.prepare(`PRAGMA table_info(${table})`).all().map(column => column.name));
+  for (const [column,type] of Object.entries(columns)) {
+    if (!existing.has(column)) fixtureDb.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  }
+}
+fixtureDb.exec(`
+CREATE TABLE IF NOT EXISTS seminars (
+        id INTEGER PRIMARY KEY,
+        center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        held_at TEXT NOT NULL,
+        location TEXT,
+        points INTEGER NOT NULL DEFAULT 10,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+CREATE TABLE IF NOT EXISTS seminar_attendance (
+        seminar_id INTEGER NOT NULL REFERENCES seminars(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        status TEXT NOT NULL CHECK (status IN ('present', 'absent', 'excused')) DEFAULT 'present',
+        marked_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT DEFAULT (datetime('now')),
+        PRIMARY KEY (seminar_id, student_id)
+      );
+CREATE TABLE IF NOT EXISTS exam_absences (
+        exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        marked_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT DEFAULT (datetime('now')),
+        PRIMARY KEY (exam_id, student_id)
+      );
+CREATE TABLE IF NOT EXISTS notif_seen (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        key TEXT NOT NULL,
+        seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (user_id, key)
+      );
+CREATE TABLE IF NOT EXISTS exam_events (
+        id INTEGER PRIMARY KEY,
+        exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        detail TEXT,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+CREATE TABLE IF NOT EXISTS exam_text_answers (
+        exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        answers_json TEXT NOT NULL DEFAULT '[]',
+        score REAL,
+        feedback TEXT,
+        graded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        graded_at TEXT,
+        created_at TEXT DEFAULT (datetime('now')),
+        PRIMARY KEY (exam_id, student_id)
+      );
+CREATE TABLE IF NOT EXISTS online_sessions (
+        id INTEGER PRIMARY KEY,
+        center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+        class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+        teacher_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        room_url TEXT NOT NULL,
+        starts_at TEXT NOT NULL,
+        duration_min INTEGER DEFAULT 60,
+        ended_at TEXT,
+        created_at TEXT DEFAULT (datetime('now'))
+      , passcode TEXT, target_students TEXT);
+CREATE TABLE IF NOT EXISTS online_attendance (
+        id INTEGER PRIMARY KEY,
+        session_id INTEGER NOT NULL REFERENCES online_sessions(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        joined_at TEXT DEFAULT (datetime('now')),
+        left_at TEXT
+      );
+CREATE TABLE IF NOT EXISTS attendance_excuses (
+        id INTEGER PRIMARY KEY,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        class_id INTEGER REFERENCES classes(id) ON DELETE SET NULL,
+        date TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        file_path TEXT,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+        teacher_comment TEXT,
+        reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        reviewed_at TEXT,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+CREATE TABLE IF NOT EXISTS exam_drafts (
+        exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+        student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        answers_json TEXT NOT NULL,
+        updated_at TEXT DEFAULT (datetime('now')),
+        PRIMARY KEY (exam_id, student_id)
+      );
+CREATE TABLE IF NOT EXISTS counselor_goals (
+      student_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      target_percent REAL NOT NULL DEFAULT 65,
+      note TEXT,
+      updated_at TEXT DEFAULT (datetime('now'))
+    );
+CREATE TABLE IF NOT EXISTS staff_notes (
+    id INTEGER PRIMARY KEY,
+    center_id INTEGER NOT NULL REFERENCES centers(id) ON DELETE CASCADE,
+    author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    recipient_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    title TEXT,
+    body TEXT NOT NULL,
+    created_at TEXT DEFAULT (datetime('now')),
+    updated_at TEXT DEFAULT (datetime('now'))
+  );
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+      id INTEGER PRIMARY KEY,
+      actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      action TEXT NOT NULL,
+      target_type TEXT,
+      target_id INTEGER,
+      details TEXT,
+      ip TEXT,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+`);
+fixtureDb.close();
+
 // آماده‌سازی صفحه تستی کتاب برای آزمودن اندپوینت صفحات محافظت‌شده
 fs.mkdirSync(path.join(env.ROSHD_DATA_DIR, 'books', 'hoosh_6'), { recursive: true });
 fs.writeFileSync(path.join(env.ROSHD_DATA_DIR, 'books', 'hoosh_6', 'page_1.jpg'), 'sample-page-content');
@@ -22,7 +165,7 @@ env.ROSHD_BOOKS_DIR = path.join(tmp, 'shared-books');
 fs.mkdirSync(path.join(env.ROSHD_BOOKS_DIR, 'hoosh_6'), { recursive: true });
 fs.writeFileSync(path.join(env.ROSHD_BOOKS_DIR, 'hoosh_6', 'page_27.jpg'), 'shared-book-page-content');
 
-const app = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env, stdio: 'ignore' });
+const app = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env, stdio: 'inherit' });
 const B = `http://127.0.0.1:${PORT}`;
 for (let i = 0; i < 50; i++) { try { if ((await fetch(B + '/api/health')).ok) break; } catch { /* هنوز بالا نیامده */ } await new Promise((r) => setTimeout(r, 200)); }
 
@@ -310,6 +453,14 @@ const lockedId = (await call(S.locked.ck, 'GET', '/api/me')).data.user.id;
 const pending = (await call(S.manager.ck, 'GET', '/api/manager/receipts?status=pending')).data.find((p) => p.student_id === lockedId);
 check('رسید در صف مدیر دیده می‌شود', !!pending);
 check('تأیید رسید', (await call(S.manager.ck, 'POST', `/api/manager/receipts/${pending.id}/approve`)).status === 200);
+// When the fixture owes both December and the current month, settle both.
+const feeAfterApproval = (await call(S.locked.ck, 'GET', '/api/me')).data.fee;
+if (feeAfterApproval.locked && !feeAfterApproval.debt_period && feeAfterApproval.status === 'unpaid') {
+  const current = await call(S.locked.ck, 'POST', '/api/student/payment', {file:{name:'current.png',data:png}});
+  const receipt = (await call(S.manager.ck, 'GET', '/api/manager/receipts?status=pending')).data.find(p => p.student_id === lockedId);
+  check('تأیید رسید ماه جاری پس از تسویه بدهی قدیمی', current.status === 200 && !!receipt &&
+    (await call(S.manager.ck, 'POST', `/api/manager/receipts/${receipt.id}/approve`)).status === 200);
+}
 check('پس از تأیید، پنل باز می‌شود', (await call(S.locked.ck, 'GET', '/api/student/dashboard')).status === 200);
 
 // فروشگاه: کد تخفیف و کد پیگیری
