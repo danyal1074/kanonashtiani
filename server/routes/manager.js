@@ -1261,7 +1261,11 @@ export default function register(r) {
     const categories = all(`SELECT category, SUM(amount) total FROM transactions WHERE center_id=? AND type='expense' AND date BETWEEN ? AND ? GROUP BY category ORDER BY total DESC`, cid, from, to);
     const income_categories = all(`SELECT category, SUM(amount) total FROM transactions WHERE center_id=? AND type='income' AND date BETWEEN ? AND ? GROUP BY category ORDER BY total DESC`, cid, from, to);
     const spanDays = Math.max(1, Math.round((new Date(to) - new Date(from)) / 86400000) + 1);
-    const prevTo = addDays(from, -1), prevFrom = addDays(prevTo, -(spanDays - 1));
+    const prevTo = addDays(from, -1);
+    const [prevYear, prevMonth] = jMonthOf(prevTo);
+    const prevFrom = ctx.query.calendar_month === '1'
+      ? j2g(prevYear, prevMonth, 1).map(n => String(n).padStart(2, '0')).join('-')
+      : addDays(prevTo, -(spanDays - 1));
     const prev = get(`SELECT COALESCE(SUM(CASE WHEN type='income' THEN amount END),0) inc, COALESCE(SUM(CASE WHEN type='expense' THEN amount END),0) exp FROM transactions WHERE center_id=? AND date BETWEEN ? AND ?`, cid, prevFrom, prevTo);
     const net = range.inc - range.exp;
     const margin = range.inc > 0 ? Math.round((net / range.inc) * 1000) / 10 : null;

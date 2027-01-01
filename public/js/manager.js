@@ -2,7 +2,7 @@
 import * as L from './legacy.js';
 import { classSplitView } from './class-split.js';
 import { api, post, put, del, esc, fa, num, money, pct, $, $$, on, toast, busy, modal, confirmBox, setHead, avatar, nameAvatar, progress, empty, jdate, jtime, jshort, jdatetime,
-  subjIcon, gradeName, dateField, readDate, fileToData, barChart, lineChart, donut, WEEKDAYS, addDays, formData, state, en, logoHtml, timeAgo, printOverlay, icon, hasIcon, JMONTHS } from './core.js';
+  subjIcon, gradeName, dateField, readDate, fileToData, barChart, lineChart, donut, WEEKDAYS, addDays, formData, state, en, logoHtml, timeAgo, printOverlay, icon, hasIcon, JMONTHS, jparts, j2g } from './core.js';
 import { messagesView, accountView } from './common.js';
 import { studentDetailHtml } from './teacher.js';
 import { progressReportHtml } from './progress-ui.js';
@@ -1093,15 +1093,32 @@ function tomanWords(raw) {
   }
   return (parts.join(' و ') || 'صفر')+' تومان';
 }
+function accountingMonth(today, offset) {
+  const [year, month] = jparts(today);
+  const index = year * 12 + month - 1 + offset;
+  const start = n => j2g(Math.floor(n / 12), n % 12 + 1, 1).map(v => String(v).padStart(2, '0')).join('-');
+  return [start(index), addDays(start(index + 1), -1)];
+}
+
+function accountingMonthControls(period, offset, from) {
+  if (period !== 'month') return '';
+  const [year, month] = jparts(from);
+  return `<div class="row wrap" style="margin-bottom:12px"><button type="button" class="btn sm soft" data-acc-month="-1">ماه قبل</button><b>${JMONTHS[month - 1]} ${fa(year)}</b><button type="button" class="btn sm soft" data-acc-month="1" ${offset === 0 ? 'disabled' : ''}>ماه بعد</button></div>`;
+}
+
 async function accounting(el, _p, me) {
-  let period = 'month', type = '', from = addDays(me.today, -30), to = me.today;
+  let period = 'month', type = '', monthOffset = 0;
+  let [from, to] = accountingMonth(me.today, monthOffset);
   setHead('حسابداری', 'درآمد، هزینه، مانده صندوق و دفتر کل', '<button class="btn sm" id="addExp"> ثبت سند هزینه</button> <button class="btn soft sm" id="addInc"> ثبت درآمد</button> <details class="ad-dd"><summary class="btn ghost sm" aria-label="امکانات بیشتر">' + icon('more', { size: 17 }) + '</summary><div class="ad-dd-menu"><button type="button" id="delAllTx" class="danger">' + icon('trash', { size: 16 }) + ' حذف اسناد دستی…</button></div></details>');
   $('#delAllTx').onclick = () => deleteAll('transactions', 'اسناد دستی (هزینه/درآمد ثبت‌شده)', () => accounting(el, _p, me), 'اسناد مربوط به پرداخت حق عضویت و اصلاحیه‌ها حذف نمی‌شوند.');
-  const ranges = { day: () => [me.today, me.today], week: () => [addDays(me.today, -6), me.today], month: () => [addDays(me.today, -29), me.today] };
+  const ranges = { day: () => [me.today, me.today], week: () => [addDays(me.today, -6), me.today], month: () => accountingMonth(me.today, monthOffset) };
   let currentLedger = [];
+  let loadVersion = 0;
   const load = async () => {
+    const version = ++loadVersion;
     if (period !== 'custom' && typeof ranges[period] === 'function') [from, to] = ranges[period]();
-    const d = await api(`/api/manager/accounting?from=${from}&to=${to}${type ? `&type=${type}` : ''}`);
+    const d = await api(`/api/manager/accounting?from=${from}&to=${to}${period === 'month' ? '&calendar_month=1' : ''}${type ? `&type=${type}` : ''}`);
+    if (version !== loadVersion) return;
     currentLedger = d.ledger;
     const pctDiff = (cur, prev) => prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null;
     const incDiff = pctDiff(d.range.income, d.prev_range?.income || 0);
@@ -1119,7 +1136,7 @@ async function accounting(el, _p, me) {
       ['trend', 'سود خالص بازه', money(net), margin != null ? `حاشیه سود: ${fa(margin)}٪` : 'درآمد منهای هزینهٔ بازه'],
       ['wallet', 'مانده کل صندوق', money(d.totals.balance), 'تراز کل از ابتدا'],
     ].map(([i, l, v, sub]) => `<div class="ad-kpi"><div class="kt">${icon(i, { size: 17 })}${l}</div><div class="kv sm">${v}</div><div class="ks">${sub}</div></div>`).join('')}</section>
-      <div class="card" style="margin-top:14px"><div class="card-title"><span class="ib">${icon('trend', { size: 18 })}</span>تحلیل مالی بازه (${jdate(d.from)} تا ${jdate(d.to)})</div>
+      <div class="card" style="margin-top:14px"><div class="card-title"><span class="ib">${icon('trend', { size: 18 })}</span>تحلیل مالی ${period === 'month' ? JMONTHS[jparts(from)[1]-1] + ' ' + fa(jparts(from)[0]) : `بازه (${jdate(d.from)} تا ${jdate(d.to)})`}</div>
         <ul style="margin:4px 0;padding-inline-start:18px;font-size:13px;line-height:2">
           <li><b>وضعیت سودآوری:</b> در این بازه (${fa(daysN)} روز)، خالص جریان مالی <b class="${net >= 0 ? 'pos' : 'neg'}">${money(net)}</b> ${net >= 0 ? '(مازاد)' : '(کسری)'} بوده است${margin != null ? ` و حاشیه سود <b>${fa(margin)}٪</b> ثبت شده است` : ''}.</li>
           <li><b>میانگین روزانه:</b> ورودی روزانه <b>${money(avgInc)}</b> و خروجی روزانه <b>${money(avgExp)}</b> بوده است.</li>
@@ -1133,6 +1150,7 @@ async function accounting(el, _p, me) {
       <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('info', { size: 18 })}</span>دفتر کل تراکنش‌ها و دفتر واریزها<span class="row wrap more" style="gap:6px"><button class="btn sm primary" id="accMonthlyPdf">${icon('printer', { size: 14 })} خروجی PDF ماهانه (کلاس‌به‌کلاس)</button><button class="btn sm soft" id="accCsv">${icon('download', { size: 14 })} خروجی اکسل</button><button class="btn sm ghost" id="accPrint">${icon('printer', { size: 14 })} چاپ دفتر کل</button></span></div>
         <div class="row wrap" style="margin-bottom:12px;gap:8px"><div class="seg">${[['day', 'روزانه'], ['week', 'هفتگی'], ['month', 'ماهانه'], ['custom', 'بازه دلخواه']].map(([k, l]) => `<button data-acc-period="${k}" class="${k === period ? 'on' : ''}">${l}</button>`).join('')}</div>
         <div class="seg">${[['', 'همه'], ['income', 'واریزها'], ['expense', 'هزینه‌ها']].map(([k, l]) => `<button data-ty="${k}" class="${k === type ? 'on' : ''}">${l}</button>`).join('')}</div><input class="input sm" id="accSearch" placeholder="جست‌وجوی شرح یا دسته…" style="width:180px"></div>
+        ${accountingMonthControls(period, monthOffset, from)}
         ${period === 'custom' ? `<div class="row wrap" style="margin-bottom:12px"><span class="small">از</span><div style="width:250px">${dateField('from', from, { minYear: 1403, maxYear: 1406 })}</div><span class="small">تا</span><div style="width:250px">${dateField('to', to, { minYear: 1403, maxYear: 1406 })}</div><button class="btn sm" id="applyR">اعمال</button></div>` : ''}
         <div class="row wrap small" style="margin-bottom:10px"><span class="badge green">ورودی بازه: ${money(d.range.income)}</span><span class="badge red">خروجی بازه: ${money(d.range.expense)}</span><span class="badge gray">${jdate(d.from)} تا ${jdate(d.to)}</span></div>
         <div class="table-wrap" style="max-height:520px"><table class="table"><thead><tr><th>تاریخ</th><th>شرح</th><th>دسته</th><th>مبلغ</th><th></th></tr></thead><tbody id="accBody">
@@ -1161,6 +1179,7 @@ async function accounting(el, _p, me) {
     };
   };
   on(el, 'click', '#applyR', () => { const f = readDate(el, 'from'), t = readDate(el, 'to'); if (!f || !t) return toast('تاریخ شروع و پایان را کامل انتخاب کنید', 'err'); if (f > t) return toast('تاریخ شروع باید قبل از تاریخ پایان یا برابر آن باشد', 'err'); from = f; to = t; load(); });
+  on(el, 'click', '[data-acc-month]', (e, b) => { monthOffset = Math.min(0, monthOffset + Number(b.dataset.accMonth)); load(); });
   on(el, 'click', 'button[data-acc-period]', (e, b) => { period = b.dataset.accPeriod; load(); });
   on(el, 'click', '[data-ty]', (e, b) => { type = b.dataset.ty; load(); });
   on(el, 'click', '[data-dt]', async (e, b) => { if (await confirmBox('این سند حذف شود؟', 'حذف')) { await del(`/api/manager/transactions/${b.dataset.dt}`); load(); } });
@@ -1863,25 +1882,31 @@ async function feesClassic(el) {
 }
 
 async function accountingClassic(el, _p, me) {
-  let period = 'month', type = '', from = addDays(me.today, -30), to = me.today;
+  let period = 'month', type = '', monthOffset = 0;
+  let [from, to] = accountingMonth(me.today, monthOffset);
   setHead('حسابداری', 'درآمد، هزینه، مانده صندوق و دفتر کل', '<button class="btn sm" id="addExp"> ثبت سند هزینه</button> <button class="btn soft sm" id="addInc"> ثبت درآمد</button> <button class="btn ghost sm" id="delAllTx" style="color:var(--red)">حذف اسناد دستی</button>');
   $('#delAllTx').onclick = () => deleteAll('transactions', 'اسناد دستی (هزینه/درآمد ثبت‌شده)', () => accountingClassic(el, _p, me), 'اسناد مربوط به پرداخت حق عضویت و اصلاحیه‌ها حذف نمی‌شوند.');
-  const ranges = { day: () => [me.today, me.today], week: () => [addDays(me.today, -6), me.today], month: () => [addDays(me.today, -29), me.today] };
+  const ranges = { day: () => [me.today, me.today], week: () => [addDays(me.today, -6), me.today], month: () => accountingMonth(me.today, monthOffset) };
+  let loadVersion = 0;
   const load = async () => {
+    const version = ++loadVersion;
     if (period !== 'custom' && typeof ranges[period] === 'function') [from, to] = ranges[period]();
-    const d = await api(`/api/manager/accounting?from=${from}&to=${to}${type ? `&type=${type}` : ''}`);
+    const d = await api(`/api/manager/accounting?from=${from}&to=${to}${period === 'month' ? '&calendar_month=1' : ''}${type ? `&type=${type}` : ''}`);
+    if (version !== loadVersion) return;
     el.innerHTML = `<div class="grid c3">${kpi('download', 'green', money(d.totals.income), 'کل درآمد')}${kpi('upload', 'red', money(d.totals.expense), 'کل هزینه')}${kpi('wallet', '', money(d.totals.balance), 'مانده صندوق')}</div>
       <div class="grid c3" style="margin-top:18px"><div class="card span2"><div class="card-title"><span class="ib">${icon('chart', { size: 18 })}</span>مقایسه درآمد و هزینه (۶ ماه اخیر)</div>${barChart(d.months.map((m) => ({ label: m.label, values: [m.income, m.expense] })), [{ name: 'درآمد', color: '#0E9157' }, { name: 'هزینه', color: '#D8262F' }], { height: 250 })}</div>
       <div class="card"><div class="card-title"><span class="ib red">${icon('bulb', { size: 18 })}</span>ترکیب هزینه‌های بازه</div>${d.categories.length ? donut(d.categories.map((c, i) => ({ name: c.category, value: c.total, color: ['#0B5F66', '#F2B33D', '#F2B33D', '#0E9157', '#2C5A7A', '#D8262F'][i % 6] })), { size: 130, label: '', sub: '' }) : empty('bulb', 'هزینه‌ای در این بازه نیست')}</div></div>
       <div class="card" style="margin-top:18px"><div class="card-title"><span class="ib">${icon('info', { size: 18 })}</span>دفتر کل تراکنش‌ها و دفتر واریزها</div>
         <div class="row wrap" style="margin-bottom:12px"><div class="seg">${[['day', 'روزانه'], ['week', 'هفتگی'], ['month', 'ماهانه'], ['custom', 'بازه دلخواه']].map(([k, l]) => `<button data-acc-period="${k}" class="${k === period ? 'on' : ''}">${l}</button>`).join('')}</div>
         <div class="seg">${[['', 'همه'], ['income', 'واریزها'], ['expense', 'هزینه‌ها']].map(([k, l]) => `<button data-ty="${k}" class="${k === type ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+        ${accountingMonthControls(period, monthOffset, from)}
         ${period === 'custom' ? `<div class="row wrap" style="margin-bottom:12px"><span class="small">از</span><div style="width:250px">${dateField('from', from, { minYear: 1403, maxYear: 1406 })}</div><span class="small">تا</span><div style="width:250px">${dateField('to', to, { minYear: 1403, maxYear: 1406 })}</div><button class="btn sm" id="applyR">اعمال</button></div>` : ''}
         <div class="row wrap small" style="margin-bottom:10px"><span class="badge green">ورودی بازه: ${money(d.range.income)}</span><span class="badge red">خروجی بازه: ${money(d.range.expense)}</span><span class="badge gray">${jdate(d.from)} تا ${jdate(d.to)}</span></div>
         <div class="table-wrap" style="max-height:520px"><table class="table"><thead><tr><th>تاریخ</th><th>شرح</th><th>دسته</th><th>مبلغ</th><th></th></tr></thead><tbody>
         ${d.ledger.map((t) => `<tr><td class="tiny">${jshort(t.date)}</td><td class="small">${esc(t.title)}</td><td><span class="badge gray">${esc(t.category || '')}</span></td><td class="${t.type === 'income' ? 'pos' : 'neg'}">${t.type === 'income' ? '+' : '−'} ${money(t.amount)}</td><td>${t.ref?.startsWith('pay:') || t.ref?.startsWith('RSH') ? '' : `<button class="icon-btn" data-dt="${t.id}" aria-label="حذف">${icon('trash', { size: 16 })}</button>`}</td></tr>`).join('') || `<tr><td colspan="5">${empty('inbox', 'تراکنشی در این بازه نیست')}</td></tr>`}</tbody></table></div></div>`;
   };
   on(el, 'click', '#applyR', () => { const f = readDate(el, 'from'), t = readDate(el, 'to'); if (!f || !t) return toast('تاریخ شروع و پایان را کامل انتخاب کنید', 'err'); if (f > t) return toast('تاریخ شروع باید قبل از تاریخ پایان یا برابر آن باشد', 'err'); from = f; to = t; load(); });
+  on(el, 'click', '[data-acc-month]', (e, b) => { monthOffset = Math.min(0, monthOffset + Number(b.dataset.accMonth)); load(); });
   on(el, 'click', 'button[data-acc-period]', (e, b) => { period = b.dataset.accPeriod; load(); });
   on(el, 'click', '[data-ty]', (e, b) => { type = b.dataset.ty; load(); });
   on(el, 'click', '[data-dt]', async (e, b) => { if (await confirmBox('این سند حذف شود؟', 'حذف')) { await del(`/api/manager/transactions/${b.dataset.dt}`); load(); } });
