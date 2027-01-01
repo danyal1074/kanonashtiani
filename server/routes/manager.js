@@ -1,3 +1,4 @@
+import { managerActivityStats } from '../activity.js';
 // پنل مدیر کانون
 import fs from 'node:fs';
 import path from 'node:path';
@@ -72,6 +73,7 @@ function prevUnpaidSql() {
 }
 
 export default function register(r) {
+  r.get('/api/manager/activity', M, ctx => managerActivityStats(ctx.user.center_id));
   // شمارنده‌های سبک برای نشانهٔ اعلان در نوار بالا (فقط خواندنی)
   // ---------- کلاس‌های آنلاین: مدیر تعریف می‌کند، در سامانهٔ کلاس مجازی ساخته می‌شود ----------
   r.get('/api/manager/online-classes', M, (ctx) => {
