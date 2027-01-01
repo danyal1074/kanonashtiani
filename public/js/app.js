@@ -5,7 +5,7 @@ import { decorateDashboard } from './reference-ui.js';
 import { state, api, post, put, modal, esc, fa, $, $$, on, toast, confetti, logoHtml, ROLE_NAMES, avatar, nameAvatar, jdate, loading, empty, gradeName, icon, labelControls, dateField, readDate } from './core.js';
 import { loginView } from './login.js';
 import { publicRoutes } from './shop.js';
-import * as student from './student.js?v=20261228-pomodoro';
+import * as student from './student.js?v=student-desktop-more-1';
 import * as teacher from './teacher.js';
 import { applyLook, lookModules, lookToggleHtml } from './look.js';
 import { prepareTeacher } from './teacher-ui.js';

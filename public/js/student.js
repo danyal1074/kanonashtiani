@@ -48,6 +48,7 @@ import { qbBuilderView, qbExamRunnerView, qbReportView, qbPagesView } from './qb
 
 export const nav = (me) => [
   { path: '/home', icon: 'home', label: 'خانه' },
+  { path: '/more', icon: 'more', label: 'موارد بیشتر', open: true },
   { path: '/lessons', icon: 'book', label: 'درس‌ها' },
   { path: '/schedule', icon: 'calendar', label: 'برنامه هفتگی' },
   { path: '/library', icon: 'book', label: 'کتابخانه' },
