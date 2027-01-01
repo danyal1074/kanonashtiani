@@ -432,7 +432,12 @@ export default function register(r) {
       ORDER BY a.date DESC,u.full_name,u.id`,c.id,ctx.user.center_id,from,to);
     return {name:c.name,from,to,rows};
   });
-  r.get('/api/teacher/attendance', T, (ctx) => readAttendance(ctx, ownClass(ctx.user.id, ctx.query.class_id)));
+  r.get('/api/teacher/attendance', T, (ctx) => {
+    const c=ownClass(ctx.user.id,ctx.query.class_id), d=readAttendance(ctx,c);
+    const notices=all('SELECT DISTINCT student_id FROM absence_notices WHERE teacher_id=? AND class_id=? AND date=?',ctx.user.id,c.id,d.date);
+    const ids=new Set(notices.map(n=>n.student_id));
+    return {...d,students:d.students.map(s=>({...s,absence_notice:ids.has(s.id)}))};
+  });
   r.post('/api/teacher/attendance', T, (ctx) => saveAttendance(ctx, ownClass(ctx.user.id, ctx.body.class_id)));
 
   // بایگانی دانش‌آموز توسط معلم (از فهرست فعال خارج می‌شود و در بایگانی قابل مشاهده/بازیابی است)

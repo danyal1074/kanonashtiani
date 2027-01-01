@@ -1,12 +1,13 @@
+import {ymd,addDays} from './util.js';
 // تنظیمات قابل ویرایش امتیازهای مثبت، منفی، جریمه‌های خودکار و امتیاز رتبه‌های آزمون برپا
 import { all, get, run, tx } from './db.js';
 import { fail } from './util.js';
 
 export const DEFAULT_POINT_RULES = {
   // امتیازهای مثبت (+)
-  pomodoro: 5,
+  pomodoro: 2,
   manual_study_per_25: 2,
-  manual_study_daily_cap: 20,
+  manual_study_daily_cap: 0,
   assignment_default: 5,
   exam_max_percent_points: 10,
   exam_perfect_bonus: 5,
@@ -47,9 +48,6 @@ export const POINT_RULE_SCHEMA = [
     title: 'امتیازهای مثبت فعالیت‌ها',
     subtitle: 'مقادیر زیر هنگام انجام فعالیت‌های روزانه به امتیاز دانش‌آموز اضافه می‌شوند.',
     items: [
-      { key: 'pomodoro', label: 'هر جلسه پومودوروی مطالعه (۲۵ دقیقه)', min: 0, max: 50, kind: 'pos', hint: 'با حداقل ۲۴ دقیقه فاصله بین دو ثبت' },
-      { key: 'manual_study_per_25', label: 'گزارش دستی مطالعه (به ازای هر ۲۵ دقیقه)', min: 0, max: 50, kind: 'pos', hint: 'به‌صورت تکمیلی پس از لحاظ پومودوروهای همان روز' },
-      { key: 'manual_study_daily_cap', label: 'سقف روزانه امتیاز گزارش دستی مطالعه', min: 0, max: 200, kind: 'pos', hint: 'حداکثر امتیاز قابل دریافت از گزارش دستی در هر روز' },
       { key: 'assignment_default', label: 'امتیاز پیش‌فرض ارسال به‌موقع تکلیف', min: 0, max: 100, kind: 'pos', hint: 'مقدار پیش‌فرض هنگام ساخت تکلیف جدید' },
       { key: 'exam_max_percent_points', label: 'سقف امتیاز درصد آزمون آنلاین/تشریحی', min: 0, max: 100, kind: 'pos', hint: 'به‌تناسب درصد آزمون محاسبه می‌شود (مثلاً ۱۰ یعنی از ۰ تا ۱۰ امتیاز)' },
       { key: 'exam_perfect_bonus', label: 'پاداش نمرهٔ ۱۰۰٪ در آزمون', min: 0, max: 100, kind: 'pos', hint: 'علاوه بر امتیاز درصد آزمون برای نمرهٔ کامل' },
@@ -174,17 +172,35 @@ export function getPointRulesMeta(centerId = 1) {
   };
 }
 
+function ensureStudyHistory() {
+  run('CREATE TABLE IF NOT EXISTS study_rule_history(center_id INTEGER, effective_date TEXT, unit INTEGER NOT NULL, cap INTEGER NOT NULL, PRIMARY KEY(center_id,effective_date))');
+}
+export function manualRulesForDate(cid,date) {
+  if(date >= "2026-12-31") return {unit:2,cap:Infinity};
+  ensureStudyHistory();
+  const row=get('SELECT unit,cap FROM study_rule_history WHERE center_id=? AND effective_date<=? ORDER BY effective_date DESC LIMIT 1',cid,date);
+  if(row) return row;
+  const rules=getPointRules(cid);
+  return {unit:2,cap:20};
+}
 export function savePointRules(centerId, input, updatedBy = null) {
   ensurePointRulesTable();
   const cid = Number(centerId) || 1;
   if (!get('SELECT id FROM centers WHERE id=?', cid)) fail(404, 'کانون یافت نشد');
   const current = getPointRules(cid);
   const merged = normalizePointRules({ ...current, ...(input || {}) });
+  run('SAVEPOINT save_rules');
+  try {
+    ensureStudyHistory();
+    run('INSERT OR IGNORE INTO study_rule_history VALUES(?,?,?,?)',cid,'0001-01-01',current.manual_study_per_25,current.manual_study_daily_cap);
+    run('INSERT OR REPLACE INTO study_rule_history VALUES(?,?,?,?)',cid,addDays(ymd(),1),merged.manual_study_per_25,merged.manual_study_daily_cap);
   run(`INSERT INTO point_rules (center_id, rules_json, updated_at, updated_by)
     VALUES (?, ?, datetime('now'), ?)
     ON CONFLICT(center_id) DO UPDATE SET rules_json=excluded.rules_json, updated_at=datetime('now'), updated_by=excluded.updated_by`,
   cid, JSON.stringify(merged), updatedBy);
-  return merged;
+    run('RELEASE save_rules');
+    return merged;
+  } catch(e) {run('ROLLBACK TO save_rules');run('RELEASE save_rules');throw e;}
 }
 
 export function calculateBarpaPoints(report, rules) {

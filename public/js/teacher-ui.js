@@ -297,11 +297,11 @@ export async function attendance(el, params, options = {}) {
   const drawStats = () => { $('#attStats', el).innerHTML = [['excused', 'clock', 'violet'], ['late', 'clock', 'sand'], ['absent', 'x', 'orange'], ['present', 'tick', 'green']].map(([k, ic, c]) => `<div class="tp-att-stat ${c}"><div><span class="tp-mark ${k}">${li(ic, 16)}</span>${LBL[k]}</div><b>${fa(count(k))} نفر</b></div>`).join(''); };
   const drawRows = () => {
     const shown = rows.filter((r) => r.full_name.includes(term));
-    $('#attList', el).innerHTML = shown.map((r) => `<div class="tp-att-row" data-sid="${r.id}" role="button" tabindex="0" aria-label="${esc(r.full_name)}: ${LBL[r.status]}">${avatar(r.avatar, 'sm')}<b class="grow">${esc(r.full_name)}<span class="tp-pts" title="امتیاز فعلی">${fa(r.points || 0)}</span></b><span class="tp-mark ${r.status}">${li(MARK[r.status], 18)}</span>${counselor ? '' : `<button type="button" class="tp-pts-btn" data-pts-quick="1" data-ptsid="${r.id}" title="امتیاز مثبت با علت" aria-label="امتیاز مثبت برای ${esc(r.full_name)}">＋</button><button type="button" class="tp-pts-btn tp-neg" data-pts-quick="-1" data-ptsid="${r.id}" title="امتیاز منفی با علت" aria-label="امتیاز منفی برای ${esc(r.full_name)}">−</button><button type="button" class="tp-pts-btn" data-pts="${r.id}" aria-label="ثبت امتیاز برای ${esc(r.full_name)}">${li('star', 16)} امتیاز</button>`}</div>`).join('') || '<p class="tp-none">دانش‌آموزی پیدا نشد</p>';
+    $('#attList', el).innerHTML = shown.map((r) => `<div class="tp-att-row" data-sid="${r.id}" role="button" tabindex="0" aria-label="${esc(r.full_name)}: ${LBL[r.status]}">${avatar(r.avatar, 'sm')}<b class="grow">${esc(r.full_name)}${r.absence_notice ? ' <small class="badge">پیش از کلاس اطلاع داده</small>' : ''}<span class="tp-pts" title="امتیاز فعلی">${fa(r.points || 0)}</span></b><span class="tp-mark ${r.status}">${li(MARK[r.status], 18)}</span>${counselor ? '' : `<button type="button" class="tp-pts-btn" data-pts-quick="1" data-ptsid="${r.id}" title="امتیاز مثبت با علت" aria-label="امتیاز مثبت برای ${esc(r.full_name)}">＋</button><button type="button" class="tp-pts-btn tp-neg" data-pts-quick="-1" data-ptsid="${r.id}" title="امتیاز منفی با علت" aria-label="امتیاز منفی برای ${esc(r.full_name)}">−</button><button type="button" class="tp-pts-btn" data-pts="${r.id}" aria-label="ثبت امتیاز برای ${esc(r.full_name)}">${li('star', 16)} امتیاز</button>`}</div>`).join('') || '<p class="tp-none">دانش‌آموزی پیدا نشد</p>';
   };
   const draw = () => {
     $('#attDay', el).textContent = jdate(date, { weekday: true });
-    $('#nextDay', el).disabled = date >= state.me.today;
+    $('#nextDay', el).disabled = date >= addDays(state.me.today,counselor?0:6);
     $('#attSaved', el).hidden = !saved;
     drawStats(); drawRows();
   };
@@ -328,8 +328,8 @@ export async function attendance(el, params, options = {}) {
       toast(err.message, 'err');
     } finally {
       if (version === loadVersion && $('#saveAtt', el)) {
-        $('#saveAtt', el).disabled = !ready;
-        $('#allPresent', el).disabled = !ready;
+        $('#saveAtt', el).disabled = !ready || date > state.me.today;
+        $('#allPresent', el).disabled = !ready || date > state.me.today;
       }
     }
   };
@@ -345,7 +345,7 @@ export async function attendance(el, params, options = {}) {
   if (counselor) $('.tp-att', el).style.cssText = '--tp-navy:var(--ink);--tp-blue:var(--primary);--tp-ink:var(--ink-2);--tp-muted:var(--muted);--tp-line:var(--line);--tp-card:var(--surface);--tp-shadow:0 4px 14px rgba(44,60,90,.08);';
   $('#attClass', el).onchange = (e) => { classId = Number(e.target.value); load(); };
   $('#prevDay', el).onclick = () => { date = addDays(date, -1); load(); };
-  $('#nextDay', el).onclick = () => { if (date < state.me.today) { date = addDays(date, 1); load(); } };
+  $('#nextDay', el).onclick = () => { if (date < addDays(state.me.today,counselor?0:6)) { date = addDays(date, 1); load(); } };
   $('#attQ', el).oninput = (e) => { term = e.target.value.trim(); drawRows(); };
   if (!counselor) $('#monthAttendance').onclick = async () => {
     try {
@@ -362,7 +362,7 @@ export async function attendance(el, params, options = {}) {
     } catch(error) { toast(error.message,'err'); }
   };
   $('#excusebtn') && ($('#excusebtn').onclick = showExcuses);
-  $('#pickDate').onclick = () => modal({ title: 'انتخاب تاریخ', body: dateField('attDate', date, { minYear: 1404, maxYear: 1406 }), actions: [{ label: 'انصراف', cls: 'ghost', value: false }, { label: 'نمایش', onClick: async (m) => { const d = readDate(m, 'attDate'); if (!d) throw new Error('تاریخ را کامل کنید'); if (d > state.me.today) throw new Error('ثبت حضور برای روزهای آینده ممکن نیست'); date = d; await load(); } }] });
+  $('#pickDate').onclick = () => modal({ title: 'انتخاب تاریخ', body: dateField('attDate', date, { minYear: 1404, maxYear: 1406 }), actions: [{ label: 'انصراف', cls: 'ghost', value: false }, { label: 'نمایش', onClick: async (m) => { const d = readDate(m, 'attDate'); if (!d) throw new Error('تاریخ را کامل کنید'); if (d > addDays(state.me.today,counselor?0:6)) throw new Error('تاریخ خارج از بازه است'); date = d; await load(); } }] });
   on(el, 'click', '.tp-att-row', (e, b) => { if (e.target.closest('[data-pts], [data-pts-quick]')) return; const r = rows.find((x) => x.id === Number(b.dataset.sid)); if (!r) return; r.status = NEXT[r.status]; drawStats(); drawRows(); });
   on(el, 'click', '[data-pts]', (e, b) => { e.stopPropagation(); const r = rows.find((x) => x.id === Number(b.dataset.pts)); if (r) openPoints(r); });
   on(el, 'click', '[data-pts-quick]', (e, b) => { e.stopPropagation(); const r = rows.find((x) => x.id === Number(b.dataset.ptsid)); if (r) openPoints(r, Number(b.dataset.ptsQuick)); });

@@ -98,6 +98,40 @@ function classroomFail(e) {
 const ONLINE_URL_OK = (u) => { try { return /^https?:$/.test(new URL(u).protocol); } catch { return false; } };
 
 export default function register(r) {
+  const ensureAbsenceNotices = () => run('CREATE TABLE IF NOT EXISTS absence_notices (student_id INTEGER, slot INTEGER, date TEXT, teacher_id INTEGER, class_id INTEGER, note TEXT DEFAULT \'\', PRIMARY KEY (student_id, slot, date))');
+  r.get('/api/student/point-history',S,ctx=>{
+    const before=Number(ctx.query.before)||Number.MAX_SAFE_INTEGER;
+    return all('SELECT id,amount,category,reason,created_at FROM points WHERE student_id=? AND id<? AND amount<>0 ORDER BY id DESC LIMIT 51',ctx.user.id,before);
+  });
+  function upcoming(ctx) {
+    const today=ymd(), clock=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit'}).format(new Date());
+    const slots=all(`SELECT DISTINCT sc.id,sc.class_id,u.id teacher_id,sc.subject,sc.start,sc.weekday,u.full_name teacher FROM schedule sc JOIN students s ON s.class_id=sc.class_id LEFT JOIN teacher_classes tc ON sc.teacher_id IS NULL AND tc.class_id=sc.class_id AND (trim(tc.subject)=trim(sc.subject) OR NOT EXISTS (SELECT 1 FROM teacher_classes exact WHERE exact.class_id=sc.class_id AND trim(exact.subject)=trim(sc.subject))) JOIN users u ON u.id=COALESCE(sc.teacher_id,tc.teacher_id) AND u.active=1 WHERE s.user_id=? ORDER BY sc.start`,ctx.user.id);
+    const notices=all('SELECT slot,date,note,teacher_id FROM absence_notices WHERE student_id=? AND date>=?',ctx.user.id,today);
+    const result=[];
+    for(let i=0;i<7;i++){
+      const date=addDays(today,i);
+      for(const slot of slots) if(slot.weekday===faWeekday(date) && (i>0 || slot.start.padStart(5,'0')>clock)){
+        const notice=notices.find(x=>x.slot===slot.id && x.date===date);
+        if(notice && notice.teacher_id!==slot.teacher_id) continue;
+        result.push({...slot,date,sent:!!notice,note:notice?.note||''});
+      }
+    }
+    return result;
+  }
+  ensureAbsenceNotices();
+  r.get('/api/student/absence-notices',S,upcoming);
+  r.post('/api/student/absence-notices',S,ctx=>tx(()=>{
+    const b=ctx.body, slot=upcoming(ctx).find(s=>s.id===Number(b.slot)&&s.teacher_id===Number(b.teacher_id)&&s.date===b.date);
+    if(!slot) fail(400,'این جلسه دیگر برای اطلاع‌رسانی در دسترس نیست');
+    const cancel=b.cancel===true,note=clampStr(b.note,300)||'';
+    if(cancel===!slot.sent) return {ok:true};
+    if(cancel) run('DELETE FROM absence_notices WHERE student_id=? AND slot=? AND date=?',ctx.user.id,slot.id,slot.date);
+    else run('INSERT INTO absence_notices(student_id,slot,date,teacher_id,class_id,note) VALUES(?,?,?,?,?,?)',ctx.user.id,slot.id,slot.date,slot.teacher_id,slot.class_id,note);
+    const day=new Intl.DateTimeFormat('fa-IR',{dateStyle:'medium',timeZone:'Asia/Tehran'}).format(new Date(slot.date+'T12:00:00Z'));
+    run('INSERT INTO chat_pv_messages(center_id,from_id,to_id,body) VALUES(?,?,?,?)',ctx.user.center_id,ctx.user.id,slot.teacher_id,(cancel?'لغو اطلاع غیبت':'اطلاع غیبت')+' — '+slot.subject+'، '+day+' ساعت '+slot.start+(!cancel&&note?' — '+note:''));
+    return {ok:true};
+  }));
+
   // کلاس‌های آنلاین من: شناسهٔ دانش‌آموز فقط از نشست سرور گرفته می‌شود، نه از ورودی کلاینت
   r.get('/api/student/online-classes', S, async (ctx) => {
     const info = studentInfo(ctx.user.id);

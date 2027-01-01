@@ -501,10 +501,10 @@ async function study(el) {
   const subjects = [...new Set([...d.week.plan.map((p) => p.subject), ...d.subjects])];
   const todayYmd = ymdOf(new Date());
   el.innerHTML = `<div class="chips" id="studyModeTabs" style="margin-bottom:14px">
-    <button type="button" class="chip on" data-smode="pomo">${icon('timer', { size: 16 })} مدل ۱: مطالعه با پومودورو</button>
-    <button type="button" class="chip" data-smode="manual">${icon('file-text', { size: 16 })} مدل ۲: گزارش دستی به مشاور (${fa(manualReports.length)})</button>
+    <button type="button" class="chip on" data-smode="pomo">${icon('timer', { size: 16 })} پومودورو با تایمر</button>
+    <button type="button" class="chip" data-smode="manual">${icon('file-text', { size: 16 })} پومودورو با ثبت دستی (${fa(manualReports.length)})</button>
   </div>
-  <p class="small muted" role="note">گزارش دستی را مجموع مطالعهٔ روز بنویس؛ زمان پومودورو را هم در آن حساب کن. امتیاز نهایی مطالعهٔ روز برابر با مقدار بیشترِ امتیاز پومودورو یا گزارش دستی است و دوباره جمع نمی‌شود.</p>
+  <p class="small muted" role="note">هر پومودوروی کامل ۲۵ دقیقه‌ای با تایمر یا ثبت دستی ۲ امتیاز دارد و امتیاز روزانه سقف ندارد. در ثبت دستی، مجموع زمان مطالعهٔ روز را همراه با زمان تایمر وارد کن. هر پومودورو یک‌بار امتیاز می‌گیرد.</p>
   <div id="studyPomoSection">${counselorPlans.length ? `<section class="card" style="margin-bottom:18px"><div class="card-title">${icon('calendar')} برنامه شخصی مشاور</div>${counselorPlans.map(plan => `<div style="margin-bottom:12px"><div class="row between wrap"><b>${esc(plan.counselor)}</b><span class="tiny muted">هفته ${jdate(plan.week_start)}</span></div><div class="list">${plan.tasks.map((t,i) => `<label class="list-item" style="cursor:pointer"><input type="checkbox" data-counselor-plan="${plan.id}" data-task-index="${i}" ${t.done ? 'checked' : ''}><span class="grow"><b class="small">${WEEKDAYS[t.weekday]} · ${esc(t.title)}</b><span class="tiny muted" style="display:block">${esc(t.subject)} · هدف ${fa(t.target)} پومودورو</span></span></label>`).join('')}</div></div>`).join('')}</section>` : ''}<div class="grid c3">
     <div class="card span2"><div class="pomo" id="pomo"></div></div>
     <div class="stack" style="gap:18px">
@@ -526,7 +526,7 @@ async function study(el) {
   <div id="studyManualSection" hidden>
     <div class="grid c3">
       <form class="card span2 stack" id="srForm" style="gap:12px">
-        <div class="card-title"><span class="ib">${icon('file-text', { size: 18 })}</span>ثبت گزارش دستی مطالعه روزانه به مشاور</div>
+        <div class="card-title"><span class="ib">${icon('file-text', { size: 18 })}</span>ثبت دستی پومودوروهای روز برای مشاور</div>
         <p class="small muted" style="margin:0">زمان مطالعه و تعداد تست هر درس را جداگانه وارد کنید تا مشاور دقیقاً گزارش روزانه شما را ببیند.</p>
         <div class="field" style="max-width:300px"><label>تاریخ مطالعه (شمسی)</label><div id="srDateWrap">${dateField('srDate', todayYmd, { minYear: 1403, maxYear: 1407 })}</div></div>
         <datalist id="srSubjList">${subjects.map((s) => `<option value="${esc(s)}">`).join('')}</datalist>
@@ -640,7 +640,7 @@ async function study(el) {
       reportsCache = await api('/api/student/study-reports');
       renderSrList();
       const tabBtn = $('#studyModeTabs [data-smode="manual"]', el);
-      if (tabBtn) tabBtn.innerHTML = `${icon('file-text', { size: 16 })} مدل ۲: گزارش دستی به مشاور (${fa(reportsCache.length)})`;
+      if (tabBtn) tabBtn.innerHTML = `${icon('file-text', { size: 16 })} پومودورو با ثبت دستی (${fa(reportsCache.length)})`;
       toast('گزارش مطالعه روزانه برای مشاور ثبت و ارسال شد', 'ok');
     });
   };
@@ -844,6 +844,8 @@ const baseRoutes = [
   { path: '/textbook-attempts/:id', view: attemptView },
   { path: '/textbook-papers', view: papersView },
   { path: '/textbook-papers/:id', view: paperView },
+  { path: '/point-history', view: async el => (await import('./point-history.js')).show(el) },
+  { path: '/absence-notice', view: async el => (await import('./absence-notice.js')).show(el) },
   { path: '/more', view: studentDesign.more, open: true },
   { path: '/assignments', view: assignments },
   { path: '/exams', view: exams },
